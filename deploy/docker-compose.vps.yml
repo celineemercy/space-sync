@@ -44,6 +44,7 @@ services:
       DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL in deploy/.env.vps}
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in deploy/.env.vps}
       JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:-1h}
+      EXPO_ACCESS_TOKEN: ${EXPO_ACCESS_TOKEN:-}
       CAMPUS_TIMEZONE: ${CAMPUS_TIMEZONE:-Asia/Jakarta}
       CORS_ORIGIN: ${CORS_ORIGIN:-}
       SEED_DEMO_EMAIL: ${SEED_DEMO_EMAIL:-student@example.test}

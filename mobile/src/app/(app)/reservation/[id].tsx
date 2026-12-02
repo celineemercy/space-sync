@@ -1,0 +1,40 @@
+import { useLocalSearchParams } from "expo-router";
+import { StyleSheet, Text, View } from "react-native";
+import { ErrorState, LoadingState } from "@/components/ui/async-state";
+import { Screen } from "@/components/ui/screen";
+import { OfflineBanner } from "@/components/ui/status-message";
+import { Colors, Spacing, Typography } from "@/constants/theme";
+import { useReservations } from "@/features/reservations/queries";
+import { toCampusLabel } from "@/lib/date-time";
+
+export default function ReservationDetailScreen() {
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const query = useReservations();
+  const reservation = query.data?.reservations.find((item) => item.id === id);
+
+  return (
+    <Screen contentContainerStyle={styles.content}>
+      {query.isLoading ? <LoadingState label="Loading reservation..." /> :
+        query.error && !query.data ? <ErrorState error={query.error} retrying={query.isFetching} onRetry={() => void query.refetch()} /> :
+        !reservation ? <Text style={styles.message}>This reservation is unavailable for this account.</Text> : (
+          <View style={styles.card}>
+            {query.data?.stale ? <OfflineBanner updatedAt={query.data.updatedAt} /> : null}
+            <Text style={styles.title}>{reservation.room.name}</Text>
+            <Text style={styles.text}>Room {reservation.room.code} · {reservation.room.location}</Text>
+            <Text style={styles.text}>{toCampusLabel(reservation.startsAt)} to {toCampusLabel(reservation.endsAt)}</Text>
+            <Text style={styles.status}>Status: {reservation.status.toLowerCase()}</Text>
+            {reservation.status === "REJECTED" && reservation.rejectionReason ? <Text style={styles.text}>Reason: {reservation.rejectionReason}</Text> : null}
+          </View>
+        )}
+    </Screen>
+  );
+}
+
+const styles = StyleSheet.create({
+  content: { paddingTop: Spacing.xl },
+  card: { gap: Spacing.md, padding: Spacing.lg, backgroundColor: Colors.surface, borderRadius: 12 },
+  title: { ...Typography.title, color: Colors.text },
+  text: { ...Typography.body, color: Colors.text },
+  status: { ...Typography.bodyStrong, color: Colors.primary },
+  message: { ...Typography.body, color: Colors.text },
+});

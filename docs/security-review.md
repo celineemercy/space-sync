@@ -21,7 +21,7 @@ Review date: 13 November 2026
 
 ## Dependency audit disposition
 
-`npm audit fix` was run without `--force` on the server. `npm audit --omit=dev` reported zero production dependency vulnerabilities. The full server audit still reports three moderate advisories in Vitest development tooling. Expo dependencies need a separate audit before an APK release.
+`npm audit fix` was run without `--force` on the server. `npm audit --omit=dev` reported zero server production dependency vulnerabilities at the earlier review. On 26 November 2026, the mobile production audit reported six remaining transitive Expo/Expo Router findings (three moderate, three high) after SDK 57 patch alignment and safe `zod`/`shell-quote` fixes. The critical `shell-quote` finding is resolved. Review the remaining findings before APK distribution; npm's suggested forced fixes change the Expo major version or downgrade it.
 
 Recheck advisories before public deployment. Do not use `npm audit fix --force` without a deliberate framework migration and full regression test.
 
@@ -33,3 +33,9 @@ Recheck advisories before public deployment. Do not use `npm audit fix --force` 
 - Restrict database network access to the application/deployment environment.
 - Add infrastructure-level login rate limiting before public exposure.
 - Retain database backups and rotate any credential suspected of disclosure.
+
+## Course privacy exercise: decision alert permission
+
+The previous native student sign-in effect called `registerDecisionPush`, which requested notification permission even though the student had not chosen decision alerts. This exposed a device permission prompt during an unrelated action. The revised flow shows **Enable decision alerts** in My Reservations; only that action may request permission. A saved, per-user choice lets an existing opt-in register again after restart without prompting. Turning alerts off removes the server registration before the UI reports them off. Camera permission remains tied to opening the QR scanner. No location or motion-sensor permission is requested.
+
+Reproduce the before case from commit `41eb528`: install a native build, clear its notification permission, sign in as a student, and observe the prompt. For the revised candidate, repeat sign-in and verify no prompt; tap **Enable decision alerts** and verify the prompt appears, then deny it and confirm booking still works. Grant it on a later attempt, sign out, and confirm the registration is removed. The automated guard is `mobile/src/providers/auth-provider.test.tsx` plus `mobile/src/features/notifications/decision-push.test.ts`. Native before/after screenshots and delivery results remain to be recorded during APK acceptance.
