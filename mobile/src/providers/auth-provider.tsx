@@ -13,6 +13,7 @@ import { logRuntime } from "@/lib/runtime-log";
 import { authRepository } from "@/features/auth/repository";
 import { clearReminders } from "@/features/reminders/reminders";
 import { registerDecisionPush, removeDecisionPush, watchDecisionPushTokens } from "@/features/notifications/decision-push";
+import { decisionPushOptedIn, setDecisionPushOptIn } from "@/features/notifications/decision-push-preference";
 import {
   clearCachedReservations,
   clearCachedAvailability,
@@ -27,6 +28,9 @@ type AuthContextValue = {
   isRestoring: boolean;
   signIn: (email: string, password: string) => Promise<User>;
   signOut: () => Promise<void>;
+  decisionPushEnabled: boolean;
+  enableDecisionPush: () => Promise<void>;
+  disableDecisionPush: () => Promise<void>;
 };
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -36,16 +40,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [accessToken, setAccessToken] = useState<string | null>(null);
   const [user, setUser] = useState<User | null>(null);
   const [isRestoring, setIsRestoring] = useState(true);
+  const [decisionPushEnabled, setDecisionPushEnabled] = useState(false);
   const pushRegistration = useRef<{ token: string; session: string } | null>(null);
+  const pushPreferenceRead = useRef(0);
   const sessionGeneration = useRef(0);
 
   const signOut = useCallback(async () => {
     sessionGeneration.current += 1;
+    pushPreferenceRead.current += 1;
     const userId = user?.id;
     const registration = pushRegistration.current;
     pushRegistration.current = null;
     setAccessToken(null);
     setUser(null);
+    setDecisionPushEnabled(false);
     queryClient.clear();
     const cleanup = [
       { name: "session", run: () => clearSession() },
@@ -66,10 +74,21 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (!accessToken || !user || user.role === "ADMIN") return;
     let active = true;
     const generation = sessionGeneration.current;
+    const read = ++pushPreferenceRead.current;
+    void decisionPushOptedIn(user.id).then((enabled) => {
+      if (active && generation === sessionGeneration.current && read === pushPreferenceRead.current) setDecisionPushEnabled(enabled);
+    }).catch(() => logRuntime("warn", "push_preference_read_failed"));
+    return () => { active = false; };
+  }, [accessToken, user]);
+
+  useEffect(() => {
+    if (!accessToken || !user || user.role === "ADMIN" || !decisionPushEnabled) return;
+    let active = true;
+    const generation = sessionGeneration.current;
     const isCurrent = () => active && generation === sessionGeneration.current;
     let pending = false;
-    const register = async () => {
-      if (pending) return;
+    const register = async (force = false) => {
+      if (pending || (!force && pushRegistration.current?.session === accessToken)) return;
       pending = true;
       try {
         const token = await registerDecisionPush(accessToken, isCurrent);
@@ -79,9 +98,47 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       finally { pending = false; }
     };
     void register();
-    const unsubscribe = watchDecisionPushTokens(() => void register());
+    const unsubscribe = watchDecisionPushTokens(() => void register(true));
     return () => { active = false; unsubscribe(); };
+  }, [accessToken, user, decisionPushEnabled]);
+
+  const enableDecisionPush = useCallback(async () => {
+    if (!accessToken || !user || user.role === "ADMIN") throw new Error("Sign in as a student to enable updates.");
+    const generation = sessionGeneration.current;
+    let token: string | null;
+    try { token = await registerDecisionPush(accessToken, () => generation === sessionGeneration.current, true); }
+    catch {
+      logRuntime("warn", "push_registration_failed");
+      throw new Error("Unable to enable decision alerts. Check your connection and try again.");
+    }
+    if (!token) throw new Error("Notifications are unavailable or disabled. Enable them in device settings and try again.");
+    if (generation !== sessionGeneration.current) {
+      await removeDecisionPush(accessToken, token);
+      return;
+    }
+    try { await setDecisionPushOptIn(user.id, true); }
+    catch {
+      await removeDecisionPush(accessToken, token);
+      throw new Error("Unable to save your notification choice. Try again.");
+    }
+    if (generation !== sessionGeneration.current) {
+      await removeDecisionPush(accessToken, token);
+      return;
+    }
+    pushRegistration.current = { token, session: accessToken };
+    pushPreferenceRead.current += 1;
+    setDecisionPushEnabled(true);
   }, [accessToken, user]);
+
+  const disableDecisionPush = useCallback(async () => {
+    if (!user) return;
+    const registration = pushRegistration.current;
+    if (registration) await removeDecisionPush(registration.session, registration.token);
+    pushRegistration.current = null;
+    await setDecisionPushOptIn(user.id, false);
+    pushPreferenceRead.current += 1;
+    setDecisionPushEnabled(false);
+  }, [user]);
 
   useEffect(() => {
     let active = true;
@@ -113,8 +170,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const value = useMemo(
-    () => ({ accessToken, user, isRestoring, signIn, signOut }),
-    [accessToken, user, isRestoring, signIn, signOut],
+    () => ({ accessToken, user, isRestoring, signIn, signOut, decisionPushEnabled, enableDecisionPush, disableDecisionPush }),
+    [accessToken, user, isRestoring, signIn, signOut, decisionPushEnabled, enableDecisionPush, disableDecisionPush],
   );
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

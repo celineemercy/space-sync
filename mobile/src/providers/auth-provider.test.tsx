@@ -6,15 +6,18 @@ import { clearSession } from "@/storage/session";
 import { clearReminders } from "@/features/reminders/reminders";
 import { clearCachedAvailability, clearCachedReservations } from "@/storage/database";
 import { registerDecisionPush, removeDecisionPush } from "@/features/notifications/decision-push";
+import { decisionPushOptedIn, setDecisionPushOptIn } from "@/features/notifications/decision-push-preference";
 
 const mockClear = jest.fn();
+let mockTokenListener: (() => void) | null = null;
 jest.mock("@tanstack/react-query", () => ({ useQueryClient: () => ({ clear: mockClear }) }));
 jest.mock("@/storage/session", () => ({
   loadSession: jest.fn().mockResolvedValue({ accessToken: "expired", user: { id: "a", email: "a@example.test" } }),
   saveSession: jest.fn(), clearSession: jest.fn().mockResolvedValue(undefined),
 }));
 jest.mock("@/features/reminders/reminders", () => ({ clearReminders: jest.fn().mockResolvedValue(undefined) }));
-jest.mock("@/features/notifications/decision-push", () => ({ registerDecisionPush: jest.fn().mockResolvedValue(null), removeDecisionPush: jest.fn(), watchDecisionPushTokens: () => () => {} }));
+jest.mock("@/features/notifications/decision-push", () => ({ registerDecisionPush: jest.fn().mockResolvedValue(null), removeDecisionPush: jest.fn(), watchDecisionPushTokens: (listener: () => void) => { mockTokenListener = listener; return () => { mockTokenListener = null; }; } }));
+jest.mock("@/features/notifications/decision-push-preference", () => ({ decisionPushOptedIn: jest.fn().mockResolvedValue(false), setDecisionPushOptIn: jest.fn().mockResolvedValue(undefined) }));
 jest.mock("@/storage/database", () => ({
   initializeDatabase: jest.fn().mockResolvedValue(undefined),
   clearCachedAvailability: jest.fn().mockResolvedValue(undefined), clearCachedReservations: jest.fn().mockResolvedValue(undefined),
@@ -23,10 +26,10 @@ jest.mock("@/features/auth/repository", () => ({ authRepository: { signIn: jest.
 
 function Session() {
   const auth = useAuth();
-  return <><Text>{auth.user?.email ?? "signed out"}</Text><Pressable accessibilityLabel="logout" onPress={() => void auth.signOut()} /><Pressable accessibilityLabel="login B" onPress={() => void auth.signIn("b@example.test", "password")} /></>;
+  return <><Text>{auth.user?.email ?? "signed out"}</Text><Text>{auth.decisionPushEnabled ? "alerts on" : "alerts off"}</Text><Pressable accessibilityLabel="logout" onPress={() => void auth.signOut()} /><Pressable accessibilityLabel="login B" onPress={() => void auth.signIn("b@example.test", "password")} /><Pressable accessibilityLabel="enable alerts" onPress={() => void auth.enableDecisionPush()} /><Pressable accessibilityLabel="disable alerts" onPress={() => void auth.disableDecisionPush()} /></>;
 }
 const originalFetch = globalThis.fetch;
-beforeEach(() => { jest.clearAllMocks(); process.env.EXPO_PUBLIC_API_URL = "http://localhost/api/v1"; });
+beforeEach(() => { jest.clearAllMocks(); mockTokenListener = null; jest.mocked(decisionPushOptedIn).mockResolvedValue(false); jest.mocked(registerDecisionPush).mockResolvedValue(null); process.env.EXPO_PUBLIC_API_URL = "http://localhost/api/v1"; });
 afterEach(() => { globalThis.fetch = originalFetch; });
 
 it("clears reminders during HTTP 401 auto-logout even if session deletion fails", async () => {
@@ -52,9 +55,14 @@ it("cleans up manual logout before switching accounts", async () => {
 });
 
 it("deregisters the current device token on logout", async () => {
-  jest.mocked(registerDecisionPush).mockResolvedValueOnce("ExponentPushToken[test]");
+  jest.mocked(registerDecisionPush).mockResolvedValue("ExponentPushToken[test]");
   const screen = await render(<AuthProvider><Session /></AuthProvider>);
   await waitFor(() => expect(screen.getByText("a@example.test")).toBeTruthy());
+  expect(registerDecisionPush).not.toHaveBeenCalled();
+  await fireEvent.press(screen.getByLabelText("enable alerts"));
+  await waitFor(() => expect(screen.getByText("alerts on")).toBeTruthy());
+  expect(registerDecisionPush).toHaveBeenCalledWith("expired", expect.any(Function), true);
+  expect(setDecisionPushOptIn).toHaveBeenCalledWith("a", true);
   await fireEvent.press(screen.getByLabelText("logout"));
   await waitFor(() => expect(removeDecisionPush).toHaveBeenCalledWith("expired", "ExponentPushToken[test]"));
 });
@@ -64,8 +72,56 @@ it("removes a registration that finishes after logout", async () => {
   jest.mocked(registerDecisionPush).mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
   const screen = await render(<AuthProvider><Session /></AuthProvider>);
   await waitFor(() => expect(screen.getByText("a@example.test")).toBeTruthy());
+  await fireEvent.press(screen.getByLabelText("enable alerts"));
   await fireEvent.press(screen.getByLabelText("logout"));
   await act(async () => finish("ExponentPushToken[late]"));
   await waitFor(() => expect(removeDecisionPush).toHaveBeenCalledWith("expired", "ExponentPushToken[late]"));
+});
+
+it("removes a registration if logout happens while saving consent", async () => {
+  let finishSave!: () => void;
+  jest.mocked(registerDecisionPush).mockResolvedValue("ExponentPushToken[late-save]");
+  jest.mocked(setDecisionPushOptIn).mockImplementationOnce(() => new Promise((resolve) => { finishSave = resolve; }));
+  const screen = await render(<AuthProvider><Session /></AuthProvider>);
+  await waitFor(() => expect(screen.getByText("a@example.test")).toBeTruthy());
+  await fireEvent.press(screen.getByLabelText("enable alerts"));
+  await waitFor(() => expect(setDecisionPushOptIn).toHaveBeenCalledWith("a", true));
+  await fireEvent.press(screen.getByLabelText("logout"));
+  await act(async () => finishSave());
+  await waitFor(() => expect(removeDecisionPush).toHaveBeenCalledWith("expired", "ExponentPushToken[late-save]"));
+  expect(screen.getByText("alerts off")).toBeTruthy();
+});
+
+it("restores an opted-in choice without requesting permission again", async () => {
+  jest.mocked(decisionPushOptedIn).mockResolvedValue(true);
+  jest.mocked(registerDecisionPush).mockResolvedValue("ExponentPushToken[test]");
+  const screen = await render(<AuthProvider><Session /></AuthProvider>);
+  await waitFor(() => expect(screen.getByText("alerts on")).toBeTruthy());
+  await waitFor(() => expect(registerDecisionPush).toHaveBeenCalledWith("expired", expect.any(Function)));
+  expect(setDecisionPushOptIn).not.toHaveBeenCalled();
+});
+
+it("turns off alerts and deregisters the token", async () => {
+  jest.mocked(registerDecisionPush).mockResolvedValue("ExponentPushToken[test]");
+  const screen = await render(<AuthProvider><Session /></AuthProvider>);
+  await waitFor(() => expect(screen.getByText("a@example.test")).toBeTruthy());
+  await fireEvent.press(screen.getByLabelText("enable alerts"));
+  await waitFor(() => expect(screen.getByText("alerts on")).toBeTruthy());
+  await fireEvent.press(screen.getByLabelText("disable alerts"));
+  await waitFor(() => expect(screen.getByText("alerts off")).toBeTruthy());
+  expect(setDecisionPushOptIn).toHaveBeenCalledWith("a", false);
+  expect(removeDecisionPush).toHaveBeenCalledWith("expired", "ExponentPushToken[test]");
+});
+
+it("refreshes registration when the native push token rotates", async () => {
+  jest.mocked(registerDecisionPush).mockResolvedValueOnce("ExponentPushToken[first]").mockResolvedValueOnce("ExponentPushToken[second]");
+  const screen = await render(<AuthProvider><Session /></AuthProvider>);
+  await waitFor(() => expect(screen.getByText("a@example.test")).toBeTruthy());
+  await fireEvent.press(screen.getByLabelText("enable alerts"));
+  await waitFor(() => expect(screen.getByText("alerts on")).toBeTruthy());
+  await act(async () => { mockTokenListener?.(); });
+  await waitFor(() => expect(registerDecisionPush).toHaveBeenCalledTimes(2));
+  await fireEvent.press(screen.getByLabelText("logout"));
+  await waitFor(() => expect(removeDecisionPush).toHaveBeenCalledWith("expired", "ExponentPushToken[second]"));
 });
 

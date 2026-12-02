@@ -8,6 +8,7 @@ import { Screen } from "@/components/ui/screen";
 import { OfflineBanner, StatusMessage } from "@/components/ui/status-message";
 import { Colors, Radius, Spacing, Typography } from "@/constants/theme";
 import { ReminderButton } from "@/features/reminders/reminder-button";
+import { DecisionPushControl } from "@/features/notifications/decision-push-control";
 import {
   useCancelReservation,
   useReservations,
@@ -80,6 +81,7 @@ export default function ReservationsScreen() {
         accountLabel={user?.email}
       />
       <Screen contentContainerStyle={styles.content}>
+        <DecisionPushControl />
         {reservationsQuery.data?.stale ? (
           <OfflineBanner updatedAt={reservationsQuery.data.updatedAt} />
         ) : null}

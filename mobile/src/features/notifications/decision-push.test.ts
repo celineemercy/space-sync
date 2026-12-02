@@ -17,9 +17,16 @@ it("does not register after denied permission or inside Expo Go", async () => {
   jest.mocked(Notifications.getPermissionsAsync).mockResolvedValue({ granted: false } as never);
   jest.mocked(Notifications.requestPermissionsAsync).mockResolvedValue({ granted: false } as never);
   await expect(registerDecisionPush("session")).resolves.toBeNull();
+  expect(Notifications.requestPermissionsAsync).not.toHaveBeenCalled();
   mockEnvironment = "storeClient";
   await expect(registerDecisionPush("session")).resolves.toBeNull();
   expect(apiRequest).not.toHaveBeenCalled();
+});
+it("requests permission only when the student opts in", async () => {
+  jest.mocked(Notifications.getPermissionsAsync).mockResolvedValue({ granted: false } as never);
+  jest.mocked(Notifications.requestPermissionsAsync).mockResolvedValue({ granted: true } as never);
+  await expect(registerDecisionPush("session", () => true, true)).resolves.toBe("ExponentPushToken[test]");
+  expect(Notifications.requestPermissionsAsync).toHaveBeenCalledTimes(1);
 });
 it("does not post a token if logout occurs while obtaining it", async () => {
   let active = true;

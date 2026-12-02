@@ -3,11 +3,11 @@ import Constants, { ExecutionEnvironment } from "expo-constants";
 import { Platform } from "react-native";
 import { apiRequest } from "@/lib/api";
 
-export async function registerDecisionPush(accessToken: string, isCurrent = () => true): Promise<string | null> {
+export async function registerDecisionPush(accessToken: string, isCurrent = () => true, requestPermission = false): Promise<string | null> {
   if (Platform.OS === "web" || Constants.executionEnvironment === ExecutionEnvironment.StoreClient) return null;
   if (Platform.OS === "android") await Notifications.setNotificationChannelAsync("reservation-decisions", { name: "Reservation decisions", importance: Notifications.AndroidImportance.HIGH });
   let permission = await Notifications.getPermissionsAsync();
-  if (!permission.granted && permission.ios?.status !== Notifications.IosAuthorizationStatus.PROVISIONAL) permission = await Notifications.requestPermissionsAsync();
+  if (requestPermission && !permission.granted && permission.ios?.status !== Notifications.IosAuthorizationStatus.PROVISIONAL) permission = await Notifications.requestPermissionsAsync();
   if ((!permission.granted && permission.ios?.status !== Notifications.IosAuthorizationStatus.PROVISIONAL) || !isCurrent()) return null;
   const projectId = Constants.expoConfig?.extra?.eas?.projectId ?? Constants.easConfig?.projectId;
   if (!projectId) throw new Error("Expo project ID is required for push notifications.");

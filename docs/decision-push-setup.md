@@ -2,6 +2,15 @@
 
 Issue #9 remains open until a configured native build receives both approved and rejected reservation notifications. Mocked tickets and receipts are not proof of device delivery.
 
+## Configured infrastructure
+
+- Firebase project: `space-sync-3135a` (Spark plan).
+- Registered Android package: `com.celineemercy.spacesync`.
+- The matching Android configuration is stored as the secret file variable `GOOGLE_SERVICES_JSON` in the Expo project's preview and production environments.
+- The matching FCM v1 service-account key is assigned to the Expo Android application. Private credentials are kept outside Git.
+- A Google FCM validation-only request returned HTTP 200. This verifies credential/API access, not phone delivery.
+- The preview API setting was still `https://YOUR-API-DOMAIN/api/v1` when inspected. Replace it with the existing deployed API's real URL before building, and deploy this PR's backend/migration there before the phone test.
+
 ## Configure delivery
 
 1. Apply the server migrations with `npm run db:migrate:deploy` before starting this version of the API. The migration adds nullable `User.pushToken` and `User.pushTokenExpiresAt` fields and a unique token index.
@@ -11,14 +20,18 @@ Issue #9 remains open until a configured native build receives both approved and
 5. Set `EXPO_PUBLIC_API_URL` to the reachable HTTPS API. If Expo enhanced push security is enabled, configure the server's optional `EXPO_ACCESS_TOKEN` through its secret environment settings.
 6. Build/install a native APK with the existing `apk` EAS profile, or a configured native iOS build. Android Expo Go does not support remote push. A compatible Android emulator requires Google Play services.
 
+Android EAS builds now check the API URL and matching Firebase file before installing dependencies. To run the same check locally, set `EXPO_PUBLIC_API_URL` and `GOOGLE_SERVICES_JSON` to the real API and local Firebase file, then run `npm run push:check` in `mobile/`. The check rejects placeholder/emulator URLs and mismatched Android packages without printing credential contents.
+
 ## Validate before closing #9
 
-1. Sign in as a student and grant notification permission. Check that authenticated `POST /auth/push-token` succeeds; never publish the token or JWT.
+1. Sign in as a student, open My Reservations, and tap **Enable decision alerts**. Grant notification permission there. Check that authenticated `POST /auth/push-token` succeeds; never publish the token or JWT. Sign-in itself should not request permission.
 2. Submit a reservation and put the app in the background. Approve it with a separate admin session. Confirm the device receives room name, campus time, and CONFIRMED status.
 3. Repeat with rejection and confirm REJECTED status arrives.
 4. Repeat with the app foregrounded. Deny notification permission and confirm login/booking still work normally.
 5. Sign out while online and confirm authenticated `DELETE /auth/push-token` clears that registration. Approving another request must not send to the signed-out device. Switch accounts on the same device and verify notifications go only to the current account.
 6. Record the tested commit, native build ID, platform/device, test date, and observed approval/rejection delivery in the issue. Then post the completion comment, close #9, merge its PR into `dev`, and delete the branch.
+
+Tap each decision notification from the background and from a cold start. It should open that reservation after session restoration. If signed out, sign in first; a reservation belonging to a different account must not be shown.
 
 ## Lifecycle and limitations
 
