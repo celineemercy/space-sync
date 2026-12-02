@@ -124,6 +124,7 @@ Student reservation requests require one PDF, JPG, or PNG permission file up to 
 - [VPS deployment](docs/vps-deployment.md)
 - [CI/CD setup](docs/ci-cd.md)
 - [Course release record](docs/course-release-readiness.md)
+- [Final presentation](docs/presentasi-proyek-akhir.md)
 - [Implementation plan](docs/implementation-plan.md)
 
 ## Status
