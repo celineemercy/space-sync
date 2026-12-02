@@ -2,6 +2,50 @@
 
 space-sync is a campus room discovery and reservation app built for Android. Students can find suitable rooms, check schedule-aware availability, reserve a room, and manage their bookings.
 
+## Ringkasan Proyek (12 Pertemuan)
+
+### Deskripsi Masalah
+
+Di lingkungan kampus, mahasiswa sering kesulitan menemukan ruangan kosong yang sesuai kebutuhan (kapasitas, fasilitas, tanggal, dan jam) karena informasi jadwal kelas dan pemakaian ruang tidak terpusat dalam satu sistem yang mudah diakses dari ponsel. Selain itu, proses pengajuan peminjaman ruang yang masih manual menyulitkan pengecekan bentrok jadwal (*booking conflict*), pengumpulan dokumen izin, serta pemantauan status persetujuan dari pengelola ruang.
+
+### Profil Target Pengguna
+
+- **Mahasiswa / Organisasi Mahasiswa (Pemohon):** Pengguna Android di lingkungan kampus yang mencari ruang untuk belajar kelompok, rapat, atau kegiatan kemahasiswaan, mengunggah dokumen izin, serta memantau status reservasi.
+- **Admin / Pengelola Ruangan:** Pengelola ruang kampus yang meninjau dokumen izin pada permohonan berstatus `PENDING` dan menyetujui (*approve*) atau menolak (*reject*) reservasi langsung melalui aplikasi.
+
+### Manfaat Aplikasi
+
+- Mempercepat pencarian ruang yang tersedia berdasarkan tanggal, rentang waktu, kapasitas, dan fasilitas.
+- Mencegah bentrok jadwal melalui pengecekan ketersediaan berbasis jadwal kelas dan validasi transaksi di database.
+- Menyatukan alur peminjaman ruang dalam satu aplikasi Android: pengajuan, unggah dokumen izin, tinjauan admin, pembatalan, pengingat lokal, dan notifikasi keputusan opsional.
+- Menyediakan akses baca offline melalui cache SQLite untuk data ruang dan reservasi penting ketika koneksi terputus.
+
+### Daftar Fitur Inti
+
+- Autentikasi pengguna berbasis akun (token JWT di `SecureStore`, pemulihan sesi, serta peran mahasiswa dan admin).
+- Pencarian dan filter ruang (tanggal, waktu, kapasitas, fasilitas), detail ruang, serta fitur simpan ruang (*saved rooms*) dengan catatan lokal.
+- Pengecekan ketersediaan berbasis jadwal (*schedule-aware availability*) dan pencegahan bentrok reservasi di backend.
+- Pengajuan reservasi dengan unggah dokumen izin (PDF, JPG, atau PNG maks. 10 MB) yang menahan ruang pada status `PENDING`.
+- Persetujuan atau penolakan reservasi oleh admin dan pembatalan reservasi oleh pemohon.
+- Pemindai QR ruangan (`space-sync:room:<kode>`) untuk membuka detail ruang dengan cepat, pengingat lokal 30 menit sebelum jadwal, serta notifikasi keputusan opsional.
+- Cache offline lokal menggunakan SQLite untuk membaca daftar ruang dan reservasi saat jaringan tidak tersedia.
+
+### Fitur yang Tidak Dikerjakan
+
+- Check-in atau check-out kehadiran melalui pemindaian QR (QR scanner hanya membuka detail ruangan, bukan sistem absensi/check-in reservasi).
+- Membuka tautan URL eksternal dari hasil pemindaian kode QR.
+- Integrasi langsung ke sistem akademik kampus eksternal secara real-time di luar data jadwal pada database aplikasi.
+- Fitur pembayaran atau penyewaan ruang komersial untuk pihak luar kampus.
+- Pengembangan aplikasi native iOS terpisah di luar target utama Android (dan pratinjau web Expo untuk pengembangan).
+
+### Kriteria Aplikasi Dinyatakan Berhasil
+
+- Alur utama berjalan end-to-end di Android: masuk akun, cari ruang dengan filter, unggah dokumen izin, buat reservasi, tinjauan admin (setuju/tolak), dan pembatalan reservasi.
+- Sistem API dan database menolak pengajuan yang bentrok dengan jadwal kelas maupun reservasi lain.
+- Fitur perangkat (izin kamera untuk QR scanner, pengingat lokal, notifikasi keputusan opsional, serta baca cache offline) berfungsi dan menangani penolakan izin dengan jelas.
+- Pemeriksaan kualitas (`typecheck`, `lint`, `test`, dan `build`/`expo export`) pada `mobile/` dan `server/` lulus.
+- Build APK kandidat dapat dipasang dan diuji pada perangkat Android nyata oleh penguji di luar tim pengembang untuk menyelesaikan reservasi secara mandiri tanpa cacat kritis.
+
 ## Features
 
 - User authentication
@@ -79,8 +123,9 @@ Student reservation requests require one PDF, JPG, or PNG permission file up to 
 - [Local data persistence](docs/local-data-persistence.md)
 - [VPS deployment](docs/vps-deployment.md)
 - [CI/CD setup](docs/ci-cd.md)
+- [Course release record](docs/course-release-readiness.md)
 - [Implementation plan](docs/implementation-plan.md)
 
 ## Status
 
-The MVP is under active development. The mobile app, API, database migrations, automated checks, local Docker environment, and deployment configuration are implemented. A signed APK and final physical-device acceptance testing still require the project owner's Expo and hosting accounts.
+The MVP is under active development. The mobile app, API, database migrations, automated checks, local Docker environment, and deployment configuration are implemented. Expo has signed APK builds from an earlier commit; a current release candidate still needs a real HTTPS API URL, a new EAS build, and physical-device acceptance testing. See the [course release record](docs/course-release-readiness.md).
