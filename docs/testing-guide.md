@@ -98,6 +98,8 @@ Expo Go is the quickest functional test, but the final acceptance pass must use 
 ## 5. Manual Acceptance Checklist
 
 - [ ] Login succeeds with the local demo account.
+- [ ] A new student can create an account, sign in automatically, and reserve a room.
+- [ ] Registration rejects a duplicate email and mismatched passwords.
 - [ ] Invalid credentials display a useful error.
 - [ ] Room list and room details load.
 - [ ] Capacity and facility filters work together.

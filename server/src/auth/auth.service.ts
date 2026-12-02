@@ -1,9 +1,10 @@
 import { Injectable } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
-import { verify } from '@node-rs/argon2';
+import { hash, verify } from '@node-rs/argon2';
 import { ApiException } from '../common/api-exception.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import type { LoginDto } from './dto/login.dto.js';
+import type { RegisterDto } from './dto/register.dto.js';
 
 @Injectable()
 export class AuthService {
@@ -27,6 +28,27 @@ export class AuthService {
       );
     }
 
+    return this.sessionFor(user);
+  }
+
+  async register(input: RegisterDto) {
+    const email = input.email.trim().toLowerCase();
+    const passwordHash = await hash(input.password);
+    let user;
+    try {
+      user = await this.prisma.user.create({
+        data: { email, passwordHash, role: 'STUDENT' },
+      });
+    } catch (error) {
+      if (error && typeof error === 'object' && 'code' in error && error.code === 'P2002') {
+        throw new ApiException(409, 'EMAIL_IN_USE', 'An account with this email already exists.');
+      }
+      throw error;
+    }
+    return this.sessionFor(user);
+  }
+
+  private async sessionFor(user: { id: string; email: string; role: 'STUDENT' | 'ADMIN' }) {
     const accessToken = await this.jwt.signAsync({
       sub: user.id,
       email: user.email,

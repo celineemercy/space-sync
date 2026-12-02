@@ -30,3 +30,13 @@ it("sends login credentials to the auth endpoint and returns the session", async
     }),
   );
 });
+
+it("sends only email and password to the registration endpoint", async () => {
+  const session = { accessToken: "new-token", user: { id: "new-student", email: "new@example.test", role: "STUDENT" } };
+  fetchMock.mockResolvedValueOnce({ ok: true, status: 201, json: jest.fn().mockResolvedValue(session) });
+  await expect(authRepository.signUp({ email: "new@example.test", password: "long-password-123" })).resolves.toEqual(session);
+  expect(fetchMock).toHaveBeenCalledWith("https://api.example.test/api/v1/auth/register", expect.objectContaining({
+    method: "POST",
+    body: JSON.stringify({ email: "new@example.test", password: "long-password-123" }),
+  }));
+});

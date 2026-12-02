@@ -1,5 +1,5 @@
 import { useRouter } from "expo-router";
-import { StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import { Screen } from "@/components/ui/screen";
 import { Colors, Spacing, Typography } from "@/constants/theme";
 import { LoginForm } from "@/features/auth/login-form";
@@ -20,6 +20,9 @@ export default function LoginScreen() {
       </View>
 
       <LoginForm onSuccess={(user) => router.replace(user.role === "ADMIN" ? "/(app)/admin" : "/(app)/(tabs)/search")} />
+      <Pressable accessibilityRole="link" onPress={() => router.push("/(auth)/register")} style={styles.registerLink}>
+        <Text style={styles.registerText}>New to space-sync? <Text style={styles.registerAction}>Create an account</Text></Text>
+      </Pressable>
     </Screen>
   );
 }
@@ -47,4 +50,7 @@ const styles = StyleSheet.create({
     textAlign: "center",
     ...Typography.body,
   },
+  registerLink: { alignItems: "center", padding: Spacing.lg },
+  registerText: { ...Typography.body, color: Colors.textMuted },
+  registerAction: { color: Colors.primary, ...Typography.bodyStrong },
 });

@@ -48,7 +48,7 @@ Di lingkungan kampus, mahasiswa sering kesulitan menemukan ruangan kosong yang s
 
 ## Features
 
-- User authentication
+- Student self-registration and user authentication
 - Room listing, details, and saved rooms
 - Date, time, capacity, and facility filters
 - Schedule-aware availability checks

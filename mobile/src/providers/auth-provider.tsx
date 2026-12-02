@@ -27,6 +27,7 @@ type AuthContextValue = {
   user: User | null;
   isRestoring: boolean;
   signIn: (email: string, password: string) => Promise<User>;
+  signUp: (email: string, password: string) => Promise<User>;
   signOut: () => Promise<void>;
   decisionPushEnabled: boolean;
   enableDecisionPush: () => Promise<void>;
@@ -161,17 +162,22 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return () => setUnauthorizedHandler(undefined);
   }, [accessToken, signOut]);
 
-  const signIn = useCallback(async (email: string, password: string) => {
-    const session = await authRepository.signIn({ email, password });
+  const applySession = useCallback(async (session: { accessToken: string; user: User }) => {
     await saveSession(session.accessToken, session.user);
     setAccessToken(session.accessToken);
     setUser(session.user);
     return session.user;
   }, []);
 
+  const signIn = useCallback(async (email: string, password: string) =>
+    applySession(await authRepository.signIn({ email, password })), [applySession]);
+
+  const signUp = useCallback(async (email: string, password: string) =>
+    applySession(await authRepository.signUp({ email, password })), [applySession]);
+
   const value = useMemo(
-    () => ({ accessToken, user, isRestoring, signIn, signOut, decisionPushEnabled, enableDecisionPush, disableDecisionPush }),
-    [accessToken, user, isRestoring, signIn, signOut, decisionPushEnabled, enableDecisionPush, disableDecisionPush],
+    () => ({ accessToken, user, isRestoring, signIn, signUp, signOut, decisionPushEnabled, enableDecisionPush, disableDecisionPush }),
+    [accessToken, user, isRestoring, signIn, signUp, signOut, decisionPushEnabled, enableDecisionPush, disableDecisionPush],
   );
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

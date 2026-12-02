@@ -2,10 +2,11 @@ import { fireEvent, render, waitFor } from "@testing-library/react-native";
 import LoginScreen from "@/app/(auth)/login";
 
 const mockReplace = jest.fn();
+const mockPush = jest.fn();
 const mockSignIn = jest.fn();
 
 jest.mock("expo-router", () => ({
-  useRouter: () => ({ replace: mockReplace }),
+  useRouter: () => ({ replace: mockReplace, push: mockPush }),
 }));
 jest.mock("@/providers/auth-provider", () => ({
   useAuth: () => ({ signIn: mockSignIn }),
@@ -13,7 +14,14 @@ jest.mock("@/providers/auth-provider", () => ({
 
 beforeEach(() => {
   mockReplace.mockReset();
+  mockPush.mockReset();
   mockSignIn.mockReset();
+});
+
+it("opens registration for a new member", async () => {
+  const screen = await render(<LoginScreen />);
+  await fireEvent.press(screen.getByRole("link"));
+  expect(mockPush).toHaveBeenCalledWith("/(auth)/register");
 });
 
 it("shows validation errors without calling the API", async () => {

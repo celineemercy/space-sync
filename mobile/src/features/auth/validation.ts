@@ -6,3 +6,14 @@ export const loginSchema = z.object({
 });
 
 export type LoginInput = z.infer<typeof loginSchema>;
+
+export const registerSchema = z.object({
+  email: z.string().trim().email("Enter a valid email address."),
+  password: z.string().min(10, "Password must contain at least 10 characters.").max(128, "Password is too long."),
+  confirmPassword: z.string(),
+}).refine((input) => input.password === input.confirmPassword, {
+  message: "Passwords do not match.",
+  path: ["confirmPassword"],
+});
+
+export type RegisterInput = z.infer<typeof registerSchema>;
