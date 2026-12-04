@@ -13,7 +13,7 @@ export class AuthService {
     private readonly jwt: JwtService,
   ) {}
 
-  async login(input: LoginDto) {
+  async verifyCredentials(input: LoginDto) {
     const email = input.email.trim().toLowerCase();
     const user = await this.prisma.user.findUnique({ where: { email } });
     const valid = user
@@ -28,24 +28,31 @@ export class AuthService {
       );
     }
 
-    return this.sessionFor(user);
+    return { id: user.id, email: user.email, role: user.role };
   }
 
-  async register(input: RegisterDto) {
+  async createStudent(input: RegisterDto) {
     const email = input.email.trim().toLowerCase();
     const passwordHash = await hash(input.password);
-    let user;
     try {
-      user = await this.prisma.user.create({
+      const user = await this.prisma.user.create({
         data: { email, passwordHash, role: 'STUDENT' },
       });
+      return { id: user.id, email: user.email, role: user.role };
     } catch (error) {
       if (error && typeof error === 'object' && 'code' in error && error.code === 'P2002') {
         throw new ApiException(409, 'EMAIL_IN_USE', 'An account with this email already exists.');
       }
       throw error;
     }
-    return this.sessionFor(user);
+  }
+
+  async login(input: LoginDto) {
+    return this.sessionFor(await this.verifyCredentials(input));
+  }
+
+  async register(input: RegisterDto) {
+    return this.sessionFor(await this.createStudent(input));
   }
 
   private async sessionFor(user: { id: string; email: string; role: 'STUDENT' | 'ADMIN' }) {

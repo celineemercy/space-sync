@@ -1,10 +1,21 @@
 import { Redirect, Stack } from "expo-router";
 import { ActivityIndicator, StyleSheet, View } from "react-native";
+import { AuthGateScreen } from "@/components/auth/auth-gate-screen";
 import { Colors } from "@/constants/theme";
 import { useAuth } from "@/providers/auth-provider";
 
 export default function AuthLayout() {
-  const { accessToken, isRestoring } = useAuth();
+  const {
+    isAuthenticated,
+    user,
+    isRestoring,
+    isLogoutPending,
+    isSigningOut,
+    logoutError,
+    sessionRestoreError,
+    retrySignOut,
+    retrySessionRestore,
+  } = useAuth();
 
   if (isRestoring) {
     return (
@@ -14,7 +25,37 @@ export default function AuthLayout() {
     );
   }
 
-  if (accessToken) return <Redirect href="/(app)/(tabs)/search" />;
+  if (isLogoutPending) {
+    return (
+      <AuthGateScreen
+        title="Logout belum selesai — coba lagi"
+        message={logoutError ?? "Logout belum selesai — coba lagi"}
+        actionLabel="Coba lagi"
+        loading={isSigningOut}
+        loadingLabel="Mencoba logout..."
+        onAction={retrySignOut}
+      />
+    );
+  }
+
+  if (sessionRestoreError) {
+    return (
+      <AuthGateScreen
+        title="Tidak dapat memeriksa sesi"
+        message={sessionRestoreError}
+        actionLabel="Coba lagi"
+        onAction={retrySessionRestore}
+      />
+    );
+  }
+
+  if (isAuthenticated) {
+    return (
+      <Redirect
+        href={user?.role === "ADMIN" ? "/(app)/admin" : "/(app)/(tabs)/search"}
+      />
+    );
+  }
 
   return <Stack screenOptions={{ headerShown: false }} />;
 }

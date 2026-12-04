@@ -4,6 +4,11 @@ import type { User } from "@/types/domain";
 const TOKEN_KEY = "space-sync.access-token";
 const USER_KEY = "space-sync.user";
 
+export type WebAuthSyncEvent = {
+  type: "logout" | "login" | "pending_logout";
+  at: number;
+};
+
 export async function saveSession(accessToken: string, user: User) {
   await Promise.all([
     SecureStore.setItemAsync(TOKEN_KEY, accessToken),
@@ -34,4 +39,26 @@ export async function clearSession() {
     SecureStore.deleteItemAsync(TOKEN_KEY),
     SecureStore.deleteItemAsync(USER_KEY),
   ]);
+}
+
+export function clearLegacyWebSession(): boolean {
+  return false;
+}
+
+export function isPendingLogout(): boolean {
+  return false;
+}
+
+export function setPendingLogout(_pending: boolean): void {
+  // Native sessions use local SecureStore cleanup rather than web pending-logout flags.
+}
+
+export function notifyWebAuthEvent(_type: WebAuthSyncEvent["type"]): void {
+  // No cross-tab browser sync on native.
+}
+
+export function subscribeWebAuthEvents(
+  _listener: (event: WebAuthSyncEvent) => void,
+): () => void {
+  return () => {};
 }

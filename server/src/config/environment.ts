@@ -1,5 +1,10 @@
 import { z } from 'zod';
 
+const optionalBooleanString = z
+  .enum(['true', 'false'])
+  .transform((value) => value === 'true')
+  .optional();
+
 const environmentSchema = z.object({
   NODE_ENV: z
     .enum(['development', 'test', 'production'])
@@ -11,16 +16,47 @@ const environmentSchema = z.object({
     .string()
     .regex(/^\d+[smhd]$/)
     .default('1h'),
+  WEB_SESSION_TTL_SECONDS: z.coerce
+    .number()
+    .int()
+    .min(60)
+    .max(86_400)
+    .default(3600),
+  WEB_SESSION_COOKIE_SECURE: optionalBooleanString,
   CAMPUS_TIMEZONE: z.string().default('Asia/Jakarta'),
   CORS_ORIGIN: z.string().optional(),
   DOCUMENT_STORAGE_DIR: z.string().optional(),
 });
+
+export function parseAllowedOrigins(raw?: string): string[] {
+  if (!raw?.trim()) return [];
+  return raw
+    .split(',')
+    .map((item) => item.trim())
+    .filter(Boolean)
+    .map((item) => {
+      if (item === '*') {
+        throw new Error('CORS_ORIGIN cannot contain wildcard "*".');
+      }
+      let parsed: URL;
+      try {
+        parsed = new URL(item);
+      } catch {
+        throw new Error(`Invalid CORS_ORIGIN entry: ${item}`);
+      }
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+        throw new Error(`CORS_ORIGIN must use http or https: ${item}`);
+      }
+      return parsed.origin;
+    });
+}
 
 export function validateEnvironment(values: Record<string, unknown>) {
   const result = environmentSchema.safeParse(values);
   if (!result.success) {
     throw new Error(`Invalid server configuration: ${result.error.message}`);
   }
+  parseAllowedOrigins(result.data.CORS_ORIGIN);
   return result.data;
 }
 

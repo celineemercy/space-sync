@@ -8,27 +8,62 @@ import {
   useRef,
   useState,
 } from "react";
-import { setUnauthorizedHandler } from "@/lib/api";
+import { Platform } from "react-native";
+import {
+  ApiClientError,
+  getWebCsrfToken,
+  setUnauthorizedHandler,
+  setWebCsrfToken,
+  setWebProtectedBlocked,
+} from "@/lib/api";
 import { logRuntime } from "@/lib/runtime-log";
 import { authRepository } from "@/features/auth/repository";
 import { clearReminders } from "@/features/reminders/reminders";
-import { registerDecisionPush, removeDecisionPush, watchDecisionPushTokens } from "@/features/notifications/decision-push";
-import { decisionPushOptedIn, setDecisionPushOptIn } from "@/features/notifications/decision-push-preference";
 import {
-  clearCachedReservations,
+  registerDecisionPush,
+  removeDecisionPush,
+  watchDecisionPushTokens,
+} from "@/features/notifications/decision-push";
+import {
+  decisionPushOptedIn,
+  setDecisionPushOptIn,
+} from "@/features/notifications/decision-push-preference";
+import {
+  clearAllCachedUserData,
   clearCachedAvailability,
+  clearCachedReservations,
   initializeDatabase,
 } from "@/storage/database";
-import { clearSession, loadSession, saveSession } from "@/storage/session";
+import {
+  clearLegacyWebSession,
+  clearSession,
+  isPendingLogout,
+  loadSession,
+  notifyWebAuthEvent,
+  saveSession,
+  setPendingLogout,
+  subscribeWebAuthEvents,
+} from "@/storage/session";
 import type { User } from "@/types/domain";
+
+const LOGOUT_PENDING_MESSAGE = "Logout belum selesai — coba lagi";
 
 type AuthContextValue = {
   accessToken: string | null;
   user: User | null;
+  isAuthenticated: boolean;
   isRestoring: boolean;
+  isSigningOut: boolean;
+  isLogoutPending: boolean;
+  logoutError: string | null;
+  sessionExpiresAt: string | null;
+  sessionRestoreError: string | null;
+  sessionNotice: string | null;
   signIn: (email: string, password: string) => Promise<User>;
   signUp: (email: string, password: string) => Promise<User>;
   signOut: () => Promise<void>;
+  retrySignOut: () => Promise<void>;
+  retrySessionRestore: () => Promise<void>;
   decisionPushEnabled: boolean;
   enableDecisionPush: () => Promise<void>;
   disableDecisionPush: () => Promise<void>;
@@ -38,15 +73,131 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const queryClient = useQueryClient();
+  const isWeb = Platform.OS === "web";
   const [accessToken, setAccessToken] = useState<string | null>(null);
   const [user, setUser] = useState<User | null>(null);
+  const [sessionExpiresAt, setSessionExpiresAt] = useState<string | null>(null);
   const [isRestoring, setIsRestoring] = useState(true);
+  const [isSigningOut, setIsSigningOut] = useState(false);
+  const [isLogoutPending, setIsLogoutPending] = useState(false);
+  const [logoutError, setLogoutError] = useState<string | null>(null);
+  const [sessionRestoreError, setSessionRestoreError] = useState<string | null>(
+    null,
+  );
+  const [sessionNotice, setSessionNotice] = useState<string | null>(null);
   const [decisionPushEnabled, setDecisionPushEnabled] = useState(false);
-  const pushRegistration = useRef<{ token: string; session: string } | null>(null);
+
+  const pushRegistration = useRef<{ token: string; session: string } | null>(
+    null,
+  );
   const pushPreferenceRead = useRef(0);
   const sessionGeneration = useRef(0);
+  const pendingLogoutUserId = useRef<string | null>(null);
+  const webSignOutInFlight = useRef<Promise<void> | null>(null);
 
-  const signOut = useCallback(async () => {
+  const isAuthenticated = isWeb
+    ? Boolean(user) && !isLogoutPending
+    : Boolean(accessToken && user);
+
+  const clearLocalWebCaches = useCallback(async (userId?: string | null) => {
+    const cleanup = [
+      { name: "legacy-session", run: () => clearSession() },
+      ...(userId
+        ? [
+            { name: "reservations", run: () => clearCachedReservations(userId) },
+            { name: "availability", run: () => clearCachedAvailability(userId) },
+          ]
+        : []),
+      { name: "web-user-cache", run: () => clearAllCachedUserData() },
+    ];
+    await Promise.all(
+      cleanup.map(async ({ name, run }) => {
+        try {
+          await run();
+        } catch {
+          logRuntime("warn", "signout_cleanup_failed", { resource: name });
+        }
+      }),
+    );
+  }, []);
+
+  const handleWebSessionExpired = useCallback(async () => {
+    sessionGeneration.current += 1;
+    const currentUserId = user?.id ?? pendingLogoutUserId.current;
+    pendingLogoutUserId.current = null;
+    setWebCsrfToken(null);
+    setWebProtectedBlocked(false);
+    setPendingLogout(false);
+    setIsLogoutPending(false);
+    setLogoutError(null);
+    setUser(null);
+    setSessionExpiresAt(null);
+    setSessionRestoreError(null);
+    setSessionNotice("Sesi Anda telah berakhir. Silakan login kembali.");
+    queryClient.clear();
+    await clearLocalWebCaches(currentUserId);
+  }, [clearLocalWebCaches, queryClient, user?.id]);
+
+  const executeWebSignOut = useCallback(async () => {
+    if (webSignOutInFlight.current) {
+      return webSignOutInFlight.current;
+    }
+
+    const task = (async () => {
+      sessionGeneration.current += 1;
+      const targetUserId = user?.id ?? pendingLogoutUserId.current;
+      pendingLogoutUserId.current = targetUserId ?? null;
+      setIsSigningOut(true);
+      setLogoutError(null);
+      setSessionRestoreError(null);
+      setWebProtectedBlocked(true);
+      setUser(null);
+      setSessionExpiresAt(null);
+      await queryClient.cancelQueries();
+      queryClient.clear();
+
+      try {
+        if (!getWebCsrfToken()) {
+          try {
+            const restored = await authRepository.getWebSession(true);
+            setWebCsrfToken(restored.csrfToken);
+          } catch (error) {
+            if (
+              !(error instanceof ApiClientError && error.statusCode === 401)
+            ) {
+              throw error;
+            }
+          }
+        }
+
+        await authRepository.signOutWeb();
+        setPendingLogout(false);
+        setWebProtectedBlocked(false);
+        setWebCsrfToken(null);
+        setIsLogoutPending(false);
+        setLogoutError(null);
+        setSessionNotice(null);
+        pendingLogoutUserId.current = null;
+        await clearLocalWebCaches(targetUserId);
+        notifyWebAuthEvent("logout");
+      } catch {
+        setPendingLogout(true);
+        setWebProtectedBlocked(true);
+        setIsLogoutPending(true);
+        setLogoutError(LOGOUT_PENDING_MESSAGE);
+        notifyWebAuthEvent("pending_logout");
+        logRuntime("warn", "web_signout_pending");
+      } finally {
+        setIsSigningOut(false);
+        webSignOutInFlight.current = null;
+      }
+    })();
+
+    webSignOutInFlight.current = task;
+    return task;
+  }, [clearLocalWebCaches, queryClient, user?.id]);
+
+  const signOutNative = useCallback(async () => {
     sessionGeneration.current += 1;
     pushPreferenceRead.current += 1;
     const userId = user?.id;
@@ -59,89 +210,103 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const cleanup = [
       { name: "session", run: () => clearSession() },
       { name: "reminders", run: () => clearReminders() },
-      ...(registration ? [{ name: "push", run: () => removeDecisionPush(registration.session, registration.token) }] : []),
-      ...(userId ? [
-        { name: "reservations", run: () => clearCachedReservations(userId) },
-        { name: "availability", run: () => clearCachedAvailability(userId) },
-      ] : []),
+      ...(registration
+        ? [
+            {
+              name: "push",
+              run: () =>
+                removeDecisionPush(registration.session, registration.token),
+            },
+          ]
+        : []),
+      ...(userId
+        ? [
+            {
+              name: "reservations",
+              run: () => clearCachedReservations(userId),
+            },
+            {
+              name: "availability",
+              run: () => clearCachedAvailability(userId),
+            },
+          ]
+        : []),
     ];
-    await Promise.all(cleanup.map(async ({ name, run }) => {
-      try { await run(); }
-      catch { logRuntime("warn", "signout_cleanup_failed", { resource: name }); }
-    }));
+    await Promise.all(
+      cleanup.map(async ({ name, run }) => {
+        try {
+          await run();
+        } catch {
+          logRuntime("warn", "signout_cleanup_failed", { resource: name });
+        }
+      }),
+    );
   }, [queryClient, user?.id]);
 
-  useEffect(() => {
-    if (!accessToken || !user || user.role === "ADMIN") return;
-    let active = true;
-    const generation = sessionGeneration.current;
-    const read = ++pushPreferenceRead.current;
-    void decisionPushOptedIn(user.id).then((enabled) => {
-      if (active && generation === sessionGeneration.current && read === pushPreferenceRead.current) setDecisionPushEnabled(enabled);
-    }).catch(() => logRuntime("warn", "push_preference_read_failed"));
-    return () => { active = false; };
-  }, [accessToken, user]);
-
-  useEffect(() => {
-    if (!accessToken || !user || user.role === "ADMIN" || !decisionPushEnabled) return;
-    let active = true;
-    const generation = sessionGeneration.current;
-    const isCurrent = () => active && generation === sessionGeneration.current;
-    let pending = false;
-    const register = async (force = false) => {
-      if (pending || (!force && pushRegistration.current?.session === accessToken)) return;
-      pending = true;
-      try {
-        const token = await registerDecisionPush(accessToken, isCurrent);
-        if (token && isCurrent()) pushRegistration.current = { token, session: accessToken };
-        else if (token) await removeDecisionPush(accessToken, token);
-      } catch { logRuntime("warn", "push_registration_failed"); }
-      finally { pending = false; }
-    };
-    void register();
-    const unsubscribe = watchDecisionPushTokens(() => void register(true));
-    return () => { active = false; unsubscribe(); };
-  }, [accessToken, user, decisionPushEnabled]);
-
-  const enableDecisionPush = useCallback(async () => {
-    if (!accessToken || !user || user.role === "ADMIN") throw new Error("Sign in as a student to enable updates.");
-    const generation = sessionGeneration.current;
-    let token: string | null;
-    try { token = await registerDecisionPush(accessToken, () => generation === sessionGeneration.current, true); }
-    catch {
-      logRuntime("warn", "push_registration_failed");
-      throw new Error("Unable to enable decision alerts. Check your connection and try again.");
-    }
-    if (!token) throw new Error("Notifications are unavailable or disabled. Enable them in device settings and try again.");
-    if (generation !== sessionGeneration.current) {
-      await removeDecisionPush(accessToken, token);
+  const signOut = useCallback(async () => {
+    if (isWeb) {
+      await executeWebSignOut();
       return;
     }
-    try { await setDecisionPushOptIn(user.id, true); }
-    catch {
-      await removeDecisionPush(accessToken, token);
-      throw new Error("Unable to save your notification choice. Try again.");
-    }
-    if (generation !== sessionGeneration.current) {
-      await removeDecisionPush(accessToken, token);
+    await signOutNative();
+  }, [executeWebSignOut, isWeb, signOutNative]);
+
+  const restoreWebSession = useCallback(async () => {
+    const generation = ++sessionGeneration.current;
+    setIsRestoring(true);
+    setSessionRestoreError(null);
+
+    const hadLegacy = clearLegacyWebSession();
+    if (isPendingLogout()) {
+      setWebCsrfToken(null);
+      setWebProtectedBlocked(true);
+      setUser(null);
+      setSessionExpiresAt(null);
+      setIsLogoutPending(true);
+      setLogoutError(LOGOUT_PENDING_MESSAGE);
+      setIsRestoring(false);
       return;
     }
-    pushRegistration.current = { token, session: accessToken };
-    pushPreferenceRead.current += 1;
-    setDecisionPushEnabled(true);
-  }, [accessToken, user]);
 
-  const disableDecisionPush = useCallback(async () => {
-    if (!user) return;
-    const registration = pushRegistration.current;
-    if (registration) await removeDecisionPush(registration.session, registration.token);
-    pushRegistration.current = null;
-    await setDecisionPushOptIn(user.id, false);
-    pushPreferenceRead.current += 1;
-    setDecisionPushEnabled(false);
-  }, [user]);
+    setWebProtectedBlocked(false);
+    setIsLogoutPending(false);
+    setLogoutError(null);
+
+    try {
+      const session = await authRepository.getWebSession();
+      if (generation !== sessionGeneration.current) return;
+      setWebCsrfToken(session.csrfToken);
+      setUser(session.user);
+      setSessionExpiresAt(session.expiresAt);
+      setSessionNotice(null);
+    } catch (error) {
+      if (generation !== sessionGeneration.current) return;
+      setWebCsrfToken(null);
+      setUser(null);
+      setSessionExpiresAt(null);
+      if (error instanceof ApiClientError && error.statusCode === 401) {
+        if (hadLegacy) {
+          setSessionNotice(
+            "Keamanan sesi web telah diperbarui. Silakan login kembali satu kali.",
+          );
+        }
+      } else {
+        setSessionRestoreError(
+          "Tidak dapat memverifikasi sesi. Periksa koneksi Anda lalu coba lagi.",
+        );
+      }
+    } finally {
+      if (generation === sessionGeneration.current) {
+        setIsRestoring(false);
+      }
+    }
+  }, []);
 
   useEffect(() => {
+    if (isWeb) {
+      void initializeDatabase().then(() => restoreWebSession());
+      return;
+    }
     let active = true;
     Promise.all([initializeDatabase(), loadSession()])
       .then(([, session]) => {
@@ -155,29 +320,293 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return () => {
       active = false;
     };
-  }, []);
+  }, [isWeb, restoreWebSession]);
 
   useEffect(() => {
-    setUnauthorizedHandler(accessToken ? signOut : undefined);
+    if (!isWeb) return;
+    return subscribeWebAuthEvents((event) => {
+      if (event.type === "logout") {
+        sessionGeneration.current += 1;
+        pendingLogoutUserId.current = null;
+        setWebCsrfToken(null);
+        setWebProtectedBlocked(false);
+        setIsLogoutPending(false);
+        setLogoutError(null);
+        setUser(null);
+        setSessionExpiresAt(null);
+        setSessionRestoreError(null);
+        queryClient.clear();
+        void clearLocalWebCaches(user?.id);
+        return;
+      }
+      if (event.type === "pending_logout") {
+        sessionGeneration.current += 1;
+        setWebProtectedBlocked(true);
+        setIsLogoutPending(true);
+        setLogoutError(LOGOUT_PENDING_MESSAGE);
+        setUser(null);
+        setSessionExpiresAt(null);
+        queryClient.clear();
+        return;
+      }
+      if (event.type === "login") {
+        queryClient.clear();
+        void restoreWebSession();
+      }
+    });
+  }, [clearLocalWebCaches, isWeb, queryClient, restoreWebSession, user?.id]);
+
+  useEffect(() => {
+    if (!isWeb || !sessionExpiresAt || !user || isLogoutPending) return;
+    const expiresAtMs = Date.parse(sessionExpiresAt);
+    if (!Number.isFinite(expiresAtMs)) return;
+    const delay = Math.max(0, expiresAtMs - Date.now());
+    const timer = setTimeout(() => {
+      void handleWebSessionExpired();
+    }, delay);
+    return () => clearTimeout(timer);
+  }, [
+    handleWebSessionExpired,
+    isLogoutPending,
+    isWeb,
+    sessionExpiresAt,
+    user,
+  ]);
+
+  useEffect(() => {
+    if (isWeb) {
+      setUnauthorizedHandler(
+        isAuthenticated ? handleWebSessionExpired : undefined,
+      );
+      return () => setUnauthorizedHandler(undefined);
+    }
+    setUnauthorizedHandler(accessToken ? signOutNative : undefined);
     return () => setUnauthorizedHandler(undefined);
-  }, [accessToken, signOut]);
+  }, [
+    accessToken,
+    handleWebSessionExpired,
+    isAuthenticated,
+    isWeb,
+    signOutNative,
+  ]);
 
-  const applySession = useCallback(async (session: { accessToken: string; user: User }) => {
-    await saveSession(session.accessToken, session.user);
-    setAccessToken(session.accessToken);
-    setUser(session.user);
-    return session.user;
-  }, []);
+  useEffect(() => {
+    if (isWeb || !accessToken || !user || user.role === "ADMIN") return;
+    let active = true;
+    const generation = sessionGeneration.current;
+    const read = ++pushPreferenceRead.current;
+    void decisionPushOptedIn(user.id)
+      .then((enabled) => {
+        if (
+          active &&
+          generation === sessionGeneration.current &&
+          read === pushPreferenceRead.current
+        ) {
+          setDecisionPushEnabled(enabled);
+        }
+      })
+      .catch(() => logRuntime("warn", "push_preference_read_failed"));
+    return () => {
+      active = false;
+    };
+  }, [accessToken, isWeb, user]);
 
-  const signIn = useCallback(async (email: string, password: string) =>
-    applySession(await authRepository.signIn({ email, password })), [applySession]);
+  useEffect(() => {
+    if (
+      isWeb ||
+      !accessToken ||
+      !user ||
+      user.role === "ADMIN" ||
+      !decisionPushEnabled
+    ) {
+      return;
+    }
+    let active = true;
+    const generation = sessionGeneration.current;
+    const isCurrent = () => active && generation === sessionGeneration.current;
+    let pending = false;
+    const register = async (force = false) => {
+      if (
+        pending ||
+        (!force && pushRegistration.current?.session === accessToken)
+      ) {
+        return;
+      }
+      pending = true;
+      try {
+        const token = await registerDecisionPush(accessToken, isCurrent);
+        if (token && isCurrent()) {
+          pushRegistration.current = { token, session: accessToken };
+        } else if (token) {
+          await removeDecisionPush(accessToken, token);
+        }
+      } catch {
+        logRuntime("warn", "push_registration_failed");
+      } finally {
+        pending = false;
+      }
+    };
+    void register();
+    const unsubscribe = watchDecisionPushTokens(() => void register(true));
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, [accessToken, decisionPushEnabled, isWeb, user]);
 
-  const signUp = useCallback(async (email: string, password: string) =>
-    applySession(await authRepository.signUp({ email, password })), [applySession]);
+  const enableDecisionPush = useCallback(async () => {
+    if (isWeb || !accessToken || !user || user.role === "ADMIN") {
+      throw new Error("Sign in as a student to enable updates.");
+    }
+    const generation = sessionGeneration.current;
+    let token: string | null;
+    try {
+      token = await registerDecisionPush(
+        accessToken,
+        () => generation === sessionGeneration.current,
+        true,
+      );
+    } catch {
+      logRuntime("warn", "push_registration_failed");
+      throw new Error(
+        "Unable to enable decision alerts. Check your connection and try again.",
+      );
+    }
+    if (!token) {
+      throw new Error(
+        "Notifications are unavailable or disabled. Enable them in device settings and try again.",
+      );
+    }
+    if (generation !== sessionGeneration.current) {
+      await removeDecisionPush(accessToken, token);
+      return;
+    }
+    try {
+      await setDecisionPushOptIn(user.id, true);
+    } catch {
+      await removeDecisionPush(accessToken, token);
+      throw new Error("Unable to save your notification choice. Try again.");
+    }
+    if (generation !== sessionGeneration.current) {
+      await removeDecisionPush(accessToken, token);
+      return;
+    }
+    pushRegistration.current = { token, session: accessToken };
+    pushPreferenceRead.current += 1;
+    setDecisionPushEnabled(true);
+  }, [accessToken, isWeb, user]);
+
+  const disableDecisionPush = useCallback(async () => {
+    if (isWeb || !user) return;
+    const registration = pushRegistration.current;
+    if (registration) {
+      await removeDecisionPush(registration.session, registration.token);
+    }
+    pushRegistration.current = null;
+    await setDecisionPushOptIn(user.id, false);
+    pushPreferenceRead.current += 1;
+    setDecisionPushEnabled(false);
+  }, [isWeb, user]);
+
+  const applyNativeSession = useCallback(
+    async (session: { accessToken: string; user: User }) => {
+      await saveSession(session.accessToken, session.user);
+      setAccessToken(session.accessToken);
+      setUser(session.user);
+      return session.user;
+    },
+    [],
+  );
+
+  const applyWebSession = useCallback(
+    (session: { user: User; expiresAt: string; csrfToken: string }) => {
+      sessionGeneration.current += 1;
+      clearLegacyWebSession();
+      setPendingLogout(false);
+      setWebProtectedBlocked(false);
+      setIsLogoutPending(false);
+      setLogoutError(null);
+      setSessionRestoreError(null);
+      setSessionNotice(null);
+      setWebCsrfToken(session.csrfToken);
+      setUser(session.user);
+      setSessionExpiresAt(session.expiresAt);
+      queryClient.clear();
+      notifyWebAuthEvent("login");
+      return session.user;
+    },
+    [queryClient],
+  );
+
+  const signIn = useCallback(
+    async (email: string, password: string) => {
+      if (isWeb) {
+        return applyWebSession(
+          await authRepository.signInWeb({ email, password }),
+        );
+      }
+      return applyNativeSession(
+        await authRepository.signIn({ email, password }),
+      );
+    },
+    [applyNativeSession, applyWebSession, isWeb],
+  );
+
+  const signUp = useCallback(
+    async (email: string, password: string) => {
+      if (isWeb) {
+        return applyWebSession(
+          await authRepository.signUpWeb({ email, password }),
+        );
+      }
+      return applyNativeSession(
+        await authRepository.signUp({ email, password }),
+      );
+    },
+    [applyNativeSession, applyWebSession, isWeb],
+  );
 
   const value = useMemo(
-    () => ({ accessToken, user, isRestoring, signIn, signUp, signOut, decisionPushEnabled, enableDecisionPush, disableDecisionPush }),
-    [accessToken, user, isRestoring, signIn, signUp, signOut, decisionPushEnabled, enableDecisionPush, disableDecisionPush],
+    () => ({
+      accessToken,
+      user,
+      isAuthenticated,
+      isRestoring,
+      isSigningOut,
+      isLogoutPending,
+      logoutError,
+      sessionExpiresAt,
+      sessionRestoreError,
+      sessionNotice,
+      signIn,
+      signUp,
+      signOut,
+      retrySignOut: executeWebSignOut,
+      retrySessionRestore: restoreWebSession,
+      decisionPushEnabled,
+      enableDecisionPush,
+      disableDecisionPush,
+    }),
+    [
+      accessToken,
+      user,
+      isAuthenticated,
+      isRestoring,
+      isSigningOut,
+      isLogoutPending,
+      logoutError,
+      sessionExpiresAt,
+      sessionRestoreError,
+      sessionNotice,
+      signIn,
+      signUp,
+      signOut,
+      executeWebSignOut,
+      restoreWebSession,
+      decisionPushEnabled,
+      enableDecisionPush,
+      disableDecisionPush,
+    ],
   );
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

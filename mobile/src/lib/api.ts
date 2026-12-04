@@ -1,3 +1,4 @@
+import { Platform } from "react-native";
 import { logRuntime } from "./runtime-log";
 
 type ApiErrorBody = {
@@ -5,6 +6,11 @@ type ApiErrorBody = {
   code?: string;
   message?: string;
   details?: Record<string, unknown>;
+};
+
+export type ApiRequestOptions = RequestInit & {
+  skipUnauthorizedHandler?: boolean;
+  allowDuringPendingLogout?: boolean;
 };
 
 export class ApiClientError extends Error {
@@ -20,11 +26,39 @@ export class ApiClientError extends Error {
 }
 
 let unauthorizedHandler: (() => void | Promise<void>) | undefined;
+let webCsrfToken: string | null = null;
+let webProtectedBlocked = false;
 
 export function setUnauthorizedHandler(
   handler: (() => void | Promise<void>) | undefined,
 ) {
   unauthorizedHandler = handler;
+}
+
+export async function notifyUnauthorized() {
+  if (unauthorizedHandler) {
+    await unauthorizedHandler();
+  }
+}
+
+export function setWebCsrfToken(token: string | null) {
+  webCsrfToken = token;
+}
+
+export function getWebCsrfToken(): string | null {
+  return webCsrfToken;
+}
+
+export function setWebProtectedBlocked(blocked: boolean) {
+  webProtectedBlocked = blocked;
+}
+
+export function isWebProtectedBlocked(): boolean {
+  return Platform.OS === "web" && webProtectedBlocked;
+}
+
+function isStateChanging(method: string): boolean {
+  return !["GET", "HEAD", "OPTIONS"].includes(method.toUpperCase());
 }
 
 function apiUrl(): string {
@@ -41,24 +75,50 @@ function apiUrl(): string {
 
 export async function apiRequest<T>(
   path: string,
-  options: RequestInit = {},
+  options: ApiRequestOptions = {},
   accessToken?: string | null,
 ): Promise<T> {
+  const {
+    skipUnauthorizedHandler = false,
+    allowDuringPendingLogout = false,
+    ...fetchOptions
+  } = options;
   const startedAt = Date.now();
-  const method = options.method ?? "GET";
+  const method = fetchOptions.method ?? "GET";
   const route = path.split("?")[0].replace(/\/[0-9a-f-]{20,}(?=\/|$)/gi, "/:id");
+  const isWeb = Platform.OS === "web";
+
+  if (isWeb && webProtectedBlocked && !allowDuringPendingLogout) {
+    throw new ApiClientError(
+      "Logout belum selesai — coba lagi",
+      0,
+      "LOGOUT_PENDING",
+    );
+  }
+
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), options.body instanceof FormData ? 30_000 : 12_000);
+  const timeout = setTimeout(
+    () => controller.abort(),
+    fetchOptions.body instanceof FormData ? 30_000 : 12_000,
+  );
 
   try {
     const response = await fetch(`${apiUrl()}${path}`, {
-      ...options,
+      ...fetchOptions,
+      ...(isWeb ? { credentials: "include" as const } : {}),
       signal: controller.signal,
       headers: {
         Accept: "application/json",
-        ...(options.body instanceof FormData ? {} : { "Content-Type": "application/json" }),
-        ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
-        ...options.headers,
+        ...(fetchOptions.body instanceof FormData
+          ? {}
+          : { "Content-Type": "application/json" }),
+        ...(!isWeb && accessToken
+          ? { Authorization: `Bearer ${accessToken}` }
+          : {}),
+        ...(isWeb && isStateChanging(method) && webCsrfToken
+          ? { "X-CSRF-Token": webCsrfToken }
+          : {}),
+        ...fetchOptions.headers,
       },
     });
 
@@ -77,7 +137,11 @@ export async function apiRequest<T>(
     }
     if (!response.ok) {
       const error = body as ApiErrorBody;
-      if (response.status === 401 && unauthorizedHandler) {
+      if (
+        response.status === 401 &&
+        !skipUnauthorizedHandler &&
+        unauthorizedHandler
+      ) {
         await unauthorizedHandler();
       }
       throw new ApiClientError(
@@ -88,22 +152,43 @@ export async function apiRequest<T>(
       );
     }
 
-    logRuntime("info", "api_request", { method, route, status: response.status, durationMs: Date.now() - startedAt });
+    logRuntime("info", "api_request", {
+      method,
+      route,
+      status: response.status,
+      durationMs: Date.now() - startedAt,
+    });
     return body as T;
   } catch (error: unknown) {
     if (error instanceof ApiClientError) {
-      logRuntime("warn", "api_request_failed", { method, route, status: error.statusCode, code: error.code, durationMs: Date.now() - startedAt });
+      logRuntime("warn", "api_request_failed", {
+        method,
+        route,
+        status: error.statusCode,
+        code: error.code,
+        durationMs: Date.now() - startedAt,
+      });
       throw error;
     }
     if (error instanceof Error && error.name === "AbortError") {
-      logRuntime("warn", "api_request_failed", { method, route, code: "NETWORK_TIMEOUT", durationMs: Date.now() - startedAt });
+      logRuntime("warn", "api_request_failed", {
+        method,
+        route,
+        code: "NETWORK_TIMEOUT",
+        durationMs: Date.now() - startedAt,
+      });
       throw new ApiClientError(
         "The request timed out. Please try again.",
         0,
         "NETWORK_TIMEOUT",
       );
     }
-    logRuntime("warn", "api_request_failed", { method, route, code: "NETWORK_ERROR", durationMs: Date.now() - startedAt });
+    logRuntime("warn", "api_request_failed", {
+      method,
+      route,
+      code: "NETWORK_ERROR",
+      durationMs: Date.now() - startedAt,
+    });
     throw new ApiClientError(
       "Unable to reach space-sync. Check your connection.",
       0,

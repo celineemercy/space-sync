@@ -16,7 +16,8 @@ const statuses = ["PENDING", "CONFIRMED", "REJECTED", "EXPIRED", "CANCELLED", "H
 type Decision = { id: string; decision: "approve" | "reject"; reason?: string };
 
 export default function AdminScreen() {
-  const { accessToken, user, signOut } = useAuth();
+  const { accessToken, isAuthenticated, user, signOut, isSigningOut } = useAuth();
+  const authed = isAuthenticated ?? Boolean(accessToken);
   const router = useRouter();
   const client = useQueryClient();
   const [status, setStatus] = useState<string>("PENDING");
@@ -27,17 +28,17 @@ export default function AdminScreen() {
   const [dateError, setDateError] = useState("");
   const [rejectingId, setRejectingId] = useState<string | null>(null);
   const [reason, setReason] = useState("");
-  const enabled = user?.role === "ADMIN" && !account && Boolean(accessToken);
+  const enabled = user?.role === "ADMIN" && !account && authed;
   const query = useQuery({
     queryKey: ["admin-requests", user?.id, status, date, page], enabled,
-    queryFn: () => listAdminRequests(accessToken!, status === "ALL" ? undefined : status, page, date || undefined),
+    queryFn: () => listAdminRequests(accessToken, status === "ALL" ? undefined : status, page, date || undefined),
   });
   const stats = useQuery({
     queryKey: ["admin-stats", user?.id], enabled,
-    queryFn: () => getAdminStats(accessToken!),
+    queryFn: () => getAdminStats(accessToken),
   });
   const decision = useMutation({
-    mutationFn: (input: Decision) => decideRequest(accessToken!, input.id, input.decision, input.reason),
+    mutationFn: (input: Decision) => decideRequest(accessToken, input.id, input.decision, input.reason),
     onSuccess: async () => {
       setRejectingId(null); setReason("");
       await Promise.all(["admin-requests", "admin-stats", "admin-request", "reservations", "room-schedule"].map((key) => client.invalidateQueries({ queryKey: [key] })));
@@ -59,7 +60,7 @@ export default function AdminScreen() {
         <AppButton label="Requests" variant={account ? "secondary" : "primary"} onPress={() => setAccount(false)} style={styles.tab} />
         <AppButton label="Account" variant={account ? "primary" : "secondary"} onPress={() => setAccount(true)} style={styles.tab} />
       </View>
-      {account ? <View style={styles.card}><Text>{user.email}</Text><AppButton label="Sign out" variant="secondary" onPress={() => void signOut()} /></View> : <>
+      {account ? <View style={styles.card}><Text>{user.email}</Text><AppButton label="Sign out" variant="secondary" loading={Boolean(isSigningOut)} loadingLabel="Signing out..." onPress={() => void signOut()} /></View> : <>
         <Text style={styles.count}>Campus time · Asia/Jakarta</Text>
         {stats.isLoading ? <LoadingState label="Loading statistics..." /> : stats.error ? <ErrorState error={stats.error} onRetry={() => void stats.refetch()} /> : stats.data ? (
           <View style={styles.stats}>

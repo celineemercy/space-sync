@@ -8,11 +8,11 @@ export function DecisionNotificationNavigation() {
   const response = Notifications.useLastNotificationResponse();
   const router = useRouter();
   const queryClient = useQueryClient();
-  const { accessToken, user, isRestoring } = useAuth();
+  const { accessToken, isAuthenticated, user, isRestoring } = useAuth();
   const handled = useRef<string | null>(null);
 
   useEffect(() => {
-    if (!response || isRestoring || !accessToken || !user) return;
+    if (!response || isRestoring || !(isAuthenticated ?? Boolean(accessToken)) || !user) return;
     const notification = response.notification;
     const id = notification.request.content.data?.reservationId;
     const status = notification.request.content.data?.status;
@@ -22,7 +22,7 @@ export function DecisionNotificationNavigation() {
     if (user.role === "ADMIN" || response.actionIdentifier !== Notifications.DEFAULT_ACTION_IDENTIFIER || typeof id !== "string" || id.length < 1 || id.length > 100 || !["CONFIRMED", "REJECTED"].includes(String(status))) return;
     void queryClient.invalidateQueries({ queryKey: ["reservations", user.id] });
     router.push({ pathname: "/(app)/reservation/[id]", params: { id } });
-  }, [response, isRestoring, accessToken, user, queryClient, router]);
+  }, [response, isRestoring, isAuthenticated, accessToken, user, queryClient, router]);
 
   return null;
 }

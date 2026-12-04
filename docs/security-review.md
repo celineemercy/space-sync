@@ -16,6 +16,7 @@ Review date: 13 November 2026
 - Server-side admin role checks, protected permission-file access, file signature and size validation, and timed file deletion.
 - PostgreSQL row locking and a transactional conflict recheck before reservation creation.
 - Secrets, signing files, local environment files, and APK/AAB artifacts are ignored by Git.
+- Web sessions use server-backed PostgreSQL `WebSession` records (SHA-256 token hashes only), host-only `HttpOnly` persistent cookies (`SameSite=Lax`, `Path=/`, `Secure` on production HTTPS, absolute 3600s expiry), explicit `CORS_ORIGIN` allow-list with `credentials: true`, trusted `Origin` validation, session-bound `X-CSRF-Token` checks on all cookie mutations (including logout and multipart uploads), fail-closed logout with retry across reload, and one-time legacy `localStorage` cleanup. Native mobile builds continue using `Bearer` JWTs stored in `expo-secure-store`.
 - The VPS Compose stack exposes only Caddy; PostgreSQL and the API remain on a private Docker network.
 - Production containers use health checks, bounded JSON logs, least-privilege API capabilities, and a non-root API user.
 

@@ -10,7 +10,7 @@ import { loginSchema, type LoginInput } from "./validation";
 import type { User } from "@/types/domain";
 
 export function LoginForm({ onSuccess }: { onSuccess: (user: User) => void }) {
-  const { signIn } = useAuth();
+  const { signIn, sessionNotice } = useAuth();
   const {
     control,
     handleSubmit,
@@ -35,6 +35,9 @@ export function LoginForm({ onSuccess }: { onSuccess: (user: User) => void }) {
   return (
     <View style={styles.card}>
       <Text style={styles.cardTitle}>Sign in</Text>
+      {sessionNotice ? (
+        <StatusMessage error={new Error(sessionNotice)} />
+      ) : null}
       <Controller
         control={control}
         name="email"

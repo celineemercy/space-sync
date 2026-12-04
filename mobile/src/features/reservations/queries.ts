@@ -9,10 +9,10 @@ import { useAuth } from "@/providers/auth-provider";
 import { cancelReminder } from "@/features/reminders/reminders";
 
 export function useReservations() {
-  const { accessToken, user } = useAuth();
+  const { accessToken, isAuthenticated, user } = useAuth();
   return useQuery<ReservationListResult>({
     queryKey: ["reservations", user?.id],
-    enabled: Boolean(accessToken && user),
+    enabled: Boolean((isAuthenticated ?? Boolean(accessToken)) && user),
     queryFn: () => {
       if (!user) throw new Error("A signed-in user is required.");
       return loadReservations(user.id, accessToken);

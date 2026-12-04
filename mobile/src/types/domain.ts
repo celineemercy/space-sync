@@ -42,6 +42,12 @@ export type LoginResponse = {
   user: User;
 };
 
+export type WebSessionResponse = {
+  user: User;
+  expiresAt: string;
+  csrfToken: string;
+};
+
 export type AvailabilityResponse = {
   startsAt: string;
   endsAt: string;

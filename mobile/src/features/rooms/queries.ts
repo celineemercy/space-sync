@@ -9,19 +9,19 @@ import type { AvailabilityInput } from "@/types/domain";
 import { useAuth } from "@/providers/auth-provider";
 
 export function useRooms() {
-  const { accessToken } = useAuth();
+  const { accessToken, isAuthenticated } = useAuth();
   return useQuery<RoomListResult>({
     queryKey: ["rooms"],
-    enabled: Boolean(accessToken),
+    enabled: isAuthenticated ?? Boolean(accessToken),
     queryFn: () => loadRooms(accessToken),
   });
 }
 
 export function useRoom(roomId: string) {
-  const { accessToken } = useAuth();
+  const { accessToken, isAuthenticated } = useAuth();
   return useQuery<Awaited<ReturnType<typeof loadRoom>>>({
     queryKey: ["room", roomId],
-    enabled: Boolean(accessToken && roomId),
+    enabled: Boolean((isAuthenticated ?? Boolean(accessToken)) && roomId),
     queryFn: () => loadRoom(roomId, accessToken),
   });
 }

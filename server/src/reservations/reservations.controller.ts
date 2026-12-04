@@ -61,6 +61,7 @@ export class ReservationsController {
     response.setHeader('Content-Type', result.mime);
     response.setHeader('Content-Disposition', 'inline');
     response.setHeader('X-Content-Type-Options', 'nosniff');
+    response.setHeader('Cache-Control', 'private, no-store');
     response.send(result.bytes);
   }
 

@@ -1,5 +1,17 @@
-import { Body, Controller, Delete, Post, UseGuards } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  Post,
+  Req,
+  Res,
+  UseGuards,
+} from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
+import type { Request, Response } from 'express';
+import { ApiException } from '../common/api-exception.js';
 import { AuthService } from './auth.service.js';
 import { LoginDto } from './dto/login.dto.js';
 import { RegisterDto } from './dto/register.dto.js';
@@ -8,10 +20,23 @@ import { CurrentUser } from './current-user.decorator.js';
 import type { AuthUser } from './auth-user.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { PushTokenDto } from '../notifications/push-token.dto.js';
+import { WebSessionService } from './web-session.service.js';
+import {
+  CSRF_HEADER_NAME,
+  extractWebSessionToken,
+  formatClearSessionCookie,
+  formatSessionCookie,
+  hasBearerAuthorization,
+  isTrustedOrigin,
+} from './web-auth.utils.js';
 
 @Controller('auth')
 export class AuthController {
-  constructor(private readonly auth: AuthService, private readonly notifications: NotificationsService) {}
+  constructor(
+    private readonly auth: AuthService,
+    private readonly notifications: NotificationsService,
+    private readonly webSessions: WebSessionService,
+  ) {}
 
   @Post('login')
   @Throttle({ default: { limit: 5, ttl: 60_000 } })
@@ -25,6 +50,165 @@ export class AuthController {
     return this.auth.register(input);
   }
 
+  @Post('web/login')
+  @HttpCode(200)
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  async webLogin(
+    @Body() input: LoginDto,
+    @Req() request: Request,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    this.setNoStore(response);
+    this.assertTrustedOrigin(request);
+    if (hasBearerAuthorization(request)) {
+      throw new ApiException(
+        401,
+        'AMBIGUOUS_AUTH',
+        'Do not send a Bearer token to web session endpoints.',
+      );
+    }
+
+    const user = await this.auth.verifyCredentials(input);
+    const previousToken = extractWebSessionToken(request);
+    if (previousToken) {
+      await this.webSessions.revoke(previousToken);
+    }
+
+    const session = await this.webSessions.create(user);
+    response.setHeader(
+      'Set-Cookie',
+      formatSessionCookie(
+        session.rawToken,
+        session.maxAgeSeconds,
+        this.webSessions.cookieSecure,
+      ),
+    );
+    return {
+      user: session.user,
+      expiresAt: session.expiresAt.toISOString(),
+      csrfToken: session.csrfToken,
+    };
+  }
+
+  @Post('web/register')
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  async webRegister(
+    @Body() input: RegisterDto,
+    @Req() request: Request,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    this.setNoStore(response);
+    this.assertTrustedOrigin(request);
+    if (hasBearerAuthorization(request)) {
+      throw new ApiException(
+        401,
+        'AMBIGUOUS_AUTH',
+        'Do not send a Bearer token to web session endpoints.',
+      );
+    }
+
+    const user = await this.auth.createStudent(input);
+    const previousToken = extractWebSessionToken(request);
+    if (previousToken) {
+      await this.webSessions.revoke(previousToken);
+    }
+
+    const session = await this.webSessions.create(user);
+    response.setHeader(
+      'Set-Cookie',
+      formatSessionCookie(
+        session.rawToken,
+        session.maxAgeSeconds,
+        this.webSessions.cookieSecure,
+      ),
+    );
+    return {
+      user: session.user,
+      expiresAt: session.expiresAt.toISOString(),
+      csrfToken: session.csrfToken,
+    };
+  }
+
+  @Get('web/session')
+  async webSession(
+    @Req() request: Request,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    this.setNoStore(response);
+    response.setHeader('Vary', 'Cookie, Origin');
+    const rawToken = extractWebSessionToken(request);
+    if (hasBearerAuthorization(request)) {
+      throw new ApiException(
+        401,
+        'AMBIGUOUS_AUTH',
+        'Provide either a Bearer token or a web session cookie, not both.',
+      );
+    }
+    if (!rawToken) {
+      throw new ApiException(
+        401,
+        'SESSION_INVALID',
+        'Your session has expired. Please sign in again.',
+      );
+    }
+
+    const session = await this.webSessions.resolve(rawToken);
+    if (!session) {
+      throw new ApiException(
+        401,
+        'SESSION_INVALID',
+        'Your session has expired. Please sign in again.',
+      );
+    }
+
+    return {
+      user: session.user,
+      expiresAt: session.expiresAt.toISOString(),
+      csrfToken: session.csrfToken,
+    };
+  }
+
+  @Post('web/logout')
+  @HttpCode(200)
+  async webLogout(
+    @Req() request: Request,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    this.setNoStore(response);
+    this.assertTrustedOrigin(request);
+    const rawToken = extractWebSessionToken(request);
+    if (hasBearerAuthorization(request)) {
+      throw new ApiException(
+        401,
+        'AMBIGUOUS_AUTH',
+        'Do not send a Bearer token to web session endpoints.',
+      );
+    }
+
+    if (rawToken) {
+      const activeSession = await this.webSessions.resolve(rawToken);
+      if (activeSession) {
+        const csrfHeader = request.get(CSRF_HEADER_NAME);
+        if (
+          !this.webSessions.verifyCsrfToken(activeSession.csrfToken, csrfHeader)
+        ) {
+          throw new ApiException(
+            403,
+            'INVALID_CSRF_TOKEN',
+            'Invalid or missing CSRF token.',
+          );
+        }
+      }
+      await this.webSessions.revoke(rawToken);
+    }
+
+    response.setHeader(
+      'Set-Cookie',
+      formatClearSessionCookie(this.webSessions.cookieSecure),
+    );
+    return { ok: true };
+  }
+
   @Post('push-token')
   @UseGuards(JwtAuthGuard)
   registerPush(@CurrentUser() user: AuthUser, @Body() input: PushTokenDto) {
@@ -35,5 +219,20 @@ export class AuthController {
   @UseGuards(JwtAuthGuard)
   removePush(@CurrentUser() user: AuthUser, @Body() input: PushTokenDto) {
     return this.notifications.remove(user, input.token);
+  }
+
+  private assertTrustedOrigin(request: Request) {
+    if (!isTrustedOrigin(request, this.webSessions.allowedOrigins)) {
+      throw new ApiException(
+        403,
+        'INVALID_ORIGIN',
+        'Request origin is not allowed.',
+      );
+    }
+  }
+
+  private setNoStore(response: Response) {
+    response.setHeader('Cache-Control', 'no-store');
+    response.setHeader('Pragma', 'no-cache');
   }
 }

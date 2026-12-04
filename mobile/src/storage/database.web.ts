@@ -105,3 +105,19 @@ export async function clearCachedAvailability(userId: string) {
   const keys = Array.from({ length: localStorage.length }, (_, index) => localStorage.key(index));
   for (const key of keys) if (key?.startsWith(prefix)) localStorage.removeItem(key);
 }
+
+export async function clearAllCachedUserData() {
+  const localStorage = storage();
+  if (!localStorage) return;
+  const prefixes = [
+    "space-sync.cached-reservations:",
+    "space-sync.cached-reservations-updated-at:",
+    "space-sync.availability:",
+  ];
+  const keys = Array.from({ length: localStorage.length }, (_, index) => localStorage.key(index));
+  for (const key of keys) {
+    if (key && prefixes.some((prefix) => key.startsWith(prefix))) {
+      localStorage.removeItem(key);
+    }
+  }
+}

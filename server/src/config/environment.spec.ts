@@ -1,4 +1,8 @@
-import { jwtExpirationSeconds, validateEnvironment } from './environment.js';
+import {
+  jwtExpirationSeconds,
+  parseAllowedOrigins,
+  validateEnvironment,
+} from './environment.js';
 
 describe('environment configuration', () => {
   const valid = {
@@ -11,8 +15,35 @@ describe('environment configuration', () => {
       NODE_ENV: 'development',
       PORT: 3000,
       JWT_EXPIRES_IN: '1h',
+      WEB_SESSION_TTL_SECONDS: 3600,
       CAMPUS_TIMEZONE: 'Asia/Jakarta',
     });
+  });
+
+  it('accepts custom web session ttl and cookie secure overrides', () => {
+    expect(
+      validateEnvironment({
+        ...valid,
+        WEB_SESSION_TTL_SECONDS: '1800',
+        WEB_SESSION_COOKIE_SECURE: 'true',
+        CORS_ORIGIN: 'https://app.space-sync.example.com, https://admin.space-sync.example.com/',
+      }),
+    ).toMatchObject({
+      WEB_SESSION_TTL_SECONDS: 1800,
+      WEB_SESSION_COOKIE_SECURE: true,
+    });
+  });
+
+  it('parses explicit allowed origins and rejects wildcards or invalid URLs', () => {
+    expect(
+      parseAllowedOrigins(
+        'https://app.space-sync.example.com/, http://localhost:8081',
+      ),
+    ).toEqual(['https://app.space-sync.example.com', 'http://localhost:8081']);
+    expect(parseAllowedOrigins(undefined)).toEqual([]);
+    expect(() => parseAllowedOrigins('*')).toThrow(/wildcard/i);
+    expect(() => parseAllowedOrigins('not-a-url')).toThrow(/Invalid CORS_ORIGIN/i);
+    expect(() => parseAllowedOrigins('ftp://example.com')).toThrow(/http or https/i);
   });
 
   it('rejects a short JWT secret', () => {

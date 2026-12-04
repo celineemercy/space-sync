@@ -17,15 +17,16 @@ import { logRuntime } from "@/lib/runtime-log";
 
 export default function AdminRequestScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
-  const { accessToken, user } = useAuth();
+  const { accessToken, isAuthenticated, user } = useAuth();
+  const authed = isAuthenticated ?? Boolean(accessToken);
   const router = useRouter();
   const client = useQueryClient();
   const [reason, setReason] = useState("");
   const [decision, setDecision] = useState<"approve" | "reject" | null>(null);
   const [openError, setOpenError] = useState<string | null>(null);
-  const query = useQuery({ queryKey: ["admin-request", id], enabled: user?.role === "ADMIN" && Boolean(id && accessToken), queryFn: () => getAdminRequest(accessToken!, id) });
+  const query = useQuery({ queryKey: ["admin-request", id], enabled: user?.role === "ADMIN" && Boolean(id && authed), queryFn: () => getAdminRequest(accessToken, id) });
   const mutation = useMutation({
-    mutationFn: (value: "approve" | "reject") => decideRequest(accessToken!, id, value, reason),
+    mutationFn: (value: "approve" | "reject") => decideRequest(accessToken, id, value, reason),
     onSuccess: async () => {
       setDecision(null);
       await Promise.all([client.invalidateQueries({ queryKey: ["admin-requests"] }), client.invalidateQueries({ queryKey: ["admin-request", id] })]);
@@ -47,7 +48,7 @@ export default function AdminRequestScreen() {
       {item.rejectionReason ? <Text>Reason: {item.rejectionReason}</Text> : null}
       <Text style={styles.label}>Permission document</Text>
       <AppButton label={`Open ${item.document?.name ?? "document"}`} variant="secondary" disabled={!item.document} onPress={async () => {
-        try { setOpenError(null); await openPermissionDocument(accessToken!, id, item.document?.mime ?? "application/pdf"); }
+        try { setOpenError(null); await openPermissionDocument(accessToken, id, item.document?.mime ?? "application/pdf"); }
         catch { logRuntime("warn", "document_open_failed"); setOpenError("Unable to open the document. Try again."); }
       }} />
       {openError ? <StatusMessage error={new Error(openError)} /> : null}

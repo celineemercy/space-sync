@@ -232,3 +232,12 @@ export async function clearCachedAvailability(userId: string) {
   const database = await databasePromise;
   await database.runAsync("DELETE FROM cache_metadata WHERE key LIKE ?", `availability:${userId}:%`);
 }
+
+export async function clearAllCachedUserData() {
+  const database = await databasePromise;
+  await database.withTransactionAsync(async () => {
+    await database.runAsync("DELETE FROM cached_reservations");
+    await database.runAsync("DELETE FROM cache_metadata WHERE key LIKE 'reservations_updated_at:%'");
+    await database.runAsync("DELETE FROM cache_metadata WHERE key LIKE 'availability:%'");
+  });
+}
