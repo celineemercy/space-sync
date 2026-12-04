@@ -92,6 +92,12 @@ space-sync/
 
 3. Open the web preview at `http://localhost:8081`.
 
+To preview current frontend edits without rebuilding the Docker image, run
+`npx expo export --platform web` in `mobile/`, then start the preview with
+`docker compose -f docker-compose.yml -f docker-compose.preview.yml --profile full up -d --no-build`.
+The exported frontend is served at `http://localhost:8081`; the API URL is
+embedded at export time from `EXPO_PUBLIC_API_URL`.
+
 For Android development, start the services above, then run:
 
 ```bash

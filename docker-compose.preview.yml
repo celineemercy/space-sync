@@ -1,0 +1,4 @@
+services:
+  mobile-web:
+    volumes:
+      - ./mobile/dist:/usr/share/nginx/html:ro
