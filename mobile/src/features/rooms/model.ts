@@ -2,6 +2,8 @@ import { z } from "zod";
 import { ApiClientError } from "@/lib/api";
 import type { AvailabilityResponse, Room } from "@/types/domain";
 
+export const roomStatusSchema = z.enum(["ACTIVE", "MAINTENANCE", "DISABLED"]);
+
 export const roomSchema = z.object({
   id: z.string().min(1),
   code: z.string().min(1),
@@ -9,6 +11,9 @@ export const roomSchema = z.object({
   location: z.string().min(1),
   capacity: z.number().int().positive(),
   description: z.string().nullable(),
+  status: roomStatusSchema.optional(),
+  statusNote: z.string().nullable().optional(),
+  previewImageUrl: z.string().nullable().optional(),
   facilities: z.array(
     z.object({ id: z.string().min(1), name: z.string().min(1) }),
   ),
@@ -19,6 +24,14 @@ export const availabilitySchema = z.object({
   endsAt: z.iso.datetime(),
   rooms: z.array(roomSchema),
 });
+
+export function resolvePreviewImageUrl(path?: string | null): string | null {
+  if (!path) return null;
+  if (/^https?:\/\//i.test(path)) return path;
+  const base = process.env.EXPO_PUBLIC_API_URL?.replace(/\/$/, "");
+  if (!base) return null;
+  return `${base}${path.startsWith("/") ? path : `/${path}`}`;
+}
 
 function parseResponse<T>(schema: z.ZodType<T>, value: unknown): T {
   const result = schema.safeParse(value);

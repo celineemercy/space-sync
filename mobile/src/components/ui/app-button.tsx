@@ -5,13 +5,14 @@ import {
   Text,
   type PressableProps,
 } from "react-native";
-import { Colors, Radius, Spacing, Typography } from "@/constants/theme";
+import { Colors, Radius, Shadows, Spacing, Typography } from "@/constants/theme";
 
 type Props = PressableProps & {
   label: string;
   loading?: boolean;
   loadingLabel?: string;
   variant?: "primary" | "secondary" | "danger";
+  size?: "md" | "sm";
 };
 
 export function AppButton({
@@ -19,6 +20,7 @@ export function AppButton({
   loading,
   loadingLabel,
   variant = "primary",
+  size = "md",
   disabled,
   style,
   accessibilityLabel,
@@ -33,7 +35,9 @@ export function AppButton({
       disabled={isDisabled}
       style={({ pressed }) => [
         styles.base,
+        size === "sm" && styles.small,
         styles[variant],
+        variant === "primary" && Shadows.subtle,
         pressed && !isDisabled && styles.pressed,
         isDisabled && styles.disabled,
         typeof style === "function" ? style({ pressed }) : style,
@@ -42,14 +46,26 @@ export function AppButton({
     >
       {loading ? (
         <ActivityIndicator
-          color={variant === "primary" ? "#FFFFFF" : Colors.primary}
+          color={
+            variant === "primary"
+              ? "#FFFFFF"
+              : variant === "danger"
+                ? Colors.danger
+                : Colors.primary
+          }
           size="small"
           style={styles.spinner}
         />
       ) : null}
       <Text
         accessibilityLiveRegion="polite"
-        style={[styles.label, variant === "secondary" && styles.secondaryLabel, variant === "danger" && styles.dangerLabel]}
+        numberOfLines={1}
+        style={[
+          styles.label,
+          size === "sm" && styles.smallLabel,
+          variant === "secondary" && styles.secondaryLabel,
+          variant === "danger" && styles.dangerLabel,
+        ]}
       >
         {loading ? (loadingLabel ?? `${label}...`) : label}
       </Text>
@@ -59,7 +75,7 @@ export function AppButton({
 
 const styles = StyleSheet.create({
   base: {
-    minHeight: 48,
+    minHeight: 46,
     borderRadius: Radius.md,
     paddingHorizontal: Spacing.lg,
     alignItems: "center",
@@ -67,16 +83,28 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     borderWidth: 1,
   },
-  primary: { backgroundColor: Colors.primary, borderColor: Colors.primary },
-  secondary: { backgroundColor: Colors.surface, borderColor: Colors.border },
+  small: {
+    minHeight: 38,
+    paddingHorizontal: Spacing.md,
+    borderRadius: Radius.sm,
+  },
+  primary: {
+    backgroundColor: Colors.primary,
+    borderColor: Colors.primary,
+  },
+  secondary: {
+    backgroundColor: Colors.surface,
+    borderColor: Colors.borderStrong,
+  },
   danger: {
     backgroundColor: Colors.dangerSurface,
-    borderColor: "#E9BFC0",
+    borderColor: Colors.dangerBorder,
   },
-  pressed: { opacity: 0.82 },
-  disabled: { opacity: 0.55 },
+  pressed: { opacity: 0.84 },
+  disabled: { opacity: 0.5 },
   spinner: { marginRight: Spacing.sm },
   label: { ...Typography.bodyStrong, color: "#FFFFFF" },
-  secondaryLabel: { color: Colors.primary },
+  smallLabel: { ...Typography.label, color: "#FFFFFF" },
+  secondaryLabel: { color: Colors.text },
   dangerLabel: { color: Colors.danger },
 });

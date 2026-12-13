@@ -1,6 +1,9 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
+import { Image } from "expo-image";
 import { Pressable, StyleSheet, Text, View } from "react-native";
-import { Colors, Radius, Spacing, Typography } from "@/constants/theme";
+import { RoomStatusBadge } from "@/components/room-status-badge";
+import { Colors, Radius, Shadows, Spacing, Typography } from "@/constants/theme";
+import { resolvePreviewImageUrl } from "@/features/rooms/model";
 import type { Room } from "@/types/domain";
 
 export function RoomCard({
@@ -12,30 +15,105 @@ export function RoomCard({
   onPress: () => void;
   interval?: string;
 }) {
+  const imageUri = resolvePreviewImageUrl(room.previewImageUrl);
+  const status = room.status ?? "ACTIVE";
+  const unavailable = status !== "ACTIVE";
+  const shownFacilities = room.facilities.slice(0, 4);
+  const extraCount = Math.max(0, room.facilities.length - shownFacilities.length);
+
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`${room.name}, capacity ${room.capacity}${interval ? `, available ${interval}` : ""}`}
+      accessibilityLabel={`${room.name}, capacity ${room.capacity}${interval ? `, available ${interval}` : ""}${unavailable ? `, ${status === "MAINTENANCE" ? "under renovation" : "disabled"}` : ""}`}
       onPress={onPress}
-      style={({ pressed }) => [styles.card, pressed && styles.pressed]}
+      style={({ pressed }) => [styles.card, Shadows.card, pressed && styles.pressed]}
     >
-      <View style={styles.titleRow}>
-        <View style={styles.flex}>
-          <Text style={styles.code}>{room.code}</Text>
-          <Text style={styles.title}>{room.name}</Text>
+      {imageUri ? (
+        <View style={styles.mediaWrap}>
+          <Image
+            source={{ uri: imageUri }}
+            style={styles.media}
+            contentFit="cover"
+            transition={200}
+            accessibilityLabel={`Preview photo of ${room.name}`}
+          />
+          <View style={styles.mediaOverlayTop}>
+            <View style={styles.codePill}>
+              <Text style={styles.codePillText}>{room.code}</Text>
+            </View>
+            <RoomStatusBadge
+              status={status}
+              label={interval && !unavailable ? `Open · ${interval}` : undefined}
+            />
+          </View>
         </View>
-        <View style={styles.capacityBadge}><Ionicons name="people-outline" size={15} color={Colors.primary} /><Text style={styles.capacity}>{room.capacity}</Text></View>
-      </View>
-      <View style={styles.metaRow}><Ionicons name="location-outline" size={16} color={Colors.textMuted} /><Text style={styles.location}>{room.location}</Text></View>
-      {interval ? <View style={styles.availability}><View style={styles.dot} /><Text style={styles.interval}>Available · {interval}</Text></View> : null}
-      <View style={styles.facilities}>
-        {room.facilities.map((facility) => (
-          <Text key={facility.id} style={styles.chip}>
-            {facility.name}
+      ) : (
+        <View style={styles.topBar}>
+          <View style={styles.codeBadge}>
+            <Text style={styles.code}>{room.code}</Text>
+          </View>
+          <RoomStatusBadge
+            status={status}
+            label={interval && !unavailable ? `Open · ${interval}` : undefined}
+          />
+        </View>
+      )}
+
+      <View style={styles.body}>
+        <View style={styles.titleRow}>
+          <Text numberOfLines={2} style={styles.title}>
+            {room.name}
           </Text>
-        ))}
+          <View style={styles.capacityBadge}>
+            <Ionicons name="people-outline" size={14} color={Colors.primary} />
+            <Text style={styles.capacity}>{room.capacity}</Text>
+          </View>
+        </View>
+
+        <View style={styles.metaRow}>
+          <Ionicons name="location-outline" size={15} color={Colors.textMuted} />
+          <Text numberOfLines={1} style={styles.location}>
+            {room.location}
+          </Text>
+        </View>
+
+        {unavailable && room.statusNote ? (
+          <View
+            style={[
+              styles.statusBanner,
+              status === "DISABLED" && styles.statusBannerDisabled,
+            ]}
+          >
+            <Ionicons
+              name={status === "MAINTENANCE" ? "construct-outline" : "ban-outline"}
+              size={14}
+              color={status === "DISABLED" ? Colors.danger : Colors.warning}
+            />
+            <Text
+              numberOfLines={2}
+              style={[
+                styles.statusNoteText,
+                status === "DISABLED" && styles.statusNoteDisabled,
+              ]}
+            >
+              {room.statusNote}
+            </Text>
+          </View>
+        ) : null}
+
+        {shownFacilities.length ? (
+          <View style={styles.facilities}>
+            {shownFacilities.map((facility) => (
+              <Text key={facility.id} style={styles.chip}>
+                {facility.name}
+              </Text>
+            ))}
+            {extraCount > 0 ? (
+              <Text style={styles.chip}>+{extraCount} more</Text>
+            ) : null}
+          </View>
+        ) : null}
       </View>
-      <View style={styles.openRow}><Text style={styles.openText}>View room</Text><Ionicons name="arrow-forward" size={16} color={Colors.primary} /></View>
     </Pressable>
   );
 }
@@ -43,41 +121,93 @@ export function RoomCard({
 const styles = StyleSheet.create({
   card: {
     backgroundColor: Colors.surface,
-    padding: Spacing.xl,
     borderRadius: Radius.lg,
     borderWidth: 1,
     borderColor: Colors.border,
-    gap: Spacing.md,
+    overflow: "hidden",
   },
-  pressed: { opacity: 0.78 },
-  titleRow: { flexDirection: "row", gap: Spacing.md, alignItems: "flex-start" },
-  flex: { flex: 1 },
-  code: {
-    color: Colors.primary,
-    ...Typography.overline,
-    letterSpacing: 0.8,
+  pressed: { opacity: 0.88, transform: [{ scale: 0.995 }] },
+  mediaWrap: {
+    height: 156,
+    backgroundColor: Colors.surfaceMuted,
+    position: "relative",
   },
-  title: {
-    color: Colors.text,
-    ...Typography.title,
-    marginTop: 2,
+  media: { width: "100%", height: "100%" },
+  mediaOverlayTop: {
+    position: "absolute",
+    top: Spacing.md,
+    left: Spacing.md,
+    right: Spacing.md,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: Spacing.sm,
   },
-  capacityBadge: { flexDirection: "row", alignItems: "center", gap: 4, backgroundColor: Colors.successSurface, borderRadius: Radius.pill, paddingHorizontal: Spacing.sm, paddingVertical: Spacing.xs },
-  capacity: { ...Typography.label, color: Colors.primary },
-  metaRow: { flexDirection: "row", alignItems: "center", gap: Spacing.xs },
-  location: { ...Typography.body, color: Colors.textMuted },
-  availability: { flexDirection: "row", alignItems: "center", gap: Spacing.sm },
-  dot: { width: 7, height: 7, borderRadius: 4, backgroundColor: Colors.primary },
-  interval: { ...Typography.label, color: Colors.primary },
-  facilities: { flexDirection: "row", flexWrap: "wrap", gap: Spacing.sm },
+  codePill: {
+    backgroundColor: "rgba(15, 23, 42, 0.78)",
+    paddingHorizontal: Spacing.sm,
+    paddingVertical: 4,
+    borderRadius: Radius.pill,
+  },
+  codePillText: { ...Typography.overline, color: "#FFFFFF" },
+  topBar: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingHorizontal: Spacing.lg,
+    paddingTop: Spacing.lg,
+    gap: Spacing.sm,
+  },
+  codeBadge: {
+    backgroundColor: Colors.primarySurface,
+    paddingHorizontal: Spacing.sm,
+    paddingVertical: 4,
+    borderRadius: Radius.sm,
+  },
+  code: { ...Typography.overline, color: Colors.primary },
+  body: {
+    padding: Spacing.lg,
+    gap: Spacing.sm,
+  },
+  titleRow: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    justifyContent: "space-between",
+    gap: Spacing.sm,
+  },
+  title: { flex: 1, color: Colors.text, ...Typography.title },
+  capacityBadge: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    backgroundColor: Colors.primarySurface,
+    borderRadius: Radius.pill,
+    paddingHorizontal: Spacing.sm,
+    paddingVertical: 4,
+  },
+  capacity: { ...Typography.caption, color: Colors.primary },
+  metaRow: { flexDirection: "row", alignItems: "center", gap: 5 },
+  location: { flex: 1, ...Typography.body, color: Colors.textMuted },
+  statusBanner: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    backgroundColor: Colors.warningSurface,
+    borderRadius: Radius.sm,
+    paddingHorizontal: Spacing.sm,
+    paddingVertical: 6,
+  },
+  statusBannerDisabled: { backgroundColor: Colors.dangerSurface },
+  statusNoteText: { flex: 1, ...Typography.caption, color: Colors.warning },
+  statusNoteDisabled: { color: Colors.danger },
+  facilities: { flexDirection: "row", flexWrap: "wrap", gap: 6, marginTop: 2 },
   chip: {
-    color: Colors.text,
+    color: Colors.textSecondary,
     backgroundColor: Colors.surfaceMuted,
     paddingHorizontal: Spacing.sm,
-    paddingVertical: Spacing.xs,
-    borderRadius: Radius.pill,
+    paddingVertical: 4,
+    borderRadius: Radius.sm,
+    overflow: "hidden",
     ...Typography.caption,
   },
-  openRow: { flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: Spacing.xs, borderTopWidth: 1, borderTopColor: Colors.border, paddingTop: Spacing.md },
-  openText: { ...Typography.label, color: Colors.primary },
 });

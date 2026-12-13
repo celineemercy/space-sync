@@ -9,6 +9,8 @@ export type Facility = {
   name: string;
 };
 
+export type RoomStatus = "ACTIVE" | "MAINTENANCE" | "DISABLED";
+
 export type Room = {
   id: string;
   code: string;
@@ -16,10 +18,18 @@ export type Room = {
   location: string;
   capacity: number;
   description: string | null;
+  status?: RoomStatus;
+  statusNote?: string | null;
+  previewImageUrl?: string | null;
   facilities: Facility[];
 };
 
-export type ReservationStatus = "PENDING" | "CONFIRMED" | "REJECTED" | "EXPIRED" | "CANCELLED";
+export type ReservationStatus =
+  | "PENDING"
+  | "CONFIRMED"
+  | "REJECTED"
+  | "EXPIRED"
+  | "CANCELLED";
 
 export type Reservation = {
   id: string;
@@ -63,5 +73,15 @@ export type AvailabilityInput = {
   facilityIds?: string[];
 };
 
-export type RoomSchedule = { date: string; timeZone: string; items: { id: string; kind: 'class' | 'reservation'; startsAt: string; endsAt: string }[] };
+export type RoomSchedule = {
+  date: string;
+  timeZone: string;
+  items: {
+    id: string;
+    kind: "class" | "reservation";
+    startsAt: string;
+    endsAt: string;
+  }[];
+};
+
 export type CachedRoomSchedule = { schedule: RoomSchedule; updatedAt: string };

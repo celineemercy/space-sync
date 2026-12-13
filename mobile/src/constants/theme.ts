@@ -1,19 +1,46 @@
 export const Colors = {
-  background: "#F7F5EF",
-  surface: "#FFFEFA",
-  surfaceMuted: "#EFEDE5",
-  primary: "#174F3E",
-  primaryPressed: "#103C2F",
-  accent: "#AE6C3D",
-  text: "#182B25",
-  textMuted: "#607169",
-  border: "#DDDCD1",
-  danger: "#B4232A",
-  dangerSurface: "#FDE8E9",
-  warning: "#9A3E0A",
-  warningSurface: "#FFF0E6",
-  successSurface: "#E7F1E9",
-  accentSurface: "#F7E9D8",
+  background: "#F8FAFC",
+  surface: "#FFFFFF",
+  surfaceMuted: "#F1F5F9",
+  primary: "#2563EB",
+  primaryPressed: "#1D4ED8",
+  primarySurface: "#EFF6FF",
+  primaryBorder: "#BFDBFE",
+  accent: "#4F46E5",
+  accentSurface: "#EEF2FF",
+  text: "#0F172A",
+  textSecondary: "#334155",
+  textMuted: "#64748B",
+  border: "#E2E8F0",
+  borderStrong: "#CBD5E1",
+  success: "#059669",
+  successSurface: "#ECFDF5",
+  successBorder: "#A7F3D0",
+  warning: "#B45309",
+  warningSurface: "#FFFBEB",
+  warningBorder: "#FDE68A",
+  danger: "#DC2626",
+  dangerSurface: "#FEF2F2",
+  dangerBorder: "#FECACA",
+  neutral: "#475569",
+  neutralSurface: "#F1F5F9",
+} as const;
+
+export const Shadows = {
+  card: {
+    shadowColor: "#0F172A",
+    shadowOpacity: 0.05,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 3 },
+    elevation: 2,
+  },
+  subtle: {
+    shadowColor: "#0F172A",
+    shadowOpacity: 0.03,
+    shadowRadius: 4,
+    shadowOffset: { width: 0, height: 1 },
+    elevation: 1,
+  },
 } as const;
 
 export const Spacing = {
@@ -21,11 +48,11 @@ export const Spacing = {
   sm: 8,
   md: 12,
   lg: 16,
-  xl: 24,
-  xxl: 32,
+  xl: 20,
+  xxl: 28,
 } as const;
 
-export const Radius = { sm: 8, md: 12, lg: 18, pill: 999 } as const;
+export const Radius = { sm: 8, md: 12, lg: 16, pill: 999 } as const;
 
 export const Fonts = {
   regular: "Inter_400Regular",
@@ -38,21 +65,21 @@ export const Fonts = {
 
 export const Typography = {
   display: {
-    fontFamily: Fonts.black,
-    fontSize: 32,
-    lineHeight: 38,
-    letterSpacing: -0.8,
+    fontFamily: Fonts.extraBold,
+    fontSize: 28,
+    lineHeight: 34,
+    letterSpacing: -0.6,
   },
   headline: {
-    fontFamily: Fonts.extraBold,
-    fontSize: 24,
-    lineHeight: 30,
+    fontFamily: Fonts.bold,
+    fontSize: 22,
+    lineHeight: 28,
     letterSpacing: -0.4,
   },
   title: {
     fontFamily: Fonts.bold,
-    fontSize: 18,
-    lineHeight: 24,
+    fontSize: 17,
+    lineHeight: 23,
     letterSpacing: -0.2,
   },
   body: {
@@ -78,7 +105,7 @@ export const Typography = {
   overline: {
     fontFamily: Fonts.bold,
     fontSize: 11,
-    lineHeight: 16,
-    letterSpacing: 1.1,
+    lineHeight: 15,
+    letterSpacing: 0.8,
   },
 } as const;

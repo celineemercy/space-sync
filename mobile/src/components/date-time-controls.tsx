@@ -1,3 +1,4 @@
+import Ionicons from "@expo/vector-icons/Ionicons";
 import DateTimePicker, {
   type DateTimePickerEvent,
 } from "@react-native-community/datetimepicker";
@@ -6,6 +7,21 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import { Colors, Radius, Spacing, Typography } from "@/constants/theme";
 
 type Picker = "date" | "start" | "end" | null;
+
+function formatReadableDate(value: Date) {
+  return value.toLocaleDateString("en-US", {
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+  });
+}
+
+function formatReadableTime(value: Date) {
+  return value.toLocaleTimeString([], {
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
 
 export function DateTimeControls({
   date,
@@ -36,28 +52,25 @@ export function DateTimeControls({
   return (
     <View style={styles.group}>
       <PickerButton
+        icon="calendar-outline"
         label="Date"
-        value={date.toLocaleDateString()}
+        value={formatReadableDate(date)}
         onPress={() => setPicker("date")}
       />
       <View style={styles.row}>
         <View style={styles.flex}>
           <PickerButton
+            icon="time-outline"
             label="Start time"
-            value={startsAt.toLocaleTimeString([], {
-              hour: "2-digit",
-              minute: "2-digit",
-            })}
+            value={formatReadableTime(startsAt)}
             onPress={() => setPicker("start")}
           />
         </View>
         <View style={styles.flex}>
           <PickerButton
+            icon="time-outline"
             label="End time"
-            value={endsAt.toLocaleTimeString([], {
-              hour: "2-digit",
-              minute: "2-digit",
-            })}
+            value={formatReadableTime(endsAt)}
             onPress={() => setPicker("end")}
           />
         </View>
@@ -78,10 +91,12 @@ export function DateTimeControls({
 }
 
 function PickerButton({
+  icon,
   label,
   value,
   onPress,
 }: {
+  icon: keyof typeof Ionicons.glyphMap;
   label: string;
   value: string;
   onPress: () => void;
@@ -93,9 +108,12 @@ function PickerButton({
         accessibilityRole="button"
         accessibilityLabel={`${label}, ${value}`}
         onPress={onPress}
-        style={styles.button}
+        style={({ pressed }) => [styles.button, pressed && styles.pressed]}
       >
-        <Text style={styles.value}>{value}</Text>
+        <Ionicons name={icon} size={17} color={Colors.primary} />
+        <Text numberOfLines={1} style={styles.value}>
+          {value}
+        </Text>
       </Pressable>
     </View>
   );
@@ -105,16 +123,19 @@ const styles = StyleSheet.create({
   group: { gap: Spacing.md },
   row: { flexDirection: "row", gap: Spacing.md },
   flex: { flex: 1 },
-  field: { gap: Spacing.xs },
-  label: { ...Typography.label, color: Colors.text },
+  field: { gap: 6 },
+  label: { ...Typography.label, color: Colors.textSecondary },
   button: {
-    minHeight: 48,
-    justifyContent: "center",
+    flexDirection: "row",
+    alignItems: "center",
+    gap: Spacing.sm,
+    minHeight: 46,
     paddingHorizontal: Spacing.md,
     borderWidth: 1,
-    borderColor: Colors.border,
+    borderColor: Colors.borderStrong,
     borderRadius: Radius.md,
     backgroundColor: Colors.surface,
   },
-  value: { ...Typography.body, color: Colors.text },
+  pressed: { backgroundColor: Colors.primarySurface, borderColor: Colors.primary },
+  value: { ...Typography.bodyStrong, color: Colors.text, flexShrink: 1 },
 });
