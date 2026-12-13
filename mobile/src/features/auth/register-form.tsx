@@ -37,7 +37,7 @@ export function RegisterForm({ onSuccess, onSignIn }: { onSuccess: () => void; o
         <FormField label="Confirm password" value={value} onBlur={onBlur} onChangeText={onChange} secureTextEntry autoComplete="new-password" error={errors.confirmPassword?.message} />
       )} />
       {errors.root?.message ? <StatusMessage error={new Error(errors.root.message)} /> : null}
-      <AppButton label="Create account" loading={isSubmitting} loadingLabel="Creating account..." onPress={submit} />
+      <AppButton label="Create account" loading={isSubmitting} loadingLabel="Creating account..." onPress={() => { void submit(); }} />
       <Pressable accessibilityRole="link" onPress={onSignIn} style={styles.signInLink}>
         <Text style={styles.signInText}>Already a member? <Text style={styles.signInAction}>Sign in</Text></Text>
       </Pressable>

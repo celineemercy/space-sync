@@ -1,5 +1,7 @@
 node_modules
 .expo
+.expo-export-check
+.expo-web-check
 dist
 web-build
 .env

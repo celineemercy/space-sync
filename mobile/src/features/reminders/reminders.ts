@@ -1,4 +1,5 @@
 import * as Notifications from "expo-notifications";
+import { AndroidImportance, IosAuthorizationStatus } from "expo-notifications";
 import { Platform } from "react-native";
 import type { Reservation } from "@/types/domain";
 
@@ -35,14 +36,14 @@ export async function scheduleReminder(reservation: Reservation): Promise<void> 
   if (Platform.OS === "android") {
     await Notifications.setNotificationChannelAsync(CHANNEL_ID, {
       name: "Reservation reminders",
-      importance: Notifications.AndroidImportance.HIGH,
+      importance: AndroidImportance.HIGH,
     });
   }
   let permission = await Notifications.getPermissionsAsync();
-  if (!permission.granted && permission.ios?.status !== Notifications.IosAuthorizationStatus.PROVISIONAL) {
+  if (!permission.granted && permission.ios?.status !== IosAuthorizationStatus.PROVISIONAL) {
     permission = await Notifications.requestPermissionsAsync();
   }
-  if (!permission.granted && permission.ios?.status !== Notifications.IosAuthorizationStatus.PROVISIONAL) {
+  if (!permission.granted && permission.ios?.status !== IosAuthorizationStatus.PROVISIONAL) {
     throw new Error("Notifications are disabled. Enable them in device settings to set a reminder.");
   }
 

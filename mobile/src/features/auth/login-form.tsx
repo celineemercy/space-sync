@@ -76,7 +76,7 @@ export function LoginForm({ onSuccess }: { onSuccess: (user: User) => void }) {
         label="Sign in"
         loading={isSubmitting}
         loadingLabel="Signing in..."
-        onPress={submit}
+        onPress={() => { void submit(); }}
       />
     </View>
   );

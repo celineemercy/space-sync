@@ -35,7 +35,7 @@ export default function TabsLayout() {
             <Ionicons
               name={focused ? "search" : "search-outline"}
               size={size}
-              color={color}
+              color={String(color)}
             />
           ),
         }}
@@ -50,7 +50,7 @@ export default function TabsLayout() {
             <Ionicons
               name={focused ? "bookmark" : "bookmark-outline"}
               size={size}
-              color={color}
+              color={String(color)}
             />
           ),
         }}
@@ -65,7 +65,7 @@ export default function TabsLayout() {
             <Ionicons
               name={focused ? "calendar" : "calendar-outline"}
               size={size}
-              color={color}
+              color={String(color)}
             />
           ),
         }}
@@ -77,7 +77,7 @@ export default function TabsLayout() {
           tabBarLabel: "Profile",
           tabBarAccessibilityLabel: "Profile and settings",
           tabBarIcon: ({ color, focused, size }) => (
-            <Ionicons name={focused ? "person-circle" : "person-circle-outline"} size={size} color={color} />
+            <Ionicons name={focused ? "person-circle" : "person-circle-outline"} size={size} color={String(color)} />
           ),
         }}
       />
