@@ -24,7 +24,7 @@ await db.connect();
 try {
   await db.query('INSERT INTO "User" ("id","email","passwordHash","role","updatedAt") VALUES ($1,$2,$3,\'ADMIN\',NOW())', [id, email, await hash(password)]);
   await db.query('INSERT INTO "Room" ("id","code","name","location","capacity","updatedAt") VALUES ($1,$2,\'Dashboard smoke room\',\'Test\',8,NOW())', [roomId, `TEST-${id}`]);
-  await db.query('INSERT INTO "Reservation" ("id","userId","roomId","startsAt","endsAt","status","updatedAt") VALUES ($1,$2,$3,$4,$5,\'PENDING\',NOW())', [pendingId, id, roomId, new Date(midnight.getTime()+3_600_000).toISOString(), new Date(midnight.getTime()+90_000_000).toISOString()]);
+  await db.query('INSERT INTO "Reservation" ("id","userId","roomId","startsAt","endsAt","status","pendingExpiresAt","updatedAt") VALUES ($1,$2,$3,$4,$5,\'PENDING\',NOW() + INTERVAL \'24 hours\',NOW())', [pendingId, id, roomId, new Date(midnight.getTime()+3_600_000).toISOString(), new Date(midnight.getTime()+90_000_000).toISOString()]);
   for (let i=0;i<3;i++) await db.query('INSERT INTO "Reservation" ("id","userId","roomId","startsAt","endsAt","status","updatedAt") VALUES ($1,$2,$3,$4,$5,\'CONFIRMED\',NOW())', [randomUUID(), id, roomId, new Date(weekStart.getTime()+i*3_600_000).toISOString(), new Date(weekStart.getTime()+(i+1)*3_600_000).toISOString()]);
   const login = await request('/auth/login', null, { method: 'POST', body: JSON.stringify({ email, password }) });
   assert(login.status === 201, 'Admin login failed');

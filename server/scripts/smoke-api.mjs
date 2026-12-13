@@ -31,7 +31,7 @@ const headers = { authorization: `Bearer ${login.body.accessToken}` };
 const rooms = await request('/rooms', { headers });
 assert(rooms.status === 200 && rooms.body?.length > 0, 'Room listing failed.');
 
-const startsAt = new Date(Date.now() + 45 * 24 * 60 * 60 * 1000);
+const startsAt = new Date(Date.now() + 20 * 24 * 60 * 60 * 1000);
 startsAt.setUTCHours(2, 0, 0, 0);
 const endsAt = new Date(startsAt.getTime() + 60 * 60 * 1000);
 const query = new URLSearchParams({
@@ -59,14 +59,34 @@ const attempts = await Promise.all([
   request('/reservations', { method: 'POST', headers, body: reservationInput() }),
 ]);
 const successful = attempts.filter((attempt) => attempt.status === 201);
-const conflicting = attempts.filter(
-  (attempt) => attempt.status === 409 && attempt.body?.code === 'RESERVATION_CONFLICT',
+const concurrentRejected = attempts.filter(
+  (attempt) =>
+    (attempt.status === 429 && attempt.body?.code === 'UPLOAD_IN_PROGRESS') ||
+    (attempt.status === 409 && attempt.body?.code === 'RESERVATION_CONFLICT'),
 );
 
 try {
   assert(successful.length === 1, 'Concurrent reservation check did not create exactly one booking.');
-  assert(conflicting.length === 1, 'Concurrent reservation check did not reject exactly one booking.');
+  assert(concurrentRejected.length === 1, 'Concurrent reservation check did not reject the second simultaneous upload.');
   assert(successful[0].body?.status === 'PENDING', 'The new request is not awaiting approval.');
+
+  const duplicate = await request('/reservations', { method: 'POST', headers, body: reservationInput() });
+  assert(
+    duplicate.status === 409 && duplicate.body?.code === 'RESERVATION_CONFLICT',
+    'Sequential duplicate booking did not return RESERVATION_CONFLICT.',
+  );
+
+  const pagedRooms = await request('/rooms/paged?page=1&limit=5', { headers });
+  assert(
+    pagedRooms.status === 200 && Array.isArray(pagedRooms.body?.items) && pagedRooms.body.limit === 5,
+    'Paginated rooms endpoint failed.',
+  );
+
+  const pagedMine = await request('/reservations/mine/paged?page=1&limit=5', { headers });
+  assert(
+    pagedMine.status === 200 && Array.isArray(pagedMine.body?.items),
+    'Paginated reservations endpoint failed.',
+  );
 
   const held = await request(`/rooms/availability?${query}`, { headers });
   assert(held.status === 200 && !held.body.rooms.some((room) => room.id === roomId), 'Pending reservation did not block availability.');
