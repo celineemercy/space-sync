@@ -14,6 +14,19 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  secret-scan:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - name: Scan repository for leaked secrets (gitleaks)
+        run: |
+          set -euo pipefail
+          GITLEAKS_VERSION=8.24.2
+          curl -fsSL "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" | tar -xz -C /tmp gitleaks
+          /tmp/gitleaks detect --source . --redact --no-banner --verbose
+
   server:
     runs-on: ubuntu-24.04
     services:
@@ -30,10 +43,20 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     env:
       NODE_ENV: test
       PORT: 3000
       DATABASE_URL: postgresql://space_sync:space_sync_test@localhost:5432/space_sync_test?schema=public
+      REDIS_URL: redis://localhost:6379
       JWT_SECRET: ci-only-secret-with-at-least-thirty-two-characters
       JWT_EXPIRES_IN: 1h
       CAMPUS_TIMEZONE: Asia/Jakarta
@@ -52,12 +75,20 @@ jobs:
           cache-dependency-path: server/package-lock.json
       - run: npm ci
       - run: npm run db:generate
-      - run: npm audit --omit=dev --audit-level=high
+      - name: Validate Prisma schema
+        run: npx prisma validate
+      - name: Production dependency audit (zero unresolved advisories)
+        run: npm audit --omit=dev
       - run: npm run typecheck
       - run: npm run lint
+      - name: Security regression tests
+        run: npx vitest run src/security-hardening.spec.ts
       - run: npm test
       - run: npm run build
-      - run: npm run db:migrate:deploy
+      - name: Apply and verify database migrations
+        run: |
+          npm run db:migrate:deploy
+          npx prisma migrate status
       - run: npm run db:seed
       - name: Run live API smoke test
         run: |
@@ -90,16 +121,25 @@ jobs:
           cache: npm
           cache-dependency-path: mobile/package-lock.json
       - run: npm ci
+      - name: Production dependency audit (zero unresolved advisories)
+        run: npm audit --omit=dev
       - run: npm run typecheck
       - run: npm run lint
+      - name: Security and offline cache regression tests
+        run: npx jest --runInBand src/storage/database.security.test.ts src/storage/database.web.security.test.ts
       - run: npm test
-      - run: npx expo export --platform android
+      - name: Export Android bundle
+        run: npx expo export --platform android --output-dir .expo-export-check
+        env:
+          EXPO_PUBLIC_API_URL: https://example.invalid/api/v1
+      - name: Export Web bundle
+        run: npx expo export --platform web --output-dir .expo-web-check
         env:
           EXPO_PUBLIC_API_URL: https://example.invalid/api/v1
 
   deploy:
     if: github.event_name == 'push' && github.ref == 'refs/heads/dev' && vars.AUTO_DEPLOY_VPS == 'true'
-    needs: [server, mobile]
+    needs: [secret-scan, server, mobile]
     uses: ./.github/workflows/deploy-vps.yml
     with:
       target_sha: ${{ github.sha }}
