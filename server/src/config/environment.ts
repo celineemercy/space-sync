@@ -11,6 +11,7 @@ const environmentSchema = z.object({
     .default('development'),
   PORT: z.coerce.number().int().min(1).max(65_535).default(3000),
   DATABASE_URL: z.string().min(1),
+  REDIS_URL: z.string().url().optional(),
   JWT_SECRET: z.string().min(32),
   JWT_EXPIRES_IN: z
     .string()
@@ -57,6 +58,9 @@ export function validateEnvironment(values: Record<string, unknown>) {
     throw new Error(`Invalid server configuration: ${result.error.message}`);
   }
   parseAllowedOrigins(result.data.CORS_ORIGIN);
+  if (result.data.NODE_ENV === 'production' && !result.data.REDIS_URL) {
+    throw new Error('REDIS_URL is required in production for shared rate limits.');
+  }
   return result.data;
 }
 

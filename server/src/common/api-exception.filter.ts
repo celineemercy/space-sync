@@ -6,7 +6,10 @@ import {
   HttpStatus,
   Logger,
 } from '@nestjs/common';
+import { unlink } from 'node:fs/promises';
 import type { Request, Response } from 'express';
+
+type RequestWithFile = Request & { file?: Express.Multer.File };
 
 @Catch()
 export class ApiExceptionFilter implements ExceptionFilter {
@@ -14,8 +17,19 @@ export class ApiExceptionFilter implements ExceptionFilter {
 
   catch(exception: unknown, host: ArgumentsHost) {
     const context = host.switchToHttp();
-    const request = context.getRequest<Request>();
+    const request = context.getRequest<RequestWithFile>();
     const response = context.getResponse<Response>();
+
+    if (request.file?.path) {
+      void unlink(request.file.path).catch((error: NodeJS.ErrnoException) => {
+        if (error.code !== 'ENOENT') {
+          this.logger.warn(
+            JSON.stringify({ event: 'staging_cleanup_failed', code: error.code }),
+          );
+        }
+      });
+    }
+
     const status =
       exception instanceof HttpException
         ? exception.getStatus()
@@ -38,14 +52,56 @@ export class ApiExceptionFilter implements ExceptionFilter {
         ? exceptionResponse
         : undefined;
 
+    if (status === HttpStatus.TOO_MANY_REQUESTS) {
+      this.logger.warn(
+        JSON.stringify({
+          event: 'rate_limit_rejected',
+          method: request.method,
+          route: request.route?.path ?? request.path,
+          code:
+            structured && 'code' in structured
+              ? structured.code
+              : 'TOO_MANY_REQUESTS',
+        }),
+      );
+    } else if (
+      request.path.endsWith('/reservations') &&
+      request.method === 'POST' &&
+      status >= 400
+    ) {
+      this.logger.warn(
+        JSON.stringify({
+          event: 'booking_upload_rejected',
+          status,
+          code:
+            structured && 'code' in structured
+              ? structured.code
+              : status === HttpStatus.PAYLOAD_TOO_LARGE
+                ? 'FILE_TOO_LARGE'
+                : 'REQUEST_ERROR',
+        }),
+      );
+    }
+
     response.status(status).json(
       structured ?? {
         statusCode: status,
-        code: status === 500 ? 'INTERNAL_SERVER_ERROR' : 'REQUEST_ERROR',
+        code:
+          status === HttpStatus.INTERNAL_SERVER_ERROR
+            ? 'INTERNAL_SERVER_ERROR'
+            : status === HttpStatus.TOO_MANY_REQUESTS
+              ? 'TOO_MANY_REQUESTS'
+              : status === HttpStatus.PAYLOAD_TOO_LARGE
+                ? 'FILE_TOO_LARGE'
+                : 'REQUEST_ERROR',
         message:
-          status === 500
+          status === HttpStatus.INTERNAL_SERVER_ERROR
             ? 'An unexpected error occurred.'
-            : 'The request could not be completed.',
+            : status === HttpStatus.TOO_MANY_REQUESTS
+              ? 'Too many requests. Please try again later.'
+              : status === HttpStatus.PAYLOAD_TOO_LARGE
+                ? 'Attach one file up to 10 MB.'
+                : 'The request could not be completed.',
       },
     );
   }
