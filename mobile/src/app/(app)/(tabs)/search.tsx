@@ -3,27 +3,25 @@ import { useMemo, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { DateTimeControls } from "@/components/date-time-controls";
 import { RoomCard } from "@/components/room-card";
-import { AppHeader } from "@/components/ui/app-header";
 import { AppButton } from "@/components/ui/app-button";
+import { AppHeader } from "@/components/ui/app-header";
 import { ErrorState, LoadingState } from "@/components/ui/async-state";
 import { FormField } from "@/components/ui/form-field";
 import { Screen } from "@/components/ui/screen";
 import { OfflineBanner, StatusMessage } from "@/components/ui/status-message";
-import { Colors, Radius, Spacing, Typography } from "@/constants/theme";
+import { Colors, Radius, Shadows, Spacing, Typography } from "@/constants/theme";
 import { useAvailabilitySearch, useRooms } from "@/features/rooms/queries";
 import {
   combineDateAndTime,
-  toCampusInstant,
   defaultSearchRange,
   isFutureStart,
   isValidRange,
+  toCampusInstant,
 } from "@/lib/date-time";
-import { useAuth } from "@/providers/auth-provider";
 import type { AvailabilityInput, Room } from "@/types/domain";
 
 export default function SearchScreen() {
   const router = useRouter();
-  const { user } = useAuth();
   const [initial] = useState(defaultSearchRange);
   const [date, setDate] = useState(initial.date);
   const [startsAt, setStartsAt] = useState(initial.startsAt);
@@ -49,8 +47,7 @@ export default function SearchScreen() {
   const facilities = useMemo(() => {
     const values = new Map<string, string>();
     for (const room of allRooms) {
-      for (const facility of room.facilities)
-        values.set(facility.id, facility.name);
+      for (const facility of room.facilities) values.set(facility.id, facility.name);
     }
     return [...values]
       .map(([id, name]) => ({ id, name }))
@@ -116,27 +113,31 @@ export default function SearchScreen() {
       ? availability.data
       : null;
   const visibleRooms = searchedInput ? (searchResult?.rooms ?? []) : allRooms;
+  const filterCount = Number(Boolean(capacity)) + selectedFacilities.length;
 
   return (
     <View style={styles.page}>
       <AppHeader
         title="Find a room"
-        description="Find a space that fits your day."
-        accountLabel={user?.email}
+        description="Search open campus spaces up to 30 days ahead"
+        actionLabel="Scan QR"
+        actionIcon="qr-code-outline"
+        onAction={() => router.push("/(app)/scan")}
       />
       <Screen bottomInset={false} contentContainerStyle={styles.content}>
         {roomsQuery.data?.stale ? (
           <OfflineBanner updatedAt={roomsQuery.data.updatedAt} />
         ) : null}
         {searchResult?.stale ? (
-          <><OfflineBanner updatedAt={searchResult.updatedAt} /><Text style={styles.offlineNotice}>Availability may have changed. Reconnect and search again before booking.</Text></>
+          <>
+            <OfflineBanner updatedAt={searchResult.updatedAt} />
+            <Text style={styles.offlineNotice}>
+              Availability may have changed. Reconnect and search again before booking.
+            </Text>
+          </>
         ) : null}
 
-        <View style={styles.panel}>
-          <View style={styles.sectionHeading}>
-            <Text style={styles.eyebrow}>PLAN YOUR VISIT</Text>
-            <Text style={styles.sectionTitle}>When do you need a room?</Text>
-          </View>
+        <View style={[styles.panel, Shadows.card]}>
           <DateTimeControls
             date={date}
             startsAt={startsAt}
@@ -151,15 +152,12 @@ export default function SearchScreen() {
               setEndsAt(value);
             }}
           />
-          <Text style={styles.hint}>Book up to 30 days ahead for up to eight hours.</Text>
-          <AppButton
-            label={showFilters ? "Hide more filters" : `More filters${capacity || selectedFacilities.length ? ` (${Number(Boolean(capacity)) + selectedFacilities.length})` : ""}`}
-            accessibilityLabel="Filters"
-            variant="secondary"
-            onPress={() => setShowFilters((current) => !current)}
-          />
+          <Text style={styles.hint}>
+            Up to 30 days ahead · maximum 8 hours per reservation
+          </Text>
+
           {showFilters ? (
-            <>
+            <View style={styles.filtersBox}>
               <FormField
                 label="Minimum capacity (optional)"
                 value={capacity}
@@ -192,7 +190,12 @@ export default function SearchScreen() {
                           }}
                           style={[styles.chip, selected && styles.selectedChip]}
                         >
-                          <Text style={[styles.chipText, selected && styles.selectedChipText]}>
+                          <Text
+                            style={[
+                              styles.chipText,
+                              selected && styles.selectedChipText,
+                            ]}
+                          >
                             {facility.name}
                           </Text>
                         </Pressable>
@@ -201,23 +204,36 @@ export default function SearchScreen() {
                   </View>
                 </View>
               ) : null}
-            </>
+            </View>
           ) : null}
+
           {validationError ? (
             <StatusMessage error={new Error(validationError)} />
           ) : null}
-          <AppButton
-            label="Search availability"
-            loading={availability.isPending}
-            loadingLabel="Searching rooms..."
-            onPress={search}
-          />
-        </View>
 
-        <Pressable accessibilityRole="button" onPress={() => router.push("/(app)/scan")} style={styles.scanLink}>
-          <Text style={styles.scanText}>Already at a room? Scan its QR code</Text>
-          <Text style={styles.scanArrow}>→</Text>
-        </Pressable>
+          <View style={styles.actionRow}>
+            <AppButton
+              label={
+                showFilters
+                  ? "Hide filters"
+                  : filterCount
+                    ? `Filters (${filterCount})`
+                    : "Filters"
+              }
+              accessibilityLabel="Filters"
+              variant="secondary"
+              size="sm"
+              onPress={() => setShowFilters((current) => !current)}
+            />
+            <AppButton
+              label="Search availability"
+              loading={availability.isPending}
+              loadingLabel="Searching rooms..."
+              onPress={search}
+              style={styles.searchBtn}
+            />
+          </View>
+        </View>
 
         {capacity || selectedFacilities.length ? (
           <View style={styles.appliedFilters}>
@@ -227,10 +243,13 @@ export default function SearchScreen() {
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel={`Remove capacity filter, ${capacity} seats`}
-                  onPress={() => { clearSearch(); setCapacity(""); }}
-                  style={styles.chip}
+                  onPress={() => {
+                    clearSearch();
+                    setCapacity("");
+                  }}
+                  style={[styles.chip, styles.selectedChip]}
                 >
-                  <Text style={styles.chipText}>{capacity}+ seats  ×</Text>
+                  <Text style={styles.selectedChipText}>{capacity}+ seats ×</Text>
                 </Pressable>
               ) : null}
               {selectedFacilities.map((id) => {
@@ -242,11 +261,15 @@ export default function SearchScreen() {
                     accessibilityLabel={`Remove ${facility?.name ?? id} filter`}
                     onPress={() => {
                       clearSearch();
-                      setSelectedFacilities((current) => current.filter((value) => value !== id));
+                      setSelectedFacilities((current) =>
+                        current.filter((value) => value !== id),
+                      );
                     }}
-                    style={styles.chip}
+                    style={[styles.chip, styles.selectedChip]}
                   >
-                    <Text style={styles.chipText}>{facility?.name ?? id}  ×</Text>
+                    <Text style={styles.selectedChipText}>
+                      {facility?.name ?? id} ×
+                    </Text>
                   </Pressable>
                 );
               })}
@@ -258,9 +281,13 @@ export default function SearchScreen() {
           <Text style={styles.sectionTitle}>
             {searchedInput ? "Available rooms" : "Campus rooms"}
           </Text>
-          <Text accessibilityLiveRegion="polite" style={styles.count}>
-            {roomsQuery.isLoading || availability.isPending ? "…" : visibleRooms.length}
-          </Text>
+          <View style={styles.countBadge}>
+            <Text accessibilityLiveRegion="polite" style={styles.count}>
+              {roomsQuery.isLoading || availability.isPending
+                ? "…"
+                : visibleRooms.length}
+            </Text>
+          </View>
         </View>
 
         {!searchedInput && roomsQuery.isLoading ? (
@@ -275,12 +302,16 @@ export default function SearchScreen() {
           <LoadingState label="Searching available rooms..." />
         ) : searchedInput && availability.error ? (
           <ErrorState
-            error={new Error("Could not search availability. Check your connection and try again.")}
+            error={
+              new Error(
+                "Could not search availability. Check your connection and try again.",
+              )
+            }
             retrying={availability.isPending}
             onRetry={() => availability.mutate(searchedInput)}
           />
         ) : visibleRooms.length === 0 ? (
-          <View style={styles.empty}>
+          <View style={[styles.empty, Shadows.subtle]}>
             <Text style={styles.emptyTitle}>No rooms found</Text>
             <Text style={styles.emptyText}>
               Try another time, a smaller capacity, or fewer facilities.
@@ -291,9 +322,11 @@ export default function SearchScreen() {
             <RoomCard
               key={room.id}
               room={room}
-              interval={searchedInput && searchResult
-                ? `${startsAt.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}–${endsAt.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`
-                : undefined}
+              interval={
+                searchedInput && searchResult
+                  ? `${startsAt.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}–${endsAt.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`
+                  : undefined
+              }
               onPress={() => openRoom(room)}
             />
           ))
@@ -304,7 +337,7 @@ export default function SearchScreen() {
 }
 
 const styles = StyleSheet.create({
-  offlineNotice: { ...Typography.body, color: Colors.warning },
+  offlineNotice: { ...Typography.caption, color: Colors.warning },
   page: { flex: 1, backgroundColor: Colors.background },
   content: { paddingTop: Spacing.md },
   panel: {
@@ -312,51 +345,61 @@ const styles = StyleSheet.create({
     borderRadius: Radius.lg,
     borderWidth: 1,
     borderColor: Colors.border,
-    padding: Spacing.xl,
-    gap: Spacing.lg,
+    padding: Spacing.lg,
+    gap: Spacing.md,
   },
-  sectionHeading: { gap: Spacing.xs },
-  eyebrow: { ...Typography.overline, color: Colors.accent },
-  sectionTitle: { ...Typography.headline, color: Colors.text },
-  scanLink: { minHeight: 48, flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: Spacing.md },
-  scanText: { ...Typography.bodyStrong, color: Colors.primary },
-  scanArrow: { ...Typography.title, color: Colors.primary },
+  filtersBox: {
+    gap: Spacing.md,
+    paddingTop: Spacing.sm,
+    borderTopWidth: 1,
+    borderTopColor: Colors.border,
+  },
+  actionRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: Spacing.sm,
+  },
+  searchBtn: { flex: 1 },
+  sectionTitle: { ...Typography.title, color: Colors.text },
   appliedFilters: { gap: Spacing.sm },
   filterGroup: { gap: Spacing.sm },
-  filterLabel: { ...Typography.label, color: Colors.text },
+  filterLabel: { ...Typography.label, color: Colors.textSecondary },
   chips: { flexDirection: "row", flexWrap: "wrap", gap: Spacing.sm },
   chip: {
-    minHeight: 48,
+    minHeight: 36,
     justifyContent: "center",
     paddingHorizontal: Spacing.md,
-    paddingVertical: Spacing.sm,
+    paddingVertical: 6,
     borderRadius: Radius.pill,
     borderWidth: 1,
-    borderColor: Colors.border,
+    borderColor: Colors.borderStrong,
     backgroundColor: Colors.surface,
   },
   selectedChip: {
     borderColor: Colors.primary,
-    backgroundColor: Colors.successSurface,
+    backgroundColor: Colors.primarySurface,
   },
-  chipText: { ...Typography.label, color: Colors.textMuted },
-  selectedChipText: { color: Colors.primary },
+  chipText: { ...Typography.caption, color: Colors.textSecondary },
+  selectedChipText: { ...Typography.caption, color: Colors.primary },
   resultsHeader: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
   },
-  count: {
-    minWidth: 30,
-    textAlign: "center",
-    color: Colors.primary,
-    backgroundColor: Colors.successSurface,
-    padding: Spacing.xs,
+  countBadge: {
+    minWidth: 32,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: Colors.primarySurface,
+    paddingHorizontal: Spacing.sm,
+    paddingVertical: 4,
     borderRadius: Radius.pill,
-    ...Typography.title,
   },
+  count: { ...Typography.label, color: Colors.primary },
   empty: {
     backgroundColor: Colors.surface,
+    borderWidth: 1,
+    borderColor: Colors.border,
     padding: Spacing.xl,
     borderRadius: Radius.lg,
     gap: Spacing.sm,

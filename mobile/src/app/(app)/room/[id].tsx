@@ -1,26 +1,54 @@
-import { useLocalSearchParams, useRouter } from "expo-router";
+import Ionicons from "@expo/vector-icons/Ionicons";
 import * as DocumentPicker from "expo-document-picker";
+import { Image } from "expo-image";
+import { useLocalSearchParams, useRouter } from "expo-router";
 import { useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
+import { DateTimeControls } from "@/components/date-time-controls";
+import { RoomStatusBadge } from "@/components/room-status-badge";
 import { AppButton } from "@/components/ui/app-button";
 import { ErrorState, LoadingState } from "@/components/ui/async-state";
 import { ConfirmationDialog } from "@/components/ui/confirmation-dialog";
 import { Screen } from "@/components/ui/screen";
 import { OfflineBanner, StatusMessage } from "@/components/ui/status-message";
-import { Colors, Radius, Spacing, Typography } from "@/constants/theme";
-import { useCreateReservation } from "@/features/reservations/queries";
+import { Colors, Radius, Shadows, Spacing, Typography } from "@/constants/theme";
 import { reservationDocumentMime } from "@/features/reservations/document";
+import { useCreateReservation } from "@/features/reservations/queries";
+import { resolvePreviewImageUrl } from "@/features/rooms/model";
 import { useRoom } from "@/features/rooms/queries";
+import { RoomScheduleSection } from "@/features/rooms/room-schedule";
 import {
   useSavedRooms,
   useSaveRoom,
 } from "@/features/saved-rooms/queries";
-import { toCampusLabel } from "@/lib/date-time";
+import {
+  combineDateAndTime,
+  defaultSearchRange,
+  isFutureStart,
+  isValidRange,
+  toCampusInstant,
+  toCampusLabel,
+} from "@/lib/date-time";
 import { logRuntime } from "@/lib/runtime-log";
-import { RoomScheduleSection } from "@/features/rooms/room-schedule";
 
 function first(value: string | string[] | undefined): string {
   return Array.isArray(value) ? (value[0] ?? "") : (value ?? "");
+}
+
+function getBookingWindowError(start: Date, end: Date): string | null {
+  if (!isValidRange(start, end)) {
+    return "End time must be later than start time.";
+  }
+  if (!isFutureStart(start)) {
+    return "Choose a start time in the future.";
+  }
+  if (start.getTime() > Date.now() + 30 * 86_400_000) {
+    return "Choose a date within the next 30 days.";
+  }
+  if (end.getTime() - start.getTime() > 8 * 3_600_000) {
+    return "A reservation can last up to eight hours.";
+  }
+  return null;
 }
 
 export default function RoomDetailScreen() {
@@ -31,19 +59,60 @@ export default function RoomDetailScreen() {
   }>();
   const router = useRouter();
   const roomId = first(params.id);
-  const startsAt = first(params.startsAt);
-  const endsAt = first(params.endsAt);
+  const paramStartsAt = first(params.startsAt);
+  const paramEndsAt = first(params.endsAt);
+  const hasPresetWindow = Boolean(paramStartsAt && paramEndsAt);
+
+  const [initial] = useState(defaultSearchRange);
+  const [date, setDate] = useState(initial.date);
+  const [startTime, setStartTime] = useState(initial.startsAt);
+  const [endTime, setEndTime] = useState(initial.endsAt);
+  const [editingTime, setEditingTime] = useState(!hasPresetWindow);
+  const [timeError, setTimeError] = useState<string | null>(null);
+
   const roomQuery = useRoom(roomId);
   const reservation = useCreateReservation();
   const savedRooms = useSavedRooms();
   const saveRoom = useSaveRoom();
   const [dialog, setDialog] = useState<"confirm" | "success" | null>(null);
-  const [document, setDocument] = useState<DocumentPicker.DocumentPickerAsset | null>(null);
+  const [document, setDocument] =
+    useState<DocumentPicker.DocumentPickerAsset | null>(null);
   const [documentError, setDocumentError] = useState<string | null>(null);
+
+  const computedStart = editingTime
+    ? toCampusInstant(combineDateAndTime(date, startTime))
+    : new Date(paramStartsAt);
+  const computedEnd = editingTime
+    ? toCampusInstant(combineDateAndTime(date, endTime))
+    : new Date(paramEndsAt);
+
+  const startsAtIso = Number.isFinite(computedStart.getTime())
+    ? computedStart.toISOString()
+    : "";
+  const endsAtIso = Number.isFinite(computedEnd.getTime())
+    ? computedEnd.toISOString()
+    : "";
+
+  const applyDate = (nextDate: Date) => {
+    setTimeError(null);
+    setDate(nextDate);
+    setStartTime(combineDateAndTime(nextDate, startTime));
+    setEndTime(combineDateAndTime(nextDate, endTime));
+  };
+
+  const validateSelectedTime = (): boolean => {
+    const error = getBookingWindowError(computedStart, computedEnd);
+    setTimeError(error);
+    return error === null;
+  };
 
   const chooseDocument = async () => {
     try {
-      const result = await DocumentPicker.getDocumentAsync({ type: ["application/pdf", "image/jpeg", "image/png"], multiple: false, copyToCacheDirectory: true });
+      const result = await DocumentPicker.getDocumentAsync({
+        type: ["application/pdf", "image/jpeg", "image/png"],
+        multiple: false,
+        copyToCacheDirectory: true,
+      });
       if (result.canceled) return;
       const selected = result.assets[0];
       try {
@@ -53,7 +122,9 @@ export default function RoomDetailScreen() {
         setDocumentError(null);
       } catch (error) {
         setDocument(null);
-        setDocumentError(error instanceof Error ? error.message : "Choose a PDF, JPG, or PNG.");
+        setDocumentError(
+          error instanceof Error ? error.message : "Choose a PDF, JPG, or PNG.",
+        );
       }
     } catch {
       logRuntime("warn", "document_picker_failed");
@@ -62,11 +133,31 @@ export default function RoomDetailScreen() {
   };
 
   const reserve = async () => {
-    if (!startsAt || !endsAt || !document) return;
-    try { reservationDocumentMime(document); }
-    catch (error) { setDocumentError((error as Error).message); setDialog(null); return; }
+    if (!startsAtIso || !endsAtIso || !document) return;
+    if (!validateSelectedTime()) {
+      setDialog(null);
+      return;
+    }
     try {
-      await reservation.mutateAsync({ roomId, startsAt, endsAt, document: { uri: document.uri, name: document.name, mimeType: document.mimeType ?? "application/octet-stream", size: document.size, file: document.file } });
+      reservationDocumentMime(document);
+    } catch (error) {
+      setDocumentError((error as Error).message);
+      setDialog(null);
+      return;
+    }
+    try {
+      await reservation.mutateAsync({
+        roomId,
+        startsAt: startsAtIso,
+        endsAt: endsAtIso,
+        document: {
+          uri: document.uri,
+          name: document.name,
+          mimeType: document.mimeType ?? "application/octet-stream",
+          size: document.size,
+          file: document.file,
+        },
+      });
       setDialog("success");
     } catch {
       logRuntime("warn", "booking_failed");
@@ -95,6 +186,9 @@ export default function RoomDetailScreen() {
   }
 
   const room = roomQuery.data.room;
+  const roomStatus = room.status ?? "ACTIVE";
+  const isUnavailable = roomStatus !== "ACTIVE";
+  const previewUri = resolvePreviewImageUrl(room.previewImageUrl);
   const isSaved = savedRooms.data?.some((item) => item.roomId === room.id);
 
   const saveLocally = async () => {
@@ -112,92 +206,196 @@ export default function RoomDetailScreen() {
   return (
     <View style={styles.page}>
       <Screen>
-        {roomQuery.data.stale ? <OfflineBanner updatedAt={roomQuery.data.updatedAt} /> : null}
-        <View style={styles.hero}>
-          <Text style={styles.eyebrow}>ROOM DETAILS</Text>
-          <Text style={styles.code}>{room.code}</Text>
-          <Text style={styles.title}>{room.name}</Text>
-          <Text style={styles.location}>{room.location}</Text>
+        {roomQuery.data.stale ? (
+          <OfflineBanner updatedAt={roomQuery.data.updatedAt} />
+        ) : null}
+
+        <View style={[styles.heroCard, Shadows.card]}>
+          {previewUri ? (
+            <View style={styles.heroMediaWrap}>
+              <Image
+                source={{ uri: previewUri }}
+                style={styles.heroMedia}
+                contentFit="cover"
+                transition={200}
+                accessibilityLabel={`Preview photo of ${room.name}`}
+              />
+            </View>
+          ) : null}
+          <View style={styles.heroBody}>
+            <View style={styles.heroTopRow}>
+              <View style={styles.codeBadge}>
+                <Text style={styles.code}>{room.code}</Text>
+              </View>
+              <RoomStatusBadge status={roomStatus} />
+            </View>
+            <Text style={styles.title}>{room.name}</Text>
+            <View style={styles.metaRow}>
+              <Ionicons name="location-outline" size={16} color={Colors.textMuted} />
+              <Text style={styles.location}>{room.location}</Text>
+            </View>
+            <View style={styles.metaRow}>
+              <Ionicons name="people-outline" size={16} color={Colors.textMuted} />
+              <Text style={styles.location}>{room.capacity} seats</Text>
+            </View>
+          </View>
         </View>
 
-        {startsAt && endsAt ? (
-          <View style={styles.bookingCard}>
-            <Text style={styles.bookingTitle}>Request this room</Text>
-            <Text style={styles.description}>Review your time and attach a permission document. An admin will confirm your request.</Text>
-            <Text style={styles.label}>1 · Selected time</Text>
-            <Text style={styles.value}>{toCampusLabel(startsAt)}</Text>
-            <Text style={styles.to}>to</Text>
-            <Text style={styles.value}>{toCampusLabel(endsAt)}</Text>
-            <Text style={styles.label}>2 · Permission document (required)</Text>
-            <AppButton label={document ? "Change document" : "Choose PDF or image"} variant="secondary" onPress={() => void chooseDocument()} />
-            {document ? <Text style={styles.description}>{document.name}{document.size ? ` · ${(document.size / 1024 / 1024).toFixed(1)} MB` : ""}</Text> : null}
-            {documentError ? <StatusMessage error={new Error(documentError)} /> : null}
+        {isUnavailable ? (
+          <View
+            style={[
+              styles.unavailableCard,
+              roomStatus === "DISABLED" && styles.disabledCard,
+            ]}
+          >
+            <View style={styles.unavailableHeader}>
+              <Ionicons
+                name={roomStatus === "MAINTENANCE" ? "construct-outline" : "ban-outline"}
+                size={20}
+                color={roomStatus === "DISABLED" ? Colors.danger : Colors.warning}
+              />
+              <Text
+                style={[
+                  styles.unavailableTitle,
+                  roomStatus === "DISABLED" && styles.disabledTitle,
+                ]}
+              >
+                {roomStatus === "MAINTENANCE"
+                  ? "Room under renovation"
+                  : "Room temporarily disabled"}
+              </Text>
+            </View>
+            <Text style={styles.unavailableBody}>
+              {room.statusNote?.trim() ||
+                "This room cannot be requested right now. Check back later or choose another campus room."}
+            </Text>
+          </View>
+        ) : (
+          <View style={[styles.bookingCard, Shadows.card]}>
+            <View style={styles.bookingHeader}>
+              <Text style={styles.bookingTitle}>Request this room</Text>
+              {hasPresetWindow && !editingTime ? (
+                <AppButton
+                  label="Change time"
+                  variant="secondary"
+                  size="sm"
+                  onPress={() => setEditingTime(true)}
+                />
+              ) : null}
+            </View>
+            <Text style={styles.helperText}>
+              Choose a time slot (up to 30 days ahead, max 8 hours) and attach your permission document.
+            </Text>
+
+            <Text style={styles.stepLabel}>1 · Booking time</Text>
+            {editingTime ? (
+              <DateTimeControls
+                date={date}
+                startsAt={startTime}
+                endsAt={endTime}
+                onDateChange={applyDate}
+                onStartChange={(value) => {
+                  setTimeError(null);
+                  setStartTime(value);
+                }}
+                onEndChange={(value) => {
+                  setTimeError(null);
+                  setEndTime(value);
+                }}
+              />
+            ) : (
+              <View style={styles.timeSummary}>
+                <Text style={styles.timeValue}>{toCampusLabel(startsAtIso)}</Text>
+                <Text style={styles.to}>to {toCampusLabel(endsAtIso)}</Text>
+              </View>
+            )}
+            {timeError ? <StatusMessage error={new Error(timeError)} /> : null}
+
+            <Text style={styles.stepLabel}>2 · Permission document (required)</Text>
+            <AppButton
+              label={document ? "Change document" : "Choose PDF or image"}
+              variant="secondary"
+              size="sm"
+              onPress={() => void chooseDocument()}
+            />
+            {document ? (
+              <View style={styles.fileChip}>
+                <Ionicons name="document-text-outline" size={16} color={Colors.primary} />
+                <Text numberOfLines={1} style={styles.fileName}>
+                  {document.name}
+                  {document.size
+                    ? ` · ${(document.size / 1024 / 1024).toFixed(1)} MB`
+                    : ""}
+                </Text>
+              </View>
+            ) : null}
+            {documentError ? (
+              <StatusMessage error={new Error(documentError)} />
+            ) : null}
             {reservation.error ? (
               <StatusMessage error={reservation.error} />
             ) : null}
+
             <AppButton
               label="Review request"
               disabled={!document}
               loading={reservation.isPending}
               onPress={() => {
+                if (!validateSelectedTime()) return;
                 reservation.reset();
                 setDialog("confirm");
               }}
             />
           </View>
-        ) : (
-          <View style={styles.notice}>
-            <Text style={styles.noticeText}>
-              Choose a date and time from Search before reserving this room.
-            </Text>
-            <AppButton
-              label="Back to search"
-              variant="secondary"
-              onPress={() => router.back()}
-            />
-          </View>
         )}
 
-        <View style={styles.card}>
-          <Text style={styles.label}>Capacity</Text>
-          <Text style={styles.value}>{room.capacity} people</Text>
-          <Text style={styles.label}>About this room</Text>
+        <View style={[styles.card, Shadows.card]}>
+          <Text style={styles.sectionTitle}>About this room</Text>
           <Text style={styles.description}>
             {room.description ?? "No description is available."}
           </Text>
           <Text style={styles.label}>Facilities</Text>
-          <View style={styles.chips} accessible accessibilityLabel={`Facilities: ${room.facilities.map((facility) => facility.name).join(", ") || "none"}`}>
-            {room.facilities.map((facility) => (
-              <Text key={facility.id} style={styles.chip}>
-                {facility.name}
-              </Text>
-            ))}
+          <View
+            style={styles.chips}
+            accessible
+            accessibilityLabel={`Facilities: ${room.facilities.map((facility) => facility.name).join(", ") || "none"}`}
+          >
+            {room.facilities.length ? (
+              room.facilities.map((facility) => (
+                <Text key={facility.id} style={styles.chip}>
+                  {facility.name}
+                </Text>
+              ))
+            ) : (
+              <Text style={styles.helperText}>No facilities listed.</Text>
+            )}
+          </View>
+          <View style={styles.saveRow}>
+            {savedRooms.error ? <StatusMessage error={savedRooms.error} /> : null}
+            {saveRoom.error ? <StatusMessage error={saveRoom.error} /> : null}
+            <AppButton
+              disabled={savedRooms.isLoading}
+              label={isSaved ? "View saved rooms" : "Save room locally"}
+              loading={saveRoom.isPending}
+              onPress={saveLocally}
+              variant="secondary"
+              size="sm"
+            />
           </View>
         </View>
 
-        <View style={styles.savedCard}>
-          <Text style={styles.savedTitle}>Keep for later</Text>
-          {savedRooms.error ? <StatusMessage error={savedRooms.error} /> : null}
-          {saveRoom.error ? <StatusMessage error={saveRoom.error} /> : null}
-          <AppButton
-            disabled={savedRooms.isLoading}
-            label={isSaved ? "View saved rooms" : "Save room locally"}
-            loading={saveRoom.isPending}
-            onPress={saveLocally}
-            variant="secondary"
-          />
-        </View>
         <RoomScheduleSection roomId={roomId} />
       </Screen>
+
       <ConfirmationDialog
         visible={dialog !== null}
         title={dialog === "success" ? "Request submitted" : "Request this room?"}
         description={
           dialog === "success"
             ? `${room.name} is waiting for admin approval. The time slot is held while your request is pending.`
-            : startsAt && endsAt
-              ? `${room.name} will be reserved from ${toCampusLabel(startsAt)} until ${toCampusLabel(endsAt)}.`
-              : "Return to Search and choose a valid time before reserving."
+            : startsAtIso && endsAtIso
+              ? `${room.name} will be reserved from ${toCampusLabel(startsAtIso)} until ${toCampusLabel(endsAtIso)}.`
+              : "Choose a valid time before reserving."
         }
         confirmLabel={
           dialog === "success" ? "View requests" : "Submit request"
@@ -219,59 +417,114 @@ export default function RoomDetailScreen() {
 const styles = StyleSheet.create({
   page: { flex: 1, backgroundColor: Colors.background },
   center: { alignItems: "center", justifyContent: "center" },
-  hero: { gap: Spacing.xs },
-  eyebrow: { ...Typography.overline, color: Colors.accent },
-  code: { ...Typography.overline, color: Colors.primary },
-  title: { ...Typography.display, color: Colors.text },
-  location: { ...Typography.body, color: Colors.textMuted },
-  card: {
+  heroCard: {
     backgroundColor: Colors.surface,
-    padding: Spacing.lg,
     borderRadius: Radius.lg,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    overflow: "hidden",
+  },
+  heroMediaWrap: {
+    height: 196,
+    backgroundColor: Colors.surfaceMuted,
+  },
+  heroMedia: { width: "100%", height: "100%" },
+  heroBody: {
+    padding: Spacing.lg,
+    gap: Spacing.xs,
+  },
+  heroTopRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    marginBottom: 4,
+  },
+  codeBadge: {
+    backgroundColor: Colors.primarySurface,
+    paddingHorizontal: Spacing.sm,
+    paddingVertical: 4,
+    borderRadius: Radius.sm,
+  },
+  code: { ...Typography.overline, color: Colors.primary },
+  title: { ...Typography.headline, color: Colors.text },
+  metaRow: { flexDirection: "row", alignItems: "center", gap: 6, marginTop: 2 },
+  location: { ...Typography.body, color: Colors.textSecondary },
+  unavailableCard: {
+    backgroundColor: Colors.warningSurface,
+    borderWidth: 1,
+    borderColor: Colors.warningBorder,
+    borderRadius: Radius.lg,
+    padding: Spacing.lg,
     gap: Spacing.sm,
   },
-  label: {
-    color: Colors.textMuted,
-    ...Typography.label,
-    marginTop: Spacing.sm,
+  disabledCard: {
+    backgroundColor: Colors.dangerSurface,
+    borderColor: Colors.dangerBorder,
   },
-  value: { ...Typography.title, color: Colors.text },
-  description: { ...Typography.body, color: Colors.text },
-  chips: { flexDirection: "row", flexWrap: "wrap", gap: Spacing.sm },
-  chip: {
-    backgroundColor: Colors.surfaceMuted,
-    color: Colors.text,
-    padding: Spacing.sm,
-    borderRadius: Radius.pill,
-    ...Typography.caption,
-  },
+  unavailableHeader: { flexDirection: "row", alignItems: "center", gap: Spacing.sm },
+  unavailableTitle: { ...Typography.title, color: Colors.warning },
+  disabledTitle: { color: Colors.danger },
+  unavailableBody: { ...Typography.body, color: Colors.textSecondary },
   bookingCard: {
     backgroundColor: Colors.surface,
     borderWidth: 1,
     borderColor: Colors.border,
-    padding: Spacing.xl,
+    padding: Spacing.lg,
+    borderRadius: Radius.lg,
+    gap: Spacing.md,
+  },
+  bookingHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: Spacing.sm,
+  },
+  bookingTitle: { color: Colors.text, ...Typography.title },
+  helperText: { ...Typography.caption, color: Colors.textMuted },
+  stepLabel: { ...Typography.label, color: Colors.primary },
+  timeSummary: {
+    backgroundColor: Colors.primarySurface,
+    borderRadius: Radius.md,
+    padding: Spacing.md,
+    gap: 2,
+  },
+  timeValue: { ...Typography.bodyStrong, color: Colors.text },
+  to: { ...Typography.body, color: Colors.textSecondary },
+  fileChip: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: Spacing.sm,
+    backgroundColor: Colors.surfaceMuted,
+    padding: Spacing.sm,
+    borderRadius: Radius.sm,
+  },
+  fileName: { flex: 1, ...Typography.caption, color: Colors.text },
+  card: {
+    backgroundColor: Colors.surface,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    padding: Spacing.lg,
     borderRadius: Radius.lg,
     gap: Spacing.sm,
   },
-  savedCard: {
-    backgroundColor: Colors.surface,
-    borderColor: Colors.border,
-    borderRadius: Radius.lg,
-    borderWidth: 1,
-    gap: Spacing.md,
-    padding: Spacing.lg,
+  sectionTitle: { ...Typography.title, color: Colors.text },
+  label: { color: Colors.textMuted, ...Typography.label, marginTop: Spacing.xs },
+  description: { ...Typography.body, color: Colors.textSecondary },
+  chips: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
+  chip: {
+    backgroundColor: Colors.surfaceMuted,
+    color: Colors.textSecondary,
+    paddingHorizontal: Spacing.sm,
+    paddingVertical: 5,
+    borderRadius: Radius.sm,
+    overflow: "hidden",
+    ...Typography.caption,
   },
-  savedTitle: { ...Typography.title, color: Colors.primary },
-  bookingTitle: {
-    color: Colors.primary,
-    ...Typography.title,
+  saveRow: {
+    marginTop: Spacing.sm,
+    paddingTop: Spacing.md,
+    borderTopWidth: 1,
+    borderTopColor: Colors.border,
+    gap: Spacing.sm,
   },
-  to: { ...Typography.body, color: Colors.textMuted },
-  notice: {
-    backgroundColor: Colors.warningSurface,
-    padding: Spacing.lg,
-    borderRadius: Radius.lg,
-    gap: Spacing.md,
-  },
-  noticeText: { ...Typography.body, color: Colors.warning },
 });

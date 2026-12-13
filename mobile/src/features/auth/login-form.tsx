@@ -4,10 +4,10 @@ import { StyleSheet, Text, View } from "react-native";
 import { AppButton } from "@/components/ui/app-button";
 import { FormField } from "@/components/ui/form-field";
 import { StatusMessage } from "@/components/ui/status-message";
-import { Colors, Radius, Spacing, Typography } from "@/constants/theme";
+import { Colors, Radius, Shadows, Spacing, Typography } from "@/constants/theme";
 import { useAuth } from "@/providers/auth-provider";
-import { loginSchema, type LoginInput } from "./validation";
 import type { User } from "@/types/domain";
+import { loginSchema, type LoginInput } from "./validation";
 
 export function LoginForm({ onSuccess }: { onSuccess: (user: User) => void }) {
   const { signIn, sessionNotice } = useAuth();
@@ -18,7 +18,7 @@ export function LoginForm({ onSuccess }: { onSuccess: (user: User) => void }) {
     formState: { errors, isSubmitting },
   } = useForm<LoginInput>({
     resolver: zodResolver(loginSchema),
-    defaultValues: { email: "student@example.test", password: "" },
+    defaultValues: { email: "", password: "" },
   });
 
   const submit = handleSubmit(async ({ email, password }) => {
@@ -33,7 +33,7 @@ export function LoginForm({ onSuccess }: { onSuccess: (user: User) => void }) {
   });
 
   return (
-    <View style={styles.card}>
+    <View style={[styles.card, Shadows.card]}>
       <Text style={styles.cardTitle}>Sign in</Text>
       {sessionNotice ? (
         <StatusMessage error={new Error(sessionNotice)} />
@@ -47,6 +47,7 @@ export function LoginForm({ onSuccess }: { onSuccess: (user: User) => void }) {
             value={value}
             onBlur={onBlur}
             onChangeText={onChange}
+            placeholder="you@campus.edu"
             autoCapitalize="none"
             keyboardType="email-address"
             autoComplete="email"
@@ -63,6 +64,7 @@ export function LoginForm({ onSuccess }: { onSuccess: (user: User) => void }) {
             value={value}
             onBlur={onBlur}
             onChangeText={onChange}
+            placeholder="Enter your password"
             secureTextEntry
             autoComplete="password"
             error={errors.password?.message}
@@ -76,7 +78,9 @@ export function LoginForm({ onSuccess }: { onSuccess: (user: User) => void }) {
         label="Sign in"
         loading={isSubmitting}
         loadingLabel="Signing in..."
-        onPress={() => { void submit(); }}
+        onPress={() => {
+          void submit();
+        }}
       />
     </View>
   );

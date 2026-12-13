@@ -38,6 +38,7 @@ it("shows validation errors without calling the API", async () => {
 it("navigates after a successful sign in", async () => {
   mockSignIn.mockResolvedValueOnce({ id: "student", email: "student@example.test", role: "STUDENT" });
   const screen = await render(<LoginScreen />);
+  await fireEvent.changeText(screen.getByLabelText("Email"), "student@example.test");
   await fireEvent.changeText(screen.getByLabelText("Password"), "password123");
   await fireEvent.press(screen.getByLabelText("Sign in"));
 
@@ -48,6 +49,7 @@ it("navigates after a successful sign in", async () => {
 it("sends an admin to the review queue", async () => {
   mockSignIn.mockResolvedValueOnce({ id: "admin", email: "admin@example.test", role: "ADMIN" });
   const screen = await render(<LoginScreen />);
+  await fireEvent.changeText(screen.getByLabelText("Email"), "admin@example.test");
   await fireEvent.changeText(screen.getByLabelText("Password"), "password123");
   await fireEvent.press(screen.getByLabelText("Sign in"));
   await waitFor(() => expect(mockReplace).toHaveBeenCalledWith("/(app)/admin"));
@@ -56,6 +58,7 @@ it("sends an admin to the review queue", async () => {
 it("shows a sign in failure and stays on the form", async () => {
   mockSignIn.mockRejectedValueOnce(new Error("Invalid credentials."));
   const screen = await render(<LoginScreen />);
+  await fireEvent.changeText(screen.getByLabelText("Email"), "student@example.test");
   await fireEvent.changeText(screen.getByLabelText("Password"), "password123");
   await fireEvent.press(screen.getByLabelText("Sign in"));
 

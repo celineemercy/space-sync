@@ -1,14 +1,15 @@
-import { useState } from "react";
+import Ionicons from "@expo/vector-icons/Ionicons";
 import { useRouter } from "expo-router";
-import { StyleSheet, Text, TextInput, View } from "react-native";
+import { useState } from "react";
+import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { AppButton } from "@/components/ui/app-button";
-import { ErrorState, LoadingState } from "@/components/ui/async-state";
 import { AppHeader } from "@/components/ui/app-header";
+import { ErrorState, LoadingState } from "@/components/ui/async-state";
 import { ConfirmationDialog } from "@/components/ui/confirmation-dialog";
 import { FormField } from "@/components/ui/form-field";
 import { Screen } from "@/components/ui/screen";
 import { StatusMessage } from "@/components/ui/status-message";
-import { Colors, Radius, Spacing, Typography } from "@/constants/theme";
+import { Colors, Radius, Shadows, Spacing, Typography } from "@/constants/theme";
 import {
   SAVED_ROOM_NOTE_MAX_LENGTH,
   type SavedRoom,
@@ -18,12 +19,10 @@ import {
   useSavedRooms,
   useUpdateSavedRoom,
 } from "@/features/saved-rooms/queries";
-import { useAuth } from "@/providers/auth-provider";
 import { logRuntime } from "@/lib/runtime-log";
 
 export default function SavedRoomsScreen() {
   const router = useRouter();
-  const { user } = useAuth();
   const savedRooms = useSavedRooms();
   const updateSavedRoom = useUpdateSavedRoom();
   const deleteSavedRoom = useDeleteSavedRoom();
@@ -32,9 +31,20 @@ export default function SavedRoomsScreen() {
   const [roomToDelete, setRoomToDelete] = useState<SavedRoom | null>(null);
   const [search, setSearch] = useState("");
   const [sort, setSort] = useState<"recent" | "code" | "capacity">("recent");
-  const filteredRooms = (savedRooms.data ?? []).filter((room) =>
-    [room.code, room.name, room.location, room.note].some((value) => value.toLowerCase().includes(search.trim().toLowerCase())),
-  ).sort((a, b) => sort === "code" ? a.code.localeCompare(b.code) : sort === "capacity" ? b.capacity - a.capacity : b.updatedAt.localeCompare(a.updatedAt));
+
+  const filteredRooms = (savedRooms.data ?? [])
+    .filter((room) =>
+      [room.code, room.name, room.location, room.note].some((value) =>
+        value.toLowerCase().includes(search.trim().toLowerCase()),
+      ),
+    )
+    .sort((a, b) =>
+      sort === "code"
+        ? a.code.localeCompare(b.code)
+        : sort === "capacity"
+          ? b.capacity - a.capacity
+          : b.updatedAt.localeCompare(a.updatedAt),
+    );
 
   const startEditing = (savedRoom: SavedRoom) => {
     updateSavedRoom.reset();
@@ -68,16 +78,58 @@ export default function SavedRoomsScreen() {
     <View style={styles.page}>
       <AppHeader
         title="Saved rooms"
-        description="Keep a personal offline shortlist and add notes for later."
-        accountLabel={user?.email}
+        description="Your personal offline shortlist and notes"
       />
       <Screen bottomInset={false} contentContainerStyle={styles.content}>
-        <Text style={styles.eyebrow}>YOUR SHORTLIST</Text>
-        <TextInput accessibilityLabel="Search saved rooms" placeholder="Search saved rooms" value={search} onChangeText={setSearch} style={styles.search} />
-        <View style={styles.actions}>
-          {(["recent", "code", "capacity"] as const).map((option) => <AppButton key={option} label={option === "recent" ? "Recent" : option === "code" ? "Code" : "Capacity"} variant={sort === option ? "primary" : "secondary"} onPress={() => setSort(option)} style={styles.action} />)}
+        <View style={styles.searchWrap}>
+          <Ionicons name="search-outline" size={18} color={Colors.textMuted} />
+          <TextInput
+            accessibilityLabel="Search saved rooms"
+            placeholder="Search saved rooms"
+            placeholderTextColor={Colors.textMuted}
+            value={search}
+            onChangeText={setSearch}
+            style={styles.search}
+          />
         </View>
-        <Text style={styles.location}>{filteredRooms.length} saved {filteredRooms.length === 1 ? "room" : "rooms"}</Text>
+
+        <View style={styles.sortRow}>
+          <View style={styles.segmentBar}>
+            {(["recent", "code", "capacity"] as const).map((option) => {
+              const label =
+                option === "recent"
+                  ? "Recent"
+                  : option === "code"
+                    ? "Code"
+                    : "Capacity";
+              const active = sort === option;
+              return (
+                <Pressable
+                  key={option}
+                  accessibilityRole="button"
+                  accessibilityLabel={label}
+                  accessibilityState={{ selected: active }}
+                  onPress={() => setSort(option)}
+                  style={[styles.segmentItem, active && styles.segmentItemActive]}
+                >
+                  <Text
+                    style={[
+                      styles.segmentText,
+                      active && styles.segmentTextActive,
+                    ]}
+                  >
+                    {label}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+          <Text style={styles.countText}>
+            {filteredRooms.length} saved{" "}
+            {filteredRooms.length === 1 ? "room" : "rooms"}
+          </Text>
+        </View>
+
         {deleteSavedRoom.error ? (
           <StatusMessage error={deleteSavedRoom.error} />
         ) : null}
@@ -92,19 +144,17 @@ export default function SavedRoomsScreen() {
           />
         ) : filteredRooms.length ? (
           filteredRooms.map((savedRoom) => (
-            <View key={savedRoom.id} style={styles.card}>
+            <View key={savedRoom.id} style={[styles.card, Shadows.card]}>
               <View style={styles.cardHeader}>
                 <View style={styles.flex}>
                   <Text style={styles.code}>{savedRoom.code}</Text>
                   <Text style={styles.title}>{savedRoom.name}</Text>
                 </View>
-                <Text style={styles.capacity}>{savedRoom.capacity} seats</Text>
+                <View style={styles.capacityPill}>
+                  <Text style={styles.capacity}>{savedRoom.capacity} seats</Text>
+                </View>
               </View>
               <Text style={styles.location}>{savedRoom.location}</Text>
-              <AppButton
-                label={`View ${savedRoom.name}`}
-                onPress={() => router.push({ pathname: "/(app)/room/[id]", params: { id: savedRoom.roomId } })}
-              />
 
               {editingId === savedRoom.id ? (
                 <View style={styles.editor}>
@@ -126,12 +176,14 @@ export default function SavedRoomsScreen() {
                     <AppButton
                       disabled={updateSavedRoom.isPending}
                       label="Cancel edit"
+                      size="sm"
                       onPress={() => setEditingId(null)}
                       style={styles.action}
                       variant="secondary"
                     />
                     <AppButton
                       label="Save changes"
+                      size="sm"
                       loading={updateSavedRoom.isPending}
                       onPress={saveNote}
                       style={styles.action}
@@ -148,13 +200,28 @@ export default function SavedRoomsScreen() {
                   </View>
                   <View style={styles.actions}>
                     <AppButton
+                      label="Open"
+                      accessibilityLabel={`View ${savedRoom.name}`}
+                      size="sm"
+                      onPress={() =>
+                        router.push({
+                          pathname: "/(app)/room/[id]",
+                          params: { id: savedRoom.roomId },
+                        })
+                      }
+                      style={styles.action}
+                    />
+                    <AppButton
                       label={savedRoom.note ? "Edit note" : "Add note"}
+                      size="sm"
                       onPress={() => startEditing(savedRoom)}
                       style={styles.action}
                       variant="secondary"
                     />
                     <AppButton
-                      label={`Remove ${savedRoom.name}`}
+                      label="Remove"
+                      accessibilityLabel={`Remove ${savedRoom.name}`}
+                      size="sm"
                       onPress={() => {
                         deleteSavedRoom.reset();
                         setRoomToDelete(savedRoom);
@@ -168,8 +235,12 @@ export default function SavedRoomsScreen() {
             </View>
           ))
         ) : (
-          <View style={styles.empty}>
-            <Text style={styles.emptyTitle}>{savedRooms.data?.length ? "No matching saved rooms" : "No saved rooms yet"}</Text>
+          <View style={[styles.empty, Shadows.subtle]}>
+            <Text style={styles.emptyTitle}>
+              {savedRooms.data?.length
+                ? "No matching saved rooms"
+                : "No saved rooms yet"}
+            </Text>
             <Text style={styles.emptyText}>
               Open a room from Search and choose Save room locally.
             </Text>
@@ -198,43 +269,84 @@ export default function SavedRoomsScreen() {
 }
 
 const styles = StyleSheet.create({
-  eyebrow: { ...Typography.overline, color: Colors.accent },
   page: { flex: 1, backgroundColor: Colors.background },
   content: { paddingTop: Spacing.md },
-  search: { backgroundColor: Colors.surface, borderColor: Colors.border, borderWidth: 1, borderRadius: Radius.md, padding: Spacing.md, color: Colors.text },
+  searchWrap: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: Spacing.sm,
+    backgroundColor: Colors.surface,
+    borderColor: Colors.borderStrong,
+    borderWidth: 1,
+    borderRadius: Radius.md,
+    paddingHorizontal: Spacing.md,
+    minHeight: 46,
+  },
+  search: { flex: 1, color: Colors.text, ...Typography.body },
+  sortRow: { gap: Spacing.sm },
+  segmentBar: {
+    flexDirection: "row",
+    backgroundColor: Colors.surfaceMuted,
+    borderRadius: Radius.md,
+    padding: 4,
+    gap: 4,
+  },
+  segmentItem: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    minHeight: 34,
+    borderRadius: Radius.sm,
+  },
+  segmentItemActive: { backgroundColor: Colors.surface, ...Shadows.subtle },
+  segmentText: { ...Typography.caption, color: Colors.textMuted },
+  segmentTextActive: { color: Colors.primary },
+  countText: { ...Typography.caption, color: Colors.textMuted },
   card: {
     backgroundColor: Colors.surface,
     borderRadius: Radius.lg,
     borderWidth: 1,
     borderColor: Colors.border,
-    gap: Spacing.md,
-    padding: Spacing.xl,
+    gap: Spacing.sm,
+    padding: Spacing.lg,
   },
-  cardHeader: { flexDirection: "row", gap: Spacing.md },
+  cardHeader: { flexDirection: "row", alignItems: "flex-start", gap: Spacing.md },
   flex: { flex: 1 },
   code: { ...Typography.overline, color: Colors.primary },
   title: { ...Typography.title, color: Colors.text },
-  capacity: { ...Typography.label, color: Colors.primary },
+  capacityPill: {
+    backgroundColor: Colors.primarySurface,
+    paddingHorizontal: Spacing.sm,
+    paddingVertical: 4,
+    borderRadius: Radius.pill,
+  },
+  capacity: { ...Typography.caption, color: Colors.primary },
   location: { ...Typography.body, color: Colors.textMuted },
   noteBox: {
-    backgroundColor: Colors.accentSurface,
+    backgroundColor: Colors.surfaceMuted,
     borderRadius: Radius.md,
-    gap: Spacing.xs,
+    gap: 2,
     padding: Spacing.md,
   },
-  noteLabel: { ...Typography.label, color: Colors.textMuted },
+  noteLabel: { ...Typography.caption, color: Colors.textMuted },
   note: { ...Typography.body, color: Colors.text },
   editor: { gap: Spacing.sm },
   counter: { ...Typography.caption, color: Colors.textMuted, textAlign: "right" },
-  actions: { flexDirection: "row", gap: Spacing.sm },
+  actions: { flexDirection: "row", gap: Spacing.sm, marginTop: 2 },
   action: { flex: 1 },
   empty: {
     alignItems: "center",
     backgroundColor: Colors.surface,
+    borderWidth: 1,
+    borderColor: Colors.border,
     borderRadius: Radius.lg,
     gap: Spacing.sm,
     padding: Spacing.xl,
   },
   emptyTitle: { ...Typography.title, color: Colors.text },
-  emptyText: { ...Typography.body, color: Colors.textMuted, textAlign: "center" },
+  emptyText: {
+    ...Typography.body,
+    color: Colors.textMuted,
+    textAlign: "center",
+  },
 });
