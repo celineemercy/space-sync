@@ -13,10 +13,11 @@ describe('pending slot blocking', () => {
         const service = new AvailabilityService({ room: { findMany } } as never);
         await service.search({ startsAt: startsAt.toISOString(), endsAt: endsAt.toISOString() });
         expect(findMany).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({
-          reservations: { none: { status: { in: ['PENDING', 'CONFIRMED'] }, startsAt: { lt: endsAt }, endsAt: { gt: startsAt } } },
+          reservations: { none: activeReservationOverlap(startsAt, endsAt) },
         }) }));
         expect(activeReservationOverlap(startsAt, endsAt)).toEqual({
-          status: { in: ['PENDING', 'CONFIRMED'] }, startsAt: { lt: endsAt }, endsAt: { gt: startsAt },
+          OR: [{ status: 'CONFIRMED' }, { status: 'PENDING', pendingExpiresAt: { gt: new Date(now) } }],
+          startsAt: { lt: endsAt }, endsAt: { gt: startsAt },
         });
       } finally { vi.useRealTimers(); }
     },

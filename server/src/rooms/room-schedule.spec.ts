@@ -8,7 +8,7 @@ it('combines classes and confirmed reservations by campus day without exposing b
   expect(result.items[0]).toEqual({ id: 'c', kind: 'class', startsAt: '2026-11-19T16:00:00.000Z', endsAt: '2026-11-19T18:00:00.000Z' });
   expect(JSON.stringify(result)).not.toContain('private');
   expect(JSON.stringify(result)).not.toContain('Private lecture');
-  expect(reservationQuery).toHaveBeenCalledWith({ where: { roomId: 'room', status: 'CONFIRMED', startsAt: { lt: new Date('2026-11-20T17:00:00Z') }, endsAt: { gt: new Date('2026-11-19T17:00:00Z') } }, select: { id: true, startsAt: true, endsAt: true } });
+  expect(reservationQuery).toHaveBeenCalledWith({ where: { roomId: 'room', status: 'CONFIRMED', startsAt: { lt: new Date('2026-11-20T17:00:00Z') }, endsAt: { gt: new Date('2026-11-19T17:00:00Z') } }, select: { id: true, startsAt: true, endsAt: true }, take: 500 });
 });
 it('returns empty schedules and handles invalid dates and missing rooms', async () => {
   const room = { findUnique: vi.fn().mockResolvedValue({ id: 'room' }) };
