@@ -75,6 +75,14 @@ export default function SearchScreen() {
       setValidationError("Choose a start time in the future.");
       return;
     }
+    if (start.getTime() > Date.now() + 30 * 86_400_000) {
+      setValidationError("Choose a date within the next 30 days.");
+      return;
+    }
+    if (end.getTime() - start.getTime() > 8 * 3_600_000) {
+      setValidationError("Choose a period up to eight hours.");
+      return;
+    }
     const parsedCapacity = capacity ? Number(capacity) : undefined;
     if (
       parsedCapacity !== undefined &&
@@ -143,6 +151,7 @@ export default function SearchScreen() {
               setEndsAt(value);
             }}
           />
+          <Text style={styles.hint}>Book up to 30 days ahead for up to eight hours.</Text>
           <AppButton
             label={showFilters ? "Hide more filters" : `More filters${capacity || selectedFacilities.length ? ` (${Number(Boolean(capacity)) + selectedFacilities.length})` : ""}`}
             accessibilityLabel="Filters"
@@ -362,4 +371,5 @@ const styles = StyleSheet.create({
     textAlign: "center",
     ...Typography.body,
   },
+  hint: { ...Typography.caption, color: Colors.textMuted },
 });

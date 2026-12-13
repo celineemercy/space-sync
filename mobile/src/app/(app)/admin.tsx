@@ -82,6 +82,7 @@ export default function AdminScreen() {
             <Text style={styles.room}>{item.room.name}</Text>
             <Text>{item.room.code} · {toCampusLabel(item.startsAt)}</Text>
             <Text>{item.student.email} · {item.status}</Text>
+            {item.policyReviewRequired ? <Text style={styles.review}>Policy exception · review the time and date</Text> : null}
             <Text>Submitted {toCampusLabel(item.createdAt)}</Text>
             <AppButton label={`Review ${item.room.name}`} onPress={() => router.push({ pathname: "/(app)/admin-request/[id]", params: { id: item.id } })} />
             {item.status === "PENDING" ? <>
@@ -118,4 +119,5 @@ const styles = StyleSheet.create({
   room: { ...Typography.title, color: Colors.text },
   count: { ...Typography.label, color: Colors.primary },
   empty: { ...Typography.body, color: Colors.textMuted },
+  review: { ...Typography.label, color: Colors.accent },
 });

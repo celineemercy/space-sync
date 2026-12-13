@@ -3,6 +3,22 @@ import * as IntentLauncher from "expo-intent-launcher";
 import { Platform } from "react-native";
 import { isWebProtectedBlocked, notifyUnauthorized } from "@/lib/api";
 
+function downloadFilename(
+  disposition: string | null | undefined,
+  id: string,
+  mime: string,
+) {
+  const match = disposition?.match(/filename="([^"]+)"/i);
+  if (match?.[1]) return match[1];
+  const ext =
+    mime === "application/pdf"
+      ? ".pdf"
+      : mime === "image/png"
+        ? ".png"
+        : ".jpg";
+  return `permission-${id}${ext}`;
+}
+
 export async function openPermissionDocument(
   token: string | null | undefined,
   id: string,
@@ -20,8 +36,24 @@ export async function openPermissionDocument(
     }
     if (!response.ok) throw new Error("Unable to open the document.");
     const blobUrl = URL.createObjectURL(await response.blob());
-    window.open(blobUrl, "_blank", "noopener,noreferrer");
-    setTimeout(() => URL.revokeObjectURL(blobUrl), 60_000);
+    const filename = downloadFilename(
+      response.headers?.get?.("content-disposition"),
+      id,
+      mime,
+    );
+    if (typeof document !== "undefined" && document.body) {
+      const link = document.createElement("a");
+      link.href = blobUrl;
+      link.download = filename;
+      link.rel = "noopener noreferrer";
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+    } else {
+      window.open(blobUrl, "_blank", "noopener,noreferrer");
+    }
+    const timer = setTimeout(() => URL.revokeObjectURL(blobUrl), 60_000);
+    (timer as unknown as { unref?: () => void }).unref?.();
     return;
   }
   if (!token) throw new Error("Unable to open the document.");

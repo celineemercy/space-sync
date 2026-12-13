@@ -31,6 +31,8 @@ export type Reservation = {
   decidedAt?: string | null;
   decidedById?: string | null;
   rejectionReason?: string | null;
+  pendingExpiresAt?: string | null;
+  policyReviewRequired?: boolean;
   document?: { name: string | null; mime: string | null; size: number | null } | null;
   room: Pick<Room, "id" | "code" | "name" | "location" | "capacity">;
 };

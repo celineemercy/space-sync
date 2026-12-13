@@ -46,6 +46,8 @@ export default function AdminRequestScreen() {
       <Text style={styles.label}>Room and time</Text><Text>{item.room.code} · {item.room.location}</Text>
       <Text>{toCampusLabel(item.startsAt)} – {toCampusLabel(item.endsAt)}</Text>
       <Text style={styles.label}>Status</Text><Text>{item.status}</Text>
+      {item.policyReviewRequired ? <Text style={styles.review}>Policy exception: this older request exceeds the new booking horizon or eight hour limit. Review before deciding.</Text> : null}
+      {item.status === "PENDING" && item.pendingExpiresAt ? <Text>Request expires {toCampusLabel(item.pendingExpiresAt)}</Text> : null}
       {item.rejectionReason ? <Text>Reason: {item.rejectionReason}</Text> : null}
       <Text style={styles.label}>Permission document</Text>
       <AppButton label={`Open ${item.document?.name ?? "document"}`} variant="secondary" disabled={!item.document} onPress={async () => {
@@ -69,4 +71,5 @@ const styles = StyleSheet.create({
   title: { ...Typography.headline, color: Colors.text },
   card: { backgroundColor: Colors.surface, borderRadius: 18, borderWidth: 1, borderColor: Colors.border, padding: Spacing.xl, gap: Spacing.sm },
   label: { ...Typography.label, color: Colors.primary },
+  review: { ...Typography.body, color: Colors.accent },
 });
