@@ -231,6 +231,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             },
           ]
         : []),
+      { name: "all-user-cache", run: () => clearAllCachedUserData() },
     ];
     await Promise.all(
       cleanup.map(async ({ name, run }) => {

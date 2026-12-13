@@ -1,19 +1,137 @@
 import * as SQLite from "expo-sqlite";
-import type { AvailabilityResponse, Facility, Reservation, Room, RoomSchedule, CachedRoomSchedule } from "@/types/domain";
+import type {
+  AvailabilityResponse,
+  CachedRoomSchedule,
+  Facility,
+  Reservation,
+  Room,
+  RoomSchedule,
+} from "@/types/domain";
+import {
+  decryptCachePayload,
+  deleteCacheEncryptionKey,
+  encryptCachePayload,
+} from "@/storage/cache-crypto";
 
 const databasePromise = SQLite.openDatabaseAsync("space-sync.db");
+const RESERVATION_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
+const AVAILABILITY_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
+const MAX_AVAILABILITY_ENTRIES_PER_USER = 20;
 
-export async function cacheRoomSchedule(roomId: string, date: string, schedule: RoomSchedule, updatedAt = new Date().toISOString()) {
-  const database = await databasePromise;
-  await database.runAsync("INSERT OR REPLACE INTO cache_metadata (key, value) VALUES (?, ?)", `room-schedule:${roomId}:${date}`, JSON.stringify({ schedule, updatedAt }));
+const reservationCutoffIso = () =>
+  new Date(Date.now() - RESERVATION_RETENTION_MS).toISOString();
+const retainReservation = (reservation: Reservation) =>
+  new Date(reservation.endsAt).getTime() >= Date.now() - RESERVATION_RETENTION_MS;
+const campusToday = () =>
+  new Date(Date.now() + 7 * 3_600_000).toISOString().slice(0, 10);
+
+type CachedAvailabilityEntry = {
+  value: AvailabilityResponse;
+  updatedAt: string;
+};
+
+function isAvailabilityFresh(entry: CachedAvailabilityEntry, now = Date.now()): boolean {
+  const endsAtMs = Date.parse(entry.value?.endsAt ?? "");
+  const updatedAtMs = Date.parse(entry.updatedAt ?? "");
+  if (!Number.isFinite(endsAtMs) || !Number.isFinite(updatedAtMs)) return false;
+  return endsAtMs > now && now - updatedAtMs <= AVAILABILITY_CACHE_TTL_MS;
 }
-export async function getCachedRoomSchedule(roomId: string, date: string): Promise<CachedRoomSchedule | null> {
+
+async function pruneExpiredRoomSchedules(database: SQLite.SQLiteDatabase) {
+  await database.runAsync(
+    "DELETE FROM cache_metadata WHERE key LIKE 'room-schedule:%' AND substr(key, -10) < ?",
+    campusToday(),
+  );
+}
+
+async function pruneExpiredAvailability(
+  database: SQLite.SQLiteDatabase,
+  userId?: string,
+) {
+  const pattern = userId ? `availability:${userId}:%` : "availability:%";
+  const rows = await database.getAllAsync<{ key: string; value: string }>(
+    "SELECT key, value FROM cache_metadata WHERE key LIKE ?",
+    pattern,
+  );
+  const now = Date.now();
+  const freshByUser = new Map<string, { key: string; updatedAtMs: number }[]>();
+  const toDelete: string[] = [];
+
+  for (const row of rows) {
+    const decrypted = await decryptCachePayload(row.value);
+    if (!decrypted) {
+      toDelete.push(row.key);
+      continue;
+    }
+    try {
+      const parsed = JSON.parse(decrypted) as CachedAvailabilityEntry;
+      if (!isAvailabilityFresh(parsed, now)) {
+        toDelete.push(row.key);
+        continue;
+      }
+      const keyUser = row.key.split(":")[1] ?? "";
+      const list = freshByUser.get(keyUser) ?? [];
+      list.push({ key: row.key, updatedAtMs: Date.parse(parsed.updatedAt) });
+      freshByUser.set(keyUser, list);
+    } catch {
+      toDelete.push(row.key);
+    }
+  }
+
+  for (const list of freshByUser.values()) {
+    if (list.length <= MAX_AVAILABILITY_ENTRIES_PER_USER) continue;
+    list.sort((a, b) => b.updatedAtMs - a.updatedAtMs);
+    for (const overflow of list.slice(MAX_AVAILABILITY_ENTRIES_PER_USER)) {
+      toDelete.push(overflow.key);
+    }
+  }
+
+  for (const key of toDelete) {
+    await database.runAsync("DELETE FROM cache_metadata WHERE key = ?", key);
+  }
+}
+
+export async function cacheRoomSchedule(
+  roomId: string,
+  date: string,
+  schedule: RoomSchedule,
+  updatedAt = new Date().toISOString(),
+) {
   const database = await databasePromise;
-  const row = await database.getFirstAsync<{ value: string }>("SELECT value FROM cache_metadata WHERE key = ?", `room-schedule:${roomId}:${date}`);
+  await pruneExpiredRoomSchedules(database);
+  if (date < campusToday()) return;
+  await database.runAsync(
+    "INSERT OR REPLACE INTO cache_metadata (key, value) VALUES (?, ?)",
+    `room-schedule:${roomId}:${date}`,
+    JSON.stringify({ schedule, updatedAt }),
+  );
+}
+
+export async function getCachedRoomSchedule(
+  roomId: string,
+  date: string,
+): Promise<CachedRoomSchedule | null> {
+  const database = await databasePromise;
+  const key = `room-schedule:${roomId}:${date}`;
+  if (date < campusToday()) {
+    await database.runAsync("DELETE FROM cache_metadata WHERE key = ?", key);
+    return null;
+  }
+  const row = await database.getFirstAsync<{ value: string }>(
+    "SELECT value FROM cache_metadata WHERE key = ?",
+    key,
+  );
   try {
-    const cached = row ? JSON.parse(row.value) as CachedRoomSchedule : null;
-    return cached && cached.schedule?.date === date && Array.isArray(cached.schedule.items) && typeof cached.updatedAt === "string" ? cached : null;
-  } catch { return null; }
+    const cached = row ? (JSON.parse(row.value) as CachedRoomSchedule) : null;
+    return cached &&
+      cached.schedule?.date === date &&
+      Array.isArray(cached.schedule.items) &&
+      typeof cached.updatedAt === "string"
+      ? cached
+      : null;
+  } catch {
+    return null;
+  }
 }
 
 export async function initializeDatabase() {
@@ -45,6 +163,7 @@ export async function initializeDatabase() {
       id TEXT NOT NULL,
       user_id TEXT NOT NULL,
       payload TEXT NOT NULL,
+      ends_at TEXT,
       updated_at TEXT NOT NULL,
       PRIMARY KEY (id, user_id)
     );
@@ -52,8 +171,35 @@ export async function initializeDatabase() {
       key TEXT PRIMARY KEY NOT NULL,
       value TEXT NOT NULL
     );
-    PRAGMA user_version = 1;
   `);
+
+  const versionRow = await database.getFirstAsync<{ user_version: number }>(
+    "PRAGMA user_version",
+  );
+  const userVersion = versionRow?.user_version ?? 0;
+  if (userVersion < 2) {
+    const columns = await database.getAllAsync<{ name: string }>(
+      "PRAGMA table_info(cached_reservations)",
+    );
+    if (!columns.some((col) => col.name === "ends_at")) {
+      await database.execAsync(
+        "ALTER TABLE cached_reservations ADD COLUMN ends_at TEXT;",
+      );
+    }
+    // Remove any legacy plaintext personal cache rows from v1.1.1 before enabling encryption.
+    await database.runAsync("DELETE FROM cached_reservations WHERE payload NOT LIKE 'enc:v1:%'");
+    await database.runAsync(
+      "DELETE FROM cache_metadata WHERE key LIKE 'availability:%' AND value NOT LIKE 'enc:v1:%'",
+    );
+    await database.execAsync("PRAGMA user_version = 2;");
+  }
+
+  await pruneExpiredRoomSchedules(database);
+  await database.runAsync(
+    "DELETE FROM cached_reservations WHERE ends_at IS NULL OR ends_at < ?",
+    reservationCutoffIso(),
+  );
+  await pruneExpiredAvailability(database);
 }
 
 export async function cacheRooms(rooms: Room[]) {
@@ -154,17 +300,26 @@ export async function cacheReservations(
 ) {
   const database = await databasePromise;
   const updatedAt = new Date().toISOString();
+  const retained = reservations.filter(retainReservation);
+  const encryptedRows = await Promise.all(
+    retained.map(async (reservation) => ({
+      id: reservation.id,
+      endsAt: reservation.endsAt,
+      payload: await encryptCachePayload(JSON.stringify(reservation)),
+    })),
+  );
   await database.withTransactionAsync(async () => {
     await database.runAsync(
       "DELETE FROM cached_reservations WHERE user_id = ?",
       userId,
     );
-    for (const reservation of reservations) {
+    for (const row of encryptedRows) {
       await database.runAsync(
-        `INSERT INTO cached_reservations (id, user_id, payload, updated_at) VALUES (?, ?, ?, ?)`,
-        reservation.id,
+        `INSERT INTO cached_reservations (id, user_id, payload, ends_at, updated_at) VALUES (?, ?, ?, ?, ?)`,
+        row.id,
         userId,
-        JSON.stringify(reservation),
+        row.payload,
+        row.endsAt,
         updatedAt,
       );
     }
@@ -180,9 +335,14 @@ export async function getCachedReservations(
   userId: string,
 ): Promise<{ reservations: Reservation[]; updatedAt: string | null }> {
   const database = await databasePromise;
+  await database.runAsync(
+    "DELETE FROM cached_reservations WHERE user_id = ? AND (ends_at IS NULL OR ends_at < ?)",
+    userId,
+    reservationCutoffIso(),
+  );
   const [rows, metadata] = await Promise.all([
-    database.getAllAsync<{ payload: string }>(
-      "SELECT payload FROM cached_reservations WHERE user_id = ? ORDER BY updated_at DESC",
+    database.getAllAsync<{ id: string; payload: string }>(
+      "SELECT id, payload FROM cached_reservations WHERE user_id = ? ORDER BY ends_at DESC, updated_at DESC",
       userId,
     ),
     database.getFirstAsync<{ value: string }>(
@@ -190,14 +350,21 @@ export async function getCachedReservations(
       `reservations_updated_at:${userId}`,
     ),
   ]);
-  return {
-    reservations: rows.flatMap((row) => {
-      try {
-        return [JSON.parse(row.payload) as Reservation];
-      } catch {
-        return [];
+  const reservations: Reservation[] = [];
+  for (const row of rows) {
+    const decrypted = await decryptCachePayload(row.payload);
+    if (!decrypted) continue;
+    try {
+      const reservation = JSON.parse(decrypted) as Reservation;
+      if (retainReservation(reservation)) {
+        reservations.push(reservation);
       }
-    }),
+    } catch {
+      /* Ignore corrupted cache rows. */
+    }
+  }
+  return {
+    reservations,
     updatedAt: metadata?.value ?? null,
   };
 }
@@ -216,28 +383,73 @@ export async function clearCachedReservations(userId: string) {
   });
 }
 
-export async function cacheAvailability(userId: string, key: string, value: AvailabilityResponse) {
+export async function cacheAvailability(
+  userId: string,
+  key: string,
+  value: AvailabilityResponse,
+) {
   const database = await databasePromise;
-  await database.runAsync("INSERT OR REPLACE INTO cache_metadata (key, value) VALUES (?, ?)", `availability:${userId}:${key}`, JSON.stringify({ value, updatedAt: new Date().toISOString() }));
+  const entry: CachedAvailabilityEntry = {
+    value,
+    updatedAt: new Date().toISOString(),
+  };
+  if (!isAvailabilityFresh(entry)) return;
+  const encrypted = await encryptCachePayload(JSON.stringify(entry));
+  await database.runAsync(
+    "INSERT OR REPLACE INTO cache_metadata (key, value) VALUES (?, ?)",
+    `availability:${userId}:${key}`,
+    encrypted,
+  );
+  await pruneExpiredAvailability(database, userId);
 }
 
-export async function getCachedAvailability(userId: string, key: string): Promise<{ value: AvailabilityResponse; updatedAt: string } | null> {
+export async function getCachedAvailability(
+  userId: string,
+  key: string,
+): Promise<{ value: AvailabilityResponse; updatedAt: string } | null> {
   const database = await databasePromise;
-  const row = await database.getFirstAsync<{ value: string }>("SELECT value FROM cache_metadata WHERE key = ?", `availability:${userId}:${key}`);
+  const storageKey = `availability:${userId}:${key}`;
+  const row = await database.getFirstAsync<{ value: string }>(
+    "SELECT value FROM cache_metadata WHERE key = ?",
+    storageKey,
+  );
   if (!row) return null;
-  try { return JSON.parse(row.value) as { value: AvailabilityResponse; updatedAt: string }; } catch { return null; }
+  const decrypted = await decryptCachePayload(row.value);
+  if (!decrypted) {
+    await database.runAsync("DELETE FROM cache_metadata WHERE key = ?", storageKey);
+    return null;
+  }
+  try {
+    const parsed = JSON.parse(decrypted) as CachedAvailabilityEntry;
+    if (!isAvailabilityFresh(parsed)) {
+      await database.runAsync("DELETE FROM cache_metadata WHERE key = ?", storageKey);
+      return null;
+    }
+    return parsed;
+  } catch {
+    await database.runAsync("DELETE FROM cache_metadata WHERE key = ?", storageKey);
+    return null;
+  }
 }
 
 export async function clearCachedAvailability(userId: string) {
   const database = await databasePromise;
-  await database.runAsync("DELETE FROM cache_metadata WHERE key LIKE ?", `availability:${userId}:%`);
+  await database.runAsync(
+    "DELETE FROM cache_metadata WHERE key LIKE ?",
+    `availability:${userId}:%`,
+  );
 }
 
 export async function clearAllCachedUserData() {
   const database = await databasePromise;
   await database.withTransactionAsync(async () => {
     await database.runAsync("DELETE FROM cached_reservations");
-    await database.runAsync("DELETE FROM cache_metadata WHERE key LIKE 'reservations_updated_at:%'");
-    await database.runAsync("DELETE FROM cache_metadata WHERE key LIKE 'availability:%'");
+    await database.runAsync(
+      "DELETE FROM cache_metadata WHERE key LIKE 'reservations_updated_at:%'",
+    );
+    await database.runAsync(
+      "DELETE FROM cache_metadata WHERE key LIKE 'availability:%'",
+    );
   });
+  await deleteCacheEncryptionKey();
 }

@@ -4,7 +4,7 @@ import { AuthProvider, useAuth } from "./auth-provider";
 import { apiRequest } from "@/lib/api";
 import { clearSession } from "@/storage/session";
 import { clearReminders } from "@/features/reminders/reminders";
-import { clearCachedAvailability, clearCachedReservations } from "@/storage/database";
+import { clearAllCachedUserData, clearCachedAvailability, clearCachedReservations } from "@/storage/database";
 import { registerDecisionPush, removeDecisionPush } from "@/features/notifications/decision-push";
 import { decisionPushOptedIn, setDecisionPushOptIn } from "@/features/notifications/decision-push-preference";
 
@@ -20,6 +20,7 @@ jest.mock("@/features/notifications/decision-push", () => ({ registerDecisionPus
 jest.mock("@/features/notifications/decision-push-preference", () => ({ decisionPushOptedIn: jest.fn().mockResolvedValue(false), setDecisionPushOptIn: jest.fn().mockResolvedValue(undefined) }));
 jest.mock("@/storage/database", () => ({
   initializeDatabase: jest.fn().mockResolvedValue(undefined),
+  clearAllCachedUserData: jest.fn().mockResolvedValue(undefined),
   clearCachedAvailability: jest.fn().mockResolvedValue(undefined), clearCachedReservations: jest.fn().mockResolvedValue(undefined),
 }));
 jest.mock("@/features/auth/repository", () => ({ authRepository: { signIn: jest.fn().mockResolvedValue({ accessToken: "b-token", user: { id: "b", email: "b@example.test" } }) } }));
@@ -42,6 +43,7 @@ it("clears reminders during HTTP 401 auto-logout even if session deletion fails"
   expect(clearReminders).toHaveBeenCalledTimes(1);
   expect(clearCachedReservations).toHaveBeenCalledWith("a");
   expect(clearCachedAvailability).toHaveBeenCalledWith("a");
+  expect(clearAllCachedUserData).toHaveBeenCalledTimes(1);
 });
 
 it("cleans up manual logout before switching accounts", async () => {
