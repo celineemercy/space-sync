@@ -1,13 +1,43 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
+import { unlink } from 'node:fs/promises';
+import type { AuthUser } from '../auth/auth-user.js';
 import { ApiException } from '../common/api-exception.js';
-import { PrismaService } from '../prisma/prisma.service.js';
-import type { ListRoomsDto, ListRoomsPagedDto } from './dto/list-rooms.dto.js';
-import { roomWithFacilities, toRoomDto } from './room.mapper.js';
 import { campusDay, CAMPUS_TIME_ZONE } from '../common/campus-date.js';
+import {
+  ReservationStatus,
+  RoomStatus,
+} from '../generated/prisma/client.js';
+import { PrismaService } from '../prisma/prisma.service.js';
+import type { CreateRoomDto } from './dto/create-room.dto.js';
+import type { ListRoomsDto, ListRoomsPagedDto } from './dto/list-rooms.dto.js';
+import type { UpdateRoomDto } from './dto/update-room.dto.js';
+import { RoomImagesService } from './room-images.service.js';
+import { roomWithFacilities, toRoomDto } from './room.mapper.js';
+
+function normalizeFacilityNames(names?: string[]): string[] {
+  if (!names) return [];
+  const seen = new Map<string, string>();
+  for (const raw of names) {
+    const trimmed = raw.trim().slice(0, 64);
+    if (!trimmed) continue;
+    const key = trimmed.toLowerCase();
+    if (!seen.has(key)) seen.set(key, trimmed);
+  }
+  return [...seen.values()];
+}
 
 @Injectable()
 export class RoomsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() private readonly images?: RoomImagesService,
+  ) {}
+
+  private assertAdmin(user: AuthUser) {
+    if (user.role !== 'ADMIN') {
+      throw new ApiException(403, 'ADMIN_REQUIRED', 'Admin access required.');
+    }
+  }
 
   private buildWhere(filters: ListRoomsDto) {
     const facilityIds = [...new Set(filters.facilityIds ?? [])];
@@ -58,6 +88,13 @@ export class RoomsService {
     };
   }
 
+  async listFacilities() {
+    return this.prisma.facility.findMany({
+      orderBy: { name: 'asc' },
+      take: 100,
+    });
+  }
+
   async detail(roomId: string) {
     const room = await this.prisma.room.findUnique({
       where: { id: roomId },
@@ -71,6 +108,251 @@ export class RoomsService {
       );
     }
     return toRoomDto(room);
+  }
+
+  async create(user: AuthUser, input: CreateRoomDto) {
+    this.assertAdmin(user);
+    const existing = await this.prisma.room.findUnique({
+      where: { code: input.code },
+      select: { id: true },
+    });
+    if (existing) {
+      throw new ApiException(
+        409,
+        'ROOM_CODE_EXISTS',
+        `A room with code ${input.code} already exists.`,
+      );
+    }
+
+    const facilityNames = normalizeFacilityNames(input.facilityNames);
+    const status = (input.status ?? 'ACTIVE') as RoomStatus;
+    const statusNote =
+      status === RoomStatus.ACTIVE ? null : (input.statusNote?.trim() || null);
+
+    const created = await this.prisma.$transaction(async (tx) => {
+      const facilityRecords = await Promise.all(
+        facilityNames.map((name) =>
+          tx.facility.upsert({
+            where: { name },
+            create: { name },
+            update: {},
+          }),
+        ),
+      );
+
+      return tx.room.create({
+        data: {
+          code: input.code,
+          name: input.name,
+          location: input.location,
+          capacity: input.capacity,
+          description: input.description?.trim() || null,
+          status,
+          statusNote,
+          ...(facilityRecords.length
+            ? {
+                roomFacilities: {
+                  create: facilityRecords.map((facility) => ({
+                    facilityId: facility.id,
+                  })),
+                },
+              }
+            : {}),
+        },
+        include: roomWithFacilities,
+      });
+    });
+
+    return toRoomDto(created);
+  }
+
+  async update(user: AuthUser, roomId: string, input: UpdateRoomDto) {
+    this.assertAdmin(user);
+    const existing = await this.prisma.room.findUnique({
+      where: { id: roomId },
+      select: { id: true, code: true, status: true },
+    });
+    if (!existing) {
+      throw new ApiException(
+        404,
+        'ROOM_NOT_FOUND',
+        'The requested room does not exist.',
+      );
+    }
+    if (input.code && input.code !== existing.code) {
+      const duplicate = await this.prisma.room.findUnique({
+        where: { code: input.code },
+        select: { id: true },
+      });
+      if (duplicate) {
+        throw new ApiException(
+          409,
+          'ROOM_CODE_EXISTS',
+          `A room with code ${input.code} already exists.`,
+        );
+      }
+    }
+
+    const nextStatus = (input.status ?? existing.status) as RoomStatus;
+    const nextStatusNote =
+      nextStatus === RoomStatus.ACTIVE
+        ? null
+        : input.statusNote !== undefined
+          ? input.statusNote?.trim() || null
+          : undefined;
+
+    const updated = await this.prisma.$transaction(async (tx) => {
+      let facilityIds: string[] | undefined;
+      if (input.facilityNames !== undefined) {
+        const names = normalizeFacilityNames(input.facilityNames);
+        const records = await Promise.all(
+          names.map((name) =>
+            tx.facility.upsert({
+              where: { name },
+              create: { name },
+              update: {},
+            }),
+          ),
+        );
+        facilityIds = records.map((record) => record.id);
+        await tx.roomFacility.deleteMany({ where: { roomId } });
+      }
+
+      return tx.room.update({
+        where: { id: roomId },
+        data: {
+          ...(input.code !== undefined ? { code: input.code } : {}),
+          ...(input.name !== undefined ? { name: input.name } : {}),
+          ...(input.location !== undefined ? { location: input.location } : {}),
+          ...(input.capacity !== undefined ? { capacity: input.capacity } : {}),
+          ...(input.description !== undefined
+            ? { description: input.description?.trim() || null }
+            : {}),
+          ...(input.status !== undefined ? { status: nextStatus } : {}),
+          ...(nextStatusNote !== undefined ? { statusNote: nextStatusNote } : {}),
+          ...(facilityIds?.length
+            ? {
+                roomFacilities: {
+                  create: facilityIds.map((facilityId) => ({ facilityId })),
+                },
+              }
+            : {}),
+        },
+        include: roomWithFacilities,
+      });
+    });
+
+    const affectedUpcomingReservations =
+      nextStatus !== RoomStatus.ACTIVE
+        ? await this.prisma.reservation.count({
+            where: {
+              roomId,
+              status: { in: [ReservationStatus.PENDING, ReservationStatus.CONFIRMED] },
+              endsAt: { gt: new Date() },
+            },
+          })
+        : 0;
+
+    return {
+      ...toRoomDto(updated),
+      affectedUpcomingReservations,
+    };
+  }
+
+  async uploadPreview(
+    user: AuthUser,
+    roomId: string,
+    file?: Express.Multer.File,
+  ) {
+    this.assertAdmin(user);
+    if (!this.images) {
+      throw new ApiException(500, 'IMAGE_STORAGE_UNAVAILABLE', 'Room image storage is unavailable.');
+    }
+    let savedKey: string | null = null;
+    try {
+      const existing = await this.prisma.room.findUnique({
+        where: { id: roomId },
+        select: { id: true, imageKey: true },
+      });
+      if (!existing) {
+        throw new ApiException(
+          404,
+          'ROOM_NOT_FOUND',
+          'The requested room does not exist.',
+        );
+      }
+
+      const saved = await this.images.save(file!);
+      savedKey = saved.imageKey;
+
+      const updated = await this.prisma.room.update({
+        where: { id: roomId },
+        data: {
+          imageKey: saved.imageKey,
+          imageMime: saved.imageMime,
+          imageUpdatedAt: saved.imageUpdatedAt,
+        },
+        include: roomWithFacilities,
+      });
+
+      if (existing.imageKey && existing.imageKey !== saved.imageKey) {
+        await this.images.remove(existing.imageKey);
+      }
+      return toRoomDto(updated);
+    } catch (error) {
+      if (savedKey) await this.images.remove(savedKey);
+      throw error;
+    } finally {
+      if (file?.path) {
+        await unlink(file.path).catch((error: NodeJS.ErrnoException) => {
+          if (error.code !== 'ENOENT') throw error;
+        });
+      }
+    }
+  }
+
+  async removePreview(user: AuthUser, roomId: string) {
+    this.assertAdmin(user);
+    const existing = await this.prisma.room.findUnique({
+      where: { id: roomId },
+      select: { id: true, imageKey: true },
+    });
+    if (!existing) {
+      throw new ApiException(
+        404,
+        'ROOM_NOT_FOUND',
+        'The requested room does not exist.',
+      );
+    }
+
+    const updated = await this.prisma.room.update({
+      where: { id: roomId },
+      data: { imageKey: null, imageMime: null, imageUpdatedAt: null },
+      include: roomWithFacilities,
+    });
+    if (existing.imageKey && this.images) {
+      await this.images.remove(existing.imageKey);
+    }
+    return toRoomDto(updated);
+  }
+
+  async preview(roomId: string) {
+    if (!this.images) {
+      throw new ApiException(404, 'PREVIEW_NOT_FOUND', 'Room preview not found.');
+    }
+    const room = await this.prisma.room.findUnique({
+      where: { id: roomId },
+      select: { imageKey: true, imageMime: true },
+    });
+    if (!room?.imageKey || !room.imageMime) {
+      throw new ApiException(404, 'PREVIEW_NOT_FOUND', 'Room preview not found.');
+    }
+    try {
+      const bytes = await this.images.read(room.imageKey);
+      return { mime: room.imageMime, bytes };
+    } catch {
+      throw new ApiException(404, 'PREVIEW_NOT_FOUND', 'Room preview not found.');
+    }
   }
 
   async schedule(roomId: string, date?: string) {

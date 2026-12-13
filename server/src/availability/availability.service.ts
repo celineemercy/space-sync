@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { validateBookingWindow } from '../common/booking-policy.js';
 import { parseTimeRange } from '../common/time-range.js';
 import { activeReservationOverlap } from '../common/active-reservation-overlap.js';
+import { RoomStatus } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { roomWithFacilities, toRoomDto } from '../rooms/room.mapper.js';
 import type {
@@ -16,6 +17,7 @@ export class AvailabilityService {
   private buildWhere(query: AvailabilityQueryDto, startsAt: Date, endsAt: Date) {
     const facilityIds = [...new Set(query.facilityIds ?? [])];
     return {
+      status: RoomStatus.ACTIVE,
       ...(query.minCapacity ? { capacity: { gte: query.minCapacity } } : {}),
       ...(facilityIds.length
         ? {

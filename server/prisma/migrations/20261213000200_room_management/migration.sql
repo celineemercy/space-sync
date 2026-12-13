@@ -1,0 +1,9 @@
+CREATE TYPE "RoomStatus" AS ENUM ('ACTIVE', 'MAINTENANCE', 'DISABLED');
+
+ALTER TABLE "Room" ADD COLUMN "status" "RoomStatus" NOT NULL DEFAULT 'ACTIVE';
+ALTER TABLE "Room" ADD COLUMN "statusNote" TEXT;
+ALTER TABLE "Room" ADD COLUMN "imageKey" TEXT;
+ALTER TABLE "Room" ADD COLUMN "imageMime" TEXT;
+ALTER TABLE "Room" ADD COLUMN "imageUpdatedAt" TIMESTAMP(3);
+
+CREATE INDEX "Room_status_idx" ON "Room"("status");

@@ -123,14 +123,27 @@ export class ReservationsService implements OnModuleInit, OnModuleDestroy {
       await this.documents.validate(file);
       const reservation = await this.prisma.$transaction(async (transaction) => {
         await transaction.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${user.userId} FOR UPDATE`;
-        const lockedRooms = await transaction.$queryRaw<Array<{ id: string }>>`
-          SELECT "id" FROM "Room" WHERE "id" = ${input.roomId} FOR UPDATE
+        const lockedRooms = await transaction.$queryRaw<
+          Array<{ id: string; status?: string; statusNote?: string | null }>
+        >`
+          SELECT "id", "status", "statusNote" FROM "Room" WHERE "id" = ${input.roomId} FOR UPDATE
         `;
         if (!lockedRooms.length) {
           throw new ApiException(
             404,
             'ROOM_NOT_FOUND',
             'The requested room does not exist.',
+          );
+        }
+        const room = lockedRooms[0];
+        if (room.status && room.status !== 'ACTIVE') {
+          throw new ApiException(
+            409,
+            'ROOM_UNAVAILABLE',
+            room.statusNote?.trim() ||
+              (room.status === 'MAINTENANCE'
+                ? 'This room is currently under renovation and cannot be booked.'
+                : 'This room is currently disabled and cannot be booked.'),
           );
         }
         const now = new Date();
@@ -423,7 +436,18 @@ export class ReservationsService implements OnModuleInit, OnModuleDestroy {
           'This request is no longer pending.',
         );
       }
-      await transaction.$queryRaw`SELECT "id" FROM "Room" WHERE "id" = ${request.roomId} FOR UPDATE`;
+      const lockedRooms = await transaction.$queryRaw<
+        Array<{ id: string; status?: string; statusNote?: string | null }>
+      >`SELECT "id", "status", "statusNote" FROM "Room" WHERE "id" = ${request.roomId} FOR UPDATE`;
+      const lockedRoom = lockedRooms[0];
+      if (status === 'CONFIRMED' && lockedRoom?.status && lockedRoom.status !== 'ACTIVE') {
+        throw new ApiException(
+          409,
+          'ROOM_UNAVAILABLE',
+          lockedRoom.statusNote?.trim() ||
+            'Cannot approve a booking while the room is under renovation or disabled.',
+        );
+      }
       const now = new Date();
       const result = await transaction.reservation.updateMany({
         where: {
