@@ -2,7 +2,7 @@
   "expo": {
     "name": "space-sync",
     "slug": "space-sync",
-    "version": "1.1.0",
+    "version": "1.1.1",
     "orientation": "portrait",
     "icon": "./assets/images/space-sync-icon.png",
     "scheme": "space-sync",

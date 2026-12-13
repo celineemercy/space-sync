@@ -71,7 +71,7 @@ export default function SavedRoomsScreen() {
         description="Keep a personal offline shortlist and add notes for later."
         accountLabel={user?.email}
       />
-      <Screen contentContainerStyle={styles.content}>
+      <Screen bottomInset={false} contentContainerStyle={styles.content}>
         <Text style={styles.eyebrow}>YOUR SHORTLIST</Text>
         <TextInput accessibilityLabel="Search saved rooms" placeholder="Search saved rooms" value={search} onChangeText={setSearch} style={styles.search} />
         <View style={styles.actions}>

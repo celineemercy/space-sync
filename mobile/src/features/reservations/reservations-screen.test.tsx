@@ -114,10 +114,10 @@ describe("ReservationsScreen primary states", () => {
     };
     const screen = await render(<ReservationsScreen />);
     expect(
-      screen.getByText("You do not have an active reservation yet."),
+      screen.getByText("No reservations yet"),
     ).toBeTruthy();
     expect(
-      screen.getByText("Completed and cancelled reservations will appear here."),
+      screen.getByText("Choose a time and find a room that works for you."),
     ).toBeTruthy();
   });
 

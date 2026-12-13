@@ -6,7 +6,6 @@ import { RoomCard } from "@/components/room-card";
 import { AppHeader } from "@/components/ui/app-header";
 import { AppButton } from "@/components/ui/app-button";
 import { ErrorState, LoadingState } from "@/components/ui/async-state";
-import { ConfirmationDialog } from "@/components/ui/confirmation-dialog";
 import { FormField } from "@/components/ui/form-field";
 import { Screen } from "@/components/ui/screen";
 import { OfflineBanner, StatusMessage } from "@/components/ui/status-message";
@@ -24,7 +23,7 @@ import type { AvailabilityInput, Room } from "@/types/domain";
 
 export default function SearchScreen() {
   const router = useRouter();
-  const { user, signOut } = useAuth();
+  const { user } = useAuth();
   const [initial] = useState(defaultSearchRange);
   const [date, setDate] = useState(initial.date);
   const [startsAt, setStartsAt] = useState(initial.startsAt);
@@ -34,8 +33,6 @@ export default function SearchScreen() {
   const [showFilters, setShowFilters] = useState(false);
   const [validationError, setValidationError] = useState<string | null>(null);
   const [searchedInput, setSearchedInput] = useState<AvailabilityInput | null>(null);
-  const [showSignOutConfirmation, setShowSignOutConfirmation] = useState(false);
-  const [isSigningOut, setIsSigningOut] = useState(false);
   const roomsQuery = useRooms();
   const availability = useAvailabilitySearch();
 
@@ -112,26 +109,14 @@ export default function SearchScreen() {
       : null;
   const visibleRooms = searchedInput ? (searchResult?.rooms ?? []) : allRooms;
 
-  const confirmSignOut = async () => {
-    setIsSigningOut(true);
-    try {
-      await signOut();
-      setShowSignOutConfirmation(false);
-    } finally {
-      setIsSigningOut(false);
-    }
-  };
-
   return (
     <View style={styles.page}>
       <AppHeader
         title="Find a room"
         description="Find a space that fits your day."
         accountLabel={user?.email}
-        actionLabel="Sign out"
-        onAction={() => setShowSignOutConfirmation(true)}
       />
-      <Screen contentContainerStyle={styles.content}>
+      <Screen bottomInset={false} contentContainerStyle={styles.content}>
         {roomsQuery.data?.stale ? (
           <OfflineBanner updatedAt={roomsQuery.data.updatedAt} />
         ) : null}
@@ -305,16 +290,6 @@ export default function SearchScreen() {
           ))
         )}
       </Screen>
-      <ConfirmationDialog
-        visible={showSignOutConfirmation}
-        title="Sign out of space-sync?"
-        description="You will need to enter your credentials again to manage reservations."
-        confirmLabel="Sign out"
-        cancelLabel="Stay signed in"
-        loading={isSigningOut}
-        onClose={() => setShowSignOutConfirmation(false)}
-        onConfirm={confirmSignOut}
-      />
     </View>
   );
 }

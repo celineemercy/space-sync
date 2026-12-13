@@ -1,4 +1,5 @@
 import { Redirect, Stack } from "expo-router";
+import { StatusBar } from "expo-status-bar";
 import { ActivityIndicator, StyleSheet, View } from "react-native";
 import { AuthGateScreen } from "@/components/auth/auth-gate-screen";
 import { Colors, Typography } from "@/constants/theme";
@@ -54,6 +55,7 @@ export default function AppLayout() {
 
   return (
     <>
+      <StatusBar style="light" />
       <DecisionNotificationNavigation />
       <Stack
         screenOptions={{

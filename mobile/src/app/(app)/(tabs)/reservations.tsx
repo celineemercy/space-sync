@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useRouter } from "expo-router";
 import { Alert, AppState, Platform, StyleSheet, Text, View } from "react-native";
 import { AppHeader } from "@/components/ui/app-header";
 import { AppButton } from "@/components/ui/app-button";
@@ -8,7 +9,6 @@ import { Screen } from "@/components/ui/screen";
 import { OfflineBanner, StatusMessage } from "@/components/ui/status-message";
 import { Colors, Radius, Spacing, Typography } from "@/constants/theme";
 import { ReminderButton } from "@/features/reminders/reminder-button";
-import { DecisionPushControl } from "@/features/notifications/decision-push-control";
 import {
   useCancelReservation,
   useReservations,
@@ -27,6 +27,7 @@ function statusLabel(reservation: Reservation, now: number) {
 }
 
 export default function ReservationsScreen() {
+  const router = useRouter();
   const { user } = useAuth();
   const reservationsQuery = useReservations();
   const cancellation = useCancelReservation();
@@ -80,9 +81,8 @@ export default function ReservationsScreen() {
         description="Keep track of upcoming bookings and manage changes in one place."
         accountLabel={user?.email}
       />
-      <Screen contentContainerStyle={styles.content}>
+      <Screen bottomInset={false} contentContainerStyle={styles.content}>
         <Text style={styles.eyebrow}>YOUR ACTIVITY</Text>
-        <DecisionPushControl />
         {reservationsQuery.data?.stale ? (
           <OfflineBanner updatedAt={reservationsQuery.data.updatedAt} />
         ) : null}
@@ -99,16 +99,22 @@ export default function ReservationsScreen() {
             onRetry={() => void reservationsQuery.refetch()}
           />
         ) : (
-          <>
-            <ReservationSection
+          reservations.length === 0 ? (
+            <View style={styles.emptyState}>
+              <Text style={styles.emptyTitle}>No reservations yet</Text>
+              <Text style={styles.empty}>Choose a time and find a room that works for you.</Text>
+              <AppButton label="Find a room" onPress={() => router.push("/(app)/(tabs)/search")} />
+            </View>
+          ) : <>
+            {pending.length ? <ReservationSection
               title="Awaiting approval"
               reservations={pending}
               now={now}
               empty="No requests are awaiting approval."
               onCancel={confirmCancellation}
               cancellingId={cancellation.isPending ? cancellation.variables : undefined}
-            />
-            <ReservationSection
+            /> : null}
+            {confirmed.length ? <ReservationSection
               title="Upcoming"
               reservations={confirmed}
               now={now}
@@ -117,19 +123,19 @@ export default function ReservationsScreen() {
               cancellingId={
                 cancellation.isPending ? cancellation.variables : undefined
               }
-            />
-            <ReservationSection
+            /> : null}
+            {rejected.length ? <ReservationSection
               title="Rejected"
               reservations={rejected}
               now={now}
               empty="Rejected requests will appear here."
-            />
-            <ReservationSection
+            /> : null}
+            {completed.length ? <ReservationSection
               title="Completed and cancelled"
               reservations={completed}
               now={now}
               empty="Completed and cancelled reservations will appear here."
-            />
+            /> : null}
           </>
         )}
       </Screen>
@@ -217,6 +223,8 @@ const styles = StyleSheet.create({
   content: { paddingTop: Spacing.md },
   section: { gap: Spacing.md },
   sectionTitle: { ...Typography.headline, color: Colors.text },
+  emptyState: { gap: Spacing.md, padding: Spacing.xl, borderRadius: Radius.lg, backgroundColor: Colors.surface, borderWidth: 1, borderColor: Colors.border },
+  emptyTitle: { ...Typography.title, color: Colors.text },
   empty: {
     color: Colors.textMuted,
     backgroundColor: Colors.surface,

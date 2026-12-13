@@ -15,6 +15,7 @@ type Props = {
   scroll?: boolean;
   style?: StyleProp<ViewStyle>;
   contentContainerStyle?: StyleProp<ViewStyle>;
+  bottomInset?: boolean;
 };
 
 export function Screen({
@@ -22,9 +23,10 @@ export function Screen({
   scroll = true,
   style,
   contentContainerStyle,
+  bottomInset = true,
 }: Props) {
   return (
-    <SafeAreaView edges={["bottom"]} style={styles.safe}>
+    <SafeAreaView edges={bottomInset ? ["bottom"] : []} style={styles.safe}>
       <KeyboardAvoidingView
         behavior={Platform.OS === "ios" ? "padding" : undefined}
         style={styles.flex}
