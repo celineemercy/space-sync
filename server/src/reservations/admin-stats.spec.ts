@@ -8,7 +8,7 @@ it('counts campus days/weeks and resolves busiest-room ties by room code', async
   const count = vi.fn().mockResolvedValue(2);
   const service = new ReservationsService({ reservation: { count, groupBy: vi.fn().mockResolvedValue([{ roomId: 'b', _count: { _all: 3 } }, { roomId: 'a', _count: { _all: 3 } }]) }, room: { findMany: vi.fn().mockResolvedValue([{ id: 'b', code: 'B1', name: 'B' }, { id: 'a', code: 'A1', name: 'A' }]) } } as never, {} as never);
   await expect(service.adminStats(admin)).resolves.toMatchObject({ date: '2026-11-20', weekStart: '2026-11-16', pendingToday: 2, confirmedThisWeek: 6, busiestRoom: { code: 'A1', bookings: 3 } });
-  expect(count).toHaveBeenCalledWith({ where: { status: 'PENDING', startsAt: { gte: new Date('2026-11-19T17:00:00Z'), lt: new Date('2026-11-20T17:00:00Z') }, endsAt: { gt: new Date() } } });
+  expect(count).toHaveBeenCalledWith({ where: { status: 'PENDING', startsAt: { gte: new Date('2026-11-19T17:00:00Z'), lt: new Date('2026-11-20T17:00:00Z') }, endsAt: { gt: new Date() }, pendingExpiresAt: { gt: new Date() } } });
 });
 it('returns zero statistics without bookings and rejects student access', async () => {
   const service = new ReservationsService({ reservation: { count: vi.fn().mockResolvedValue(0), groupBy: vi.fn().mockResolvedValue([]) } } as never, {} as never);

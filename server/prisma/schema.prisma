@@ -104,6 +104,8 @@ model Reservation {
   decidedAt   DateTime?
   decidedById String?
   rejectionReason String?
+  pendingExpiresAt DateTime?
+  policyReviewRequired Boolean @default(false)
   documentKey String?
   documentName String?
   documentMime String?
@@ -114,5 +116,7 @@ model Reservation {
 
   @@index([roomId, startsAt, endsAt, status])
   @@index([userId, startsAt])
+  @@index([userId, status, pendingExpiresAt])
   @@index([status, startsAt])
+  @@index([status, pendingExpiresAt])
 }

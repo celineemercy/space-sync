@@ -13,4 +13,14 @@ describe('reservation time validation', () => {
     })).rejects.toMatchObject({ response: { code: 'RESERVATION_IN_PAST' } });
     expect(transaction).not.toHaveBeenCalled();
   });
+  it('rejects requests beyond the horizon or duration before storing a document', async () => {
+    const save = vi.fn();
+    const service = new ReservationsService({} as PrismaService, { save } as never);
+    const user = { userId: 'user-1', email: 'student@example.test', role: 'STUDENT' as const };
+    const far = new Date(Date.now() + 31 * 86_400_000);
+    await expect(service.create(user, { roomId: 'room-1', startsAt: far.toISOString(), endsAt: new Date(far.getTime() + 3_600_000).toISOString() })).rejects.toMatchObject({ response: { code: 'BOOKING_HORIZON' } });
+    const soon = new Date(Date.now() + 86_400_000);
+    await expect(service.create(user, { roomId: 'room-1', startsAt: soon.toISOString(), endsAt: new Date(soon.getTime() + 9 * 3_600_000).toISOString() })).rejects.toMatchObject({ response: { code: 'BOOKING_DURATION' } });
+    expect(save).not.toHaveBeenCalled();
+  });
 });

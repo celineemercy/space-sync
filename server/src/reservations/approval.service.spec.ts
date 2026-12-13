@@ -69,7 +69,8 @@ describe('approval access and decisions', () => {
     const transaction = { $queryRaw: vi.fn().mockResolvedValue([{ id: 'room-1' }]), classSchedule: { count: vi.fn().mockResolvedValue(0) }, reservation: { count: vi.fn().mockResolvedValue(0), create } };
     const prisma = { $transaction: (callback: (tx: typeof transaction) => Promise<unknown>) => callback(transaction) };
     const service = new ReservationsService(prisma as unknown as PrismaService, { save, validate } as unknown as DocumentsService);
-    const result = await service.create(student, { roomId: 'room-1', startsAt: '2030-01-01T09:00:00.000Z', endsAt: '2030-01-01T10:00:00.000Z' }, { buffer: Buffer.from('%PDF-1.7'), size: 8 } as Express.Multer.File);
+    const startsAt = new Date(Date.now() + 2 * 86_400_000);
+    const result = await service.create(student, { roomId: 'room-1', startsAt: startsAt.toISOString(), endsAt: new Date(startsAt.getTime() + 3_600_000).toISOString() }, { buffer: Buffer.from('%PDF-1.7'), size: 8 } as Express.Multer.File);
     expect(result.status).toBe('PENDING');
     expect(create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ documentKey: 'document-key', status: 'PENDING' }) }));
   });
@@ -79,8 +80,21 @@ describe('approval access and decisions', () => {
     const transaction = { $queryRaw: vi.fn().mockResolvedValue([{ id: 'room-1' }]), classSchedule: { count: vi.fn().mockResolvedValue(0) }, reservation: { count: vi.fn().mockResolvedValue(1) } };
     const prisma = { $transaction: (callback: (tx: typeof transaction) => Promise<unknown>) => callback(transaction) };
     const service = new ReservationsService(prisma as unknown as PrismaService, { validate: vi.fn(), save: vi.fn().mockResolvedValue({ documentKey: 'key' }), remove } as unknown as DocumentsService);
-    await expect(service.create(student, { roomId: 'room-1', startsAt: '2030-01-01T09:00:00.000Z', endsAt: '2030-01-01T10:00:00.000Z' }, {} as Express.Multer.File)).rejects.toMatchObject({ response: { code: 'RESERVATION_CONFLICT' } });
-    expect(remove).toHaveBeenCalledWith('key');
+    const startsAt = new Date(Date.now() + 2 * 86_400_000);
+    await expect(service.create(student, { roomId: 'room-1', startsAt: startsAt.toISOString(), endsAt: new Date(startsAt.getTime() + 3_600_000).toISOString() }, {} as Express.Multer.File)).rejects.toMatchObject({ response: { code: 'RESERVATION_CONFLICT' } });
+    expect(remove).not.toHaveBeenCalled();
+  });
+
+  it('enforces the three pending requests limit before storing a document', async () => {
+    const save = vi.fn();
+    const count = vi.fn().mockResolvedValue(3);
+    const transaction = { $queryRaw: vi.fn().mockResolvedValue([{ id: 'room-1' }]), reservation: { count } };
+    const prisma = { $transaction: (callback: (tx: typeof transaction) => Promise<unknown>) => callback(transaction) };
+    const service = new ReservationsService(prisma as unknown as PrismaService, { validate: vi.fn(), save } as unknown as DocumentsService);
+    const startsAt = new Date(Date.now() + 2 * 86_400_000);
+    await expect(service.create(student, { roomId: 'room-1', startsAt: startsAt.toISOString(), endsAt: new Date(startsAt.getTime() + 3_600_000).toISOString() }, {} as Express.Multer.File)).rejects.toMatchObject({ response: { code: 'PENDING_LIMIT' } });
+    expect(save).not.toHaveBeenCalled();
+    expect(count).toHaveBeenCalledWith({ where: expect.objectContaining({ userId: 'student-1', status: 'PENDING' }) });
   });
 
   it('expires pending requests at their end time', async () => {
@@ -93,7 +107,7 @@ describe('approval access and decisions', () => {
       const service = new ReservationsService({ reservation: { updateMany, findMany } } as unknown as PrismaService, {} as DocumentsService);
       await service.mine(student);
       expect(updateMany).toHaveBeenCalledWith({
-        where: { status: 'PENDING', endsAt: { lte: start } },
+        where: { status: 'PENDING', OR: [{ endsAt: { lte: start } }, { pendingExpiresAt: { lte: start } }] },
         data: { status: 'EXPIRED', decidedAt: start },
       });
     } finally {

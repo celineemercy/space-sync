@@ -36,7 +36,7 @@ npm run db:seed
 npm run start:dev
 ```
 
-Set `DOCUMENT_STORAGE_DIR` to a private, persistent directory outside any public web root. The default for local development is `server/private-documents`. To provision an admin, build the server and set `ADMIN_EMAIL` and `ADMIN_PASSWORD` (at least 12 characters) for `npm run admin:provision`. No admin credentials are stored in the repository. Student requests require one PDF, JPG, or PNG file up to 10 MB. Pending requests expire at their start time, and stored files are removed after the 90-day retention period.
+Set `DOCUMENT_STORAGE_DIR` to a private, persistent directory outside any public web root. The default for local development is `server/private-documents`. To provision an admin, build the server and set `ADMIN_EMAIL` and `ADMIN_PASSWORD` (at least 12 characters) for `npm run admin:provision`. No admin credentials are stored in the repository. Student requests require one PDF, JPG, or PNG file up to 10 MB. New requests are limited to 30 days ahead, eight hours in duration, and three pending requests per student. Pending requests expire within 24 hours or at their start time, whichever comes first. Stored documents are removed 30 days after a reservation ends or is rejected or expired. Production requires `REDIS_URL` for shared rate limits.
 
 ## Quality checks
 
