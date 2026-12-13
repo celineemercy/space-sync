@@ -1,36 +1,240 @@
 import { Injectable } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
-import { mkdir, readFile, unlink, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import {
+  chmod,
+  copyFile,
+  mkdir,
+  open,
+  readdir,
+  readFile,
+  rename,
+  stat,
+  unlink,
+  writeFile,
+} from 'node:fs/promises';
+import { extname, join } from 'node:path';
 import { ApiException } from '../common/api-exception.js';
 
-const maxSize = 10 * 1024 * 1024;
+export const MAX_DOCUMENT_SIZE = 10 * 1024 * 1024;
+export const MAX_STAGED_FILES = 50;
+const STALE_STAGING_MS = 15 * 60 * 1000;
+
+const ALLOWED_MIMES = new Set(['application/pdf', 'image/jpeg', 'image/png']);
+const BLOCKED_EXTENSIONS = new Set([
+  '.html',
+  '.htm',
+  '.svg',
+  '.xhtml',
+  '.xml',
+  '.js',
+  '.mjs',
+  '.cjs',
+  '.sh',
+  '.bat',
+  '.cmd',
+  '.exe',
+  '.php',
+  '.jsp',
+]);
+
+const MIME_TO_EXT: Record<string, string> = {
+  'application/pdf': '.pdf',
+  'image/jpeg': '.jpg',
+  'image/png': '.png',
+};
+
+export const documentDirectory = () =>
+  process.env.DOCUMENT_STORAGE_DIR ?? join(process.cwd(), 'private-documents');
+
+export const stagingDirectory = () => join(documentDirectory(), 'staging');
+
+function normalizeDeclaredMime(mime?: string): string | null {
+  if (!mime) return null;
+  const cleaned = mime.split(';')[0].trim().toLowerCase();
+  if (!cleaned || cleaned === 'application/octet-stream') return null;
+  return cleaned === 'image/jpg' ? 'image/jpeg' : cleaned;
+}
+
+export function sanitizeDocumentName(
+  name: string | null | undefined,
+  mime: string,
+): string {
+  const ext = MIME_TO_EXT[mime] ?? '.bin';
+  const rawBase = (name ?? '').replaceAll('\\', '/').split('/').pop() ?? '';
+  const base = Array.from(rawBase)
+    .filter((ch) => {
+      const code = ch.charCodeAt(0);
+      return code >= 32 && code !== 127 && !'"<>|:*?'.includes(ch);
+    })
+    .join('')
+    .trim();
+  if (!base) return `permission-document${ext}`;
+  const withoutExt = base.replace(/\.[^.]+$/, '').replace(/[^a-zA-Z0-9._ -]/g, '_').trim();
+  const stem = (withoutExt || 'permission-document').slice(0, 180);
+  return `${stem}${ext}`;
+}
 
 @Injectable()
 export class DocumentsService {
   private get directory() {
-    return process.env.DOCUMENT_STORAGE_DIR ?? join(process.cwd(), 'private-documents');
+    return documentDirectory();
   }
 
-  validate(file?: Express.Multer.File) {
-    if (!file?.buffer?.length || file.size > maxSize) {
-      throw new ApiException(400, 'INVALID_DOCUMENT', 'Attach one file up to 10 MB.');
+  private get staging() {
+    return stagingDirectory();
+  }
+
+  async validate(file?: Express.Multer.File) {
+    if (
+      !file ||
+      !file.size ||
+      file.size > MAX_DOCUMENT_SIZE ||
+      (!file.buffer && !file.path)
+    ) {
+      throw new ApiException(
+        400,
+        'INVALID_DOCUMENT',
+        'Attach one file up to 10 MB.',
+      );
     }
-    const bytes = file.buffer;
-    const mime = bytes.subarray(0, 5).toString() === '%PDF-' ? 'application/pdf'
-      : bytes.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff])) ? 'image/jpeg'
-      : bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])) ? 'image/png'
-      : null;
-    if (!mime) throw new ApiException(400, 'INVALID_DOCUMENT', 'Use a PDF, JPG, or PNG file.');
+
+    if (file.originalname) {
+      const ext = extname(file.originalname).toLowerCase();
+      if (BLOCKED_EXTENSIONS.has(ext)) {
+        throw new ApiException(
+          400,
+          'INVALID_DOCUMENT',
+          'Use a PDF, JPG, or PNG file.',
+        );
+      }
+    }
+
+    let actualSize = file.size;
+    let header: Buffer;
+    let tail: Buffer;
+
+    if (file.buffer) {
+      actualSize = file.buffer.length;
+      if (!actualSize || actualSize > MAX_DOCUMENT_SIZE) {
+        throw new ApiException(
+          400,
+          'INVALID_DOCUMENT',
+          'Attach one file up to 10 MB.',
+        );
+      }
+      header = file.buffer.subarray(0, Math.min(64, actualSize));
+      tail = file.buffer.subarray(Math.max(0, actualSize - 1024));
+    } else {
+      const info = await stat(file.path);
+      actualSize = info.size;
+      if (!actualSize || actualSize > MAX_DOCUMENT_SIZE) {
+        throw new ApiException(
+          400,
+          'INVALID_DOCUMENT',
+          'Attach one file up to 10 MB.',
+        );
+      }
+      const handle = await open(file.path, 'r');
+      try {
+        const headerLen = Math.min(64, actualSize);
+        header = Buffer.alloc(headerLen);
+        await handle.read(header, 0, headerLen, 0);
+        const tailLen = Math.min(1024, actualSize);
+        tail = Buffer.alloc(tailLen);
+        await handle.read(tail, 0, tailLen, actualSize - tailLen);
+      } finally {
+        await handle.close();
+      }
+    }
+
+    const mime =
+      header.subarray(0, 5).toString('latin1') === '%PDF-'
+        ? 'application/pdf'
+        : header.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff]))
+          ? 'image/jpeg'
+          : header
+                .subarray(0, 8)
+                .equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))
+            ? 'image/png'
+            : null;
+
+    if (!mime || !ALLOWED_MIMES.has(mime)) {
+      throw new ApiException(
+        400,
+        'INVALID_DOCUMENT',
+        'Use a PDF, JPG, or PNG file.',
+      );
+    }
+
+    const declaredMime = normalizeDeclaredMime(file.mimetype);
+    if (declaredMime && declaredMime !== mime) {
+      throw new ApiException(
+        400,
+        'INVALID_DOCUMENT',
+        'Use a PDF, JPG, or PNG file.',
+      );
+    }
+
+    if (actualSize > 32) {
+      if (mime === 'application/pdf' && !tail.toString('latin1').includes('%%EOF')) {
+        throw new ApiException(
+          400,
+          'INVALID_DOCUMENT',
+          'The attached PDF file is incomplete or invalid.',
+        );
+      }
+      if (
+        mime === 'image/png' &&
+        (header.subarray(12, 16).toString('latin1') !== 'IHDR' ||
+          !tail.includes(Buffer.from('IEND')))
+      ) {
+        throw new ApiException(
+          400,
+          'INVALID_DOCUMENT',
+          'The attached PNG image is incomplete or invalid.',
+        );
+      }
+      if (
+        mime === 'image/jpeg' &&
+        !tail.includes(Buffer.from([0xff, 0xd9]))
+      ) {
+        throw new ApiException(
+          400,
+          'INVALID_DOCUMENT',
+          'The attached JPEG image is incomplete or invalid.',
+        );
+      }
+    }
+
     return mime;
   }
 
   async save(file: Express.Multer.File) {
-    const mime = this.validate(file);
+    const mime = await this.validate(file);
     const key = randomUUID();
+    const destination = join(this.directory, key);
     await mkdir(this.directory, { recursive: true, mode: 0o700 });
-    await writeFile(join(this.directory, key), file.buffer, { flag: 'wx', mode: 0o600 });
-    return { documentKey: key, documentName: file.originalname.slice(0, 200), documentMime: mime, documentSize: file.size };
+    if (file.path) {
+      try {
+        await rename(file.path, destination);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'EXDEV') {
+          await copyFile(file.path, destination);
+          await unlink(file.path).catch(() => undefined);
+        } else {
+          throw error;
+        }
+      }
+      await chmod(destination, 0o600).catch(() => undefined);
+    } else {
+      await writeFile(destination, file.buffer, { flag: 'wx', mode: 0o600 });
+    }
+    return {
+      documentKey: key,
+      documentName: sanitizeDocumentName(file.originalname, mime),
+      documentMime: mime,
+      documentSize: file.size,
+    };
   }
 
   read(key: string) {
@@ -41,5 +245,32 @@ export class DocumentsService {
     await unlink(join(this.directory, key)).catch((error: NodeJS.ErrnoException) => {
       if (error.code !== 'ENOENT') throw error;
     });
+  }
+
+  async cleanupStaleStaging(maxAgeMs = STALE_STAGING_MS): Promise<number> {
+    let entries: string[];
+    try {
+      entries = await readdir(this.staging);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return 0;
+      throw error;
+    }
+    const cutoff = Date.now() - maxAgeMs;
+    let removed = 0;
+    for (const entry of entries) {
+      const fullPath = join(this.staging, entry);
+      try {
+        const info = await stat(fullPath);
+        if (info.isFile() && info.mtimeMs < cutoff) {
+          await unlink(fullPath);
+          removed += 1;
+        }
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+          /* Skip files concurrently moved or removed by active uploads. */
+        }
+      }
+    }
+    return removed;
   }
 }
