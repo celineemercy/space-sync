@@ -1,123 +1,752 @@
+import Ionicons from "@expo/vector-icons/Ionicons";
 import { useRouter } from "expo-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { ScrollView, StyleSheet, Text, View } from "react-native";
-import { Screen } from "@/components/ui/screen";
+import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { RoomCard } from "@/components/room-card";
 import { AppButton } from "@/components/ui/app-button";
+import { AppHeader } from "@/components/ui/app-header";
 import { ErrorState, LoadingState } from "@/components/ui/async-state";
 import { FormField } from "@/components/ui/form-field";
+import { Screen } from "@/components/ui/screen";
 import { StatusMessage } from "@/components/ui/status-message";
-import { Colors, Spacing, Typography } from "@/constants/theme";
-import { decideRequest, getAdminStats, listAdminRequests } from "@/features/admin/repository";
-import { useAuth } from "@/providers/auth-provider";
+import { Colors, Radius, Shadows, Spacing, Typography } from "@/constants/theme";
+import {
+  decideRequest,
+  getAdminStats,
+  listAdminRequests,
+  listAdminRooms,
+  updateAdminRoom,
+} from "@/features/admin/repository";
 import { toCampusLabel } from "@/lib/date-time";
+import { useAuth } from "@/providers/auth-provider";
+import type { Room, RoomStatus } from "@/types/domain";
 
-const statuses = ["PENDING", "CONFIRMED", "REJECTED", "EXPIRED", "CANCELLED", "HISTORY", "ALL"] as const;
+const statuses = [
+  "PENDING",
+  "CONFIRMED",
+  "REJECTED",
+  "EXPIRED",
+  "CANCELLED",
+  "HISTORY",
+  "ALL",
+] as const;
+
+type AdminTab = "requests" | "rooms" | "account";
 type Decision = { id: string; decision: "approve" | "reject"; reason?: string };
+
+function statusBadgeStyle(status: string) {
+  if (status === "CONFIRMED") {
+    return { bg: Colors.successSurface, border: Colors.successBorder, text: Colors.success };
+  }
+  if (status === "PENDING") {
+    return { bg: Colors.warningSurface, border: Colors.warningBorder, text: Colors.warning };
+  }
+  if (status === "REJECTED") {
+    return { bg: Colors.dangerSurface, border: Colors.dangerBorder, text: Colors.danger };
+  }
+  return { bg: Colors.neutralSurface, border: Colors.border, text: Colors.neutral };
+}
 
 export default function AdminScreen() {
   const { accessToken, isAuthenticated, user, signOut, isSigningOut } = useAuth();
   const authed = isAuthenticated ?? Boolean(accessToken);
   const router = useRouter();
   const client = useQueryClient();
+
+  const [activeTab, setActiveTab] = useState<AdminTab>("requests");
   const [status, setStatus] = useState<string>("PENDING");
-  const [account, setAccount] = useState(false);
   const [page, setPage] = useState(1);
   const [date, setDate] = useState("");
   const [draftDate, setDraftDate] = useState("");
   const [dateError, setDateError] = useState("");
   const [rejectingId, setRejectingId] = useState<string | null>(null);
   const [reason, setReason] = useState("");
-  const enabled = user?.role === "ADMIN" && !account && authed;
+
+  const isAdmin = user?.role === "ADMIN" && authed;
+  const requestsEnabled = isAdmin && activeTab === "requests";
+  const roomsEnabled = isAdmin && activeTab === "rooms";
+
   const query = useQuery({
-    queryKey: ["admin-requests", user?.id, status, date, page], enabled,
-    queryFn: () => listAdminRequests(accessToken, status === "ALL" ? undefined : status, page, date || undefined),
+    queryKey: ["admin-requests", user?.id, status, date, page],
+    enabled: requestsEnabled,
+    queryFn: () =>
+      listAdminRequests(
+        accessToken,
+        status === "ALL" ? undefined : status,
+        page,
+        date || undefined,
+      ),
   });
+
   const stats = useQuery({
-    queryKey: ["admin-stats", user?.id], enabled,
+    queryKey: ["admin-stats", user?.id],
+    enabled: requestsEnabled,
     queryFn: () => getAdminStats(accessToken),
   });
+
+  const roomsQuery = useQuery({
+    queryKey: ["admin-rooms", user?.id],
+    enabled: roomsEnabled,
+    queryFn: () => listAdminRooms(accessToken),
+  });
+
   const decision = useMutation({
-    mutationFn: (input: Decision) => decideRequest(accessToken, input.id, input.decision, input.reason),
+    mutationFn: (input: Decision) =>
+      decideRequest(accessToken, input.id, input.decision, input.reason),
     onSuccess: async () => {
-      setRejectingId(null); setReason("");
-      await Promise.all(["admin-requests", "admin-stats", "admin-request", "reservations", "room-schedule"].map((key) => client.invalidateQueries({ queryKey: [key] })));
+      setRejectingId(null);
+      setReason("");
+      await Promise.all(
+        [
+          "admin-requests",
+          "admin-stats",
+          "admin-request",
+          "reservations",
+          "room-schedule",
+        ].map((key) => client.invalidateQueries({ queryKey: [key] })),
+      );
     },
   });
+
+  const quickStatusMutation = useMutation({
+    mutationFn: ({ roomId, nextStatus }: { roomId: string; nextStatus: RoomStatus }) =>
+      updateAdminRoom(accessToken, roomId, {
+        status: nextStatus,
+        statusNote:
+          nextStatus === "MAINTENANCE"
+            ? "Temporarily closed for renovation."
+            : nextStatus === "DISABLED"
+              ? "Temporarily disabled by administrator."
+              : null,
+      }),
+    onSuccess: async () => {
+      await Promise.all([
+        client.invalidateQueries({ queryKey: ["admin-rooms"] }),
+        client.invalidateQueries({ queryKey: ["rooms"] }),
+        client.invalidateQueries({ queryKey: ["room"] }),
+      ]);
+    },
+  });
+
   const applyDate = () => {
     const value = draftDate.trim();
     const parsed = new Date(`${value}T00:00:00Z`);
-    if (value && (!/^\d{4}-\d{2}-\d{2}$/.test(value) || !Number.isFinite(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== value)) {
-      setDateError("Use a valid date in YYYY-MM-DD format."); return;
+    if (
+      value &&
+      (!/^\d{4}-\d{2}-\d{2}$/.test(value) ||
+        !Number.isFinite(parsed.getTime()) ||
+        parsed.toISOString().slice(0, 10) !== value)
+    ) {
+      setDateError("Use a valid date in YYYY-MM-DD format.");
+      return;
     }
-    setDateError(""); setDate(value); setPage(1);
+    setDateError("");
+    setDate(value);
+    setPage(1);
   };
-  if (user?.role !== "ADMIN") return <Screen><Text>Admin access required.</Text></Screen>;
+
+  if (user?.role !== "ADMIN") {
+    return (
+      <Screen>
+        <Text style={styles.empty}>Admin access required.</Text>
+      </Screen>
+    );
+  }
+
   return (
-    <Screen>
-      <Text style={styles.eyebrow}>SPACE-SYNC · ADMIN</Text>
-      <Text style={styles.title}>Requests to review</Text>
-      <View style={styles.tabs}>
-        <AppButton label="Requests" variant={account ? "secondary" : "primary"} onPress={() => setAccount(false)} style={styles.tab} />
-        <AppButton label="Account" variant={account ? "primary" : "secondary"} onPress={() => setAccount(true)} style={styles.tab} />
-      </View>
-      {account ? <View style={styles.card}><Text>{user.email}</Text><AppButton label="Sign out" variant="secondary" loading={Boolean(isSigningOut)} loadingLabel="Signing out..." onPress={() => void signOut()} /></View> : <>
-        <Text style={styles.count}>Campus time · Asia/Jakarta</Text>
-        {stats.isLoading ? <LoadingState label="Loading statistics..." /> : stats.error ? <ErrorState error={stats.error} onRetry={() => void stats.refetch()} /> : stats.data ? (
-          <View style={styles.stats}>
-            <View style={styles.card}><Text>Pending today</Text><Text style={styles.room}>{stats.data.pendingToday}</Text></View>
-            <View style={styles.card}><Text>Confirmed this week</Text><Text style={styles.room}>{stats.data.confirmedThisWeek}</Text></View>
-            <View style={styles.card}><Text>Busiest room this week</Text><Text style={styles.room}>{stats.data.busiestRoom ? `${stats.data.busiestRoom.code} · ${stats.data.busiestRoom.name}` : "No confirmed bookings"}</Text>{stats.data.busiestRoom ? <Text>{stats.data.busiestRoom.bookings} bookings</Text> : null}</View>
-          </View>
-        ) : null}
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filters}>{statuses.map((value) => <AppButton key={value} label={value === "ALL" ? "All statuses" : value === "HISTORY" ? "History" : value.charAt(0) + value.slice(1).toLowerCase()} variant={status === value ? "primary" : "secondary"} onPress={() => { setStatus(value); setPage(1); }} />)}</ScrollView>
-        <FormField label="Reservation date (YYYY-MM-DD)" value={draftDate} onChangeText={setDraftDate} placeholder="All dates" error={dateError || undefined} />
-        <View style={styles.tabs}>
-          <AppButton label="Apply date" onPress={applyDate} style={styles.tab} />
-          <AppButton label="Clear date" variant="secondary" onPress={() => { setDraftDate(""); setDate(""); setDateError(""); setPage(1); }} style={styles.tab} />
+    <View style={styles.page}>
+      <AppHeader
+        title={
+          activeTab === "requests"
+            ? "Admin requests"
+            : activeTab === "rooms"
+              ? "Manage rooms"
+              : "Admin account"
+        }
+        description={
+          activeTab === "requests"
+            ? "Campus time · Asia/Jakarta"
+            : activeTab === "rooms"
+              ? "Add rooms, update photos, or pause during renovation"
+              : user.email
+        }
+        actionLabel={activeTab === "rooms" ? "Add room" : undefined}
+        actionIcon="add"
+        onAction={
+          activeTab === "rooms"
+            ? () => router.push("/(app)/admin-room")
+            : undefined
+        }
+      />
+
+      <View style={styles.segmentWrap}>
+        <View style={styles.segmentBar}>
+          {(
+            [
+              { id: "requests", label: "Requests", icon: "clipboard-outline" },
+              { id: "rooms", label: "Rooms", icon: "business-outline" },
+              { id: "account", label: "Account", icon: "person-outline" },
+            ] as const
+          ).map((tab) => {
+            const selected = activeTab === tab.id;
+            return (
+              <Pressable
+                key={tab.id}
+                accessibilityRole="tab"
+                accessibilityLabel={tab.label}
+                accessibilityState={{ selected }}
+                onPress={() => setActiveTab(tab.id)}
+                style={[styles.segmentItem, selected && styles.segmentItemActive]}
+              >
+                <Ionicons
+                  name={tab.icon}
+                  size={16}
+                  color={selected ? Colors.primary : Colors.textMuted}
+                />
+                <Text
+                  style={[
+                    styles.segmentLabel,
+                    selected && styles.segmentLabelActive,
+                  ]}
+                >
+                  {tab.label}
+                </Text>
+              </Pressable>
+            );
+          })}
         </View>
-        {query.isLoading ? <LoadingState label="Loading requests..." /> : query.error ? <ErrorState error={query.error} onRetry={() => void query.refetch()} /> : <>
-          <Text style={styles.count}>{query.data?.total ?? 0} {status === "PENDING" ? "awaiting review" : "requests"}</Text>
-          {query.data?.items.length ? query.data.items.map((item) => <View key={item.id} style={styles.card}>
-            <Text style={styles.room}>{item.room.name}</Text>
-            <Text>{item.room.code} · {toCampusLabel(item.startsAt)}</Text>
-            <Text>{item.student.email} · {item.status}</Text>
-            {item.policyReviewRequired ? <Text style={styles.review}>Policy exception · review the time and date</Text> : null}
-            <Text>Submitted {toCampusLabel(item.createdAt)}</Text>
-            <AppButton label={`Review ${item.room.name}`} onPress={() => router.push({ pathname: "/(app)/admin-request/[id]", params: { id: item.id } })} />
-            {item.status === "PENDING" ? <>
-              <View style={styles.tabs}>
-                <AppButton label={`Approve ${item.room.code}`} disabled={decision.isPending} loading={decision.isPending && decision.variables?.id === item.id && decision.variables.decision === "approve"} onPress={() => { decision.reset(); decision.mutate({ id: item.id, decision: "approve" }); }} style={styles.tab} />
-                <AppButton label={`Reject ${item.room.code}`} disabled={decision.isPending} variant="danger" onPress={() => { decision.reset(); setRejectingId(item.id); setReason(""); }} style={styles.tab} />
-              </View>
-              {rejectingId === item.id ? <>
-                <FormField label={`Rejection reason for ${item.room.code}`} value={reason} onChangeText={setReason} maxLength={500} multiline placeholder="Required if rejecting" />
-                <AppButton label="Confirm rejection" disabled={decision.isPending || !reason.trim()} loading={decision.isPending && decision.variables?.id === item.id} variant="danger" onPress={() => decision.mutate({ id: item.id, decision: "reject", reason: reason.trim() })} />
-                <AppButton label="Cancel rejection" variant="secondary" disabled={decision.isPending} onPress={() => setRejectingId(null)} />
-              </> : null}
-              {decision.error && decision.variables?.id === item.id ? <StatusMessage error={decision.error} /> : null}
-            </> : null}
-          </View>) : <Text style={styles.empty}>No requests in this section.</Text>}
-          <View style={styles.tabs}>
-            {page > 1 ? <AppButton label="Previous" variant="secondary" onPress={() => setPage((value) => value - 1)} style={styles.tab} /> : null}
-            {(query.data?.total ?? 0) > page * 20 ? <AppButton label="Next" variant="secondary" onPress={() => setPage((value) => value + 1)} style={styles.tab} /> : null}
+      </View>
+
+      <Screen contentContainerStyle={styles.content}>
+        {activeTab === "account" ? (
+          <View style={[styles.card, Shadows.card]}>
+            <View style={styles.avatar}>
+              <Ionicons name="shield-checkmark-outline" size={26} color={Colors.primary} />
+            </View>
+            <Text style={styles.room}>Administrator</Text>
+            <Text style={styles.metaText}>{user.email}</Text>
+            <AppButton
+              label="Sign out"
+              variant="secondary"
+              loading={Boolean(isSigningOut)}
+              loadingLabel="Signing out..."
+              onPress={() => void signOut()}
+            />
           </View>
-        </>}
-      </>}
-    </Screen>
+        ) : activeTab === "rooms" ? (
+          <>
+            <AppButton
+              label="Add new room"
+              onPress={() => router.push("/(app)/admin-room")}
+            />
+            {quickStatusMutation.error ? (
+              <StatusMessage error={quickStatusMutation.error} />
+            ) : null}
+            {roomsQuery.isLoading ? (
+              <LoadingState label="Loading campus rooms..." />
+            ) : roomsQuery.error ? (
+              <ErrorState
+                error={roomsQuery.error}
+                onRetry={() => void roomsQuery.refetch()}
+              />
+            ) : roomsQuery.data?.length ? (
+              roomsQuery.data.map((room: Room) => {
+                const roomStatus = room.status ?? "ACTIVE";
+                return (
+                  <View key={room.id} style={styles.roomManageWrap}>
+                    <RoomCard
+                      room={room}
+                      onPress={() =>
+                        router.push({
+                          pathname: "/(app)/admin-room",
+                          params: { id: room.id },
+                        })
+                      }
+                    />
+                    <View style={styles.roomActions}>
+                      <AppButton
+                        label="Edit room"
+                        accessibilityLabel={`Edit ${room.name}`}
+                        variant="secondary"
+                        size="sm"
+                        onPress={() =>
+                          router.push({
+                            pathname: "/(app)/admin-room",
+                            params: { id: room.id },
+                          })
+                        }
+                        style={styles.tab}
+                      />
+                      {roomStatus === "ACTIVE" ? (
+                        <AppButton
+                          label="Renovation"
+                          accessibilityLabel={`Set ${room.code} to renovation`}
+                          variant="danger"
+                          size="sm"
+                          disabled={quickStatusMutation.isPending}
+                          onPress={() =>
+                            quickStatusMutation.mutate({
+                              roomId: room.id,
+                              nextStatus: "MAINTENANCE",
+                            })
+                          }
+                          style={styles.tab}
+                        />
+                      ) : (
+                        <AppButton
+                          label="Re-enable"
+                          accessibilityLabel={`Re-enable ${room.code}`}
+                          size="sm"
+                          disabled={quickStatusMutation.isPending}
+                          onPress={() =>
+                            quickStatusMutation.mutate({
+                              roomId: room.id,
+                              nextStatus: "ACTIVE",
+                            })
+                          }
+                          style={styles.tab}
+                        />
+                      )}
+                    </View>
+                  </View>
+                );
+              })
+            ) : (
+              <View style={[styles.card, Shadows.card]}>
+                <Text style={styles.empty}>No rooms added yet. Tap Add new room to get started.</Text>
+              </View>
+            )}
+          </>
+        ) : (
+          <>
+            {stats.isLoading ? (
+              <LoadingState label="Loading statistics..." />
+            ) : stats.error ? (
+              <ErrorState error={stats.error} onRetry={() => void stats.refetch()} />
+            ) : stats.data ? (
+              <View style={styles.kpiSection}>
+                <View style={styles.kpiRow}>
+                  <View style={[styles.kpiCard, Shadows.subtle]}>
+                    <Text style={styles.kpiLabel}>Pending today</Text>
+                    <Text style={styles.kpiValue}>{stats.data.pendingToday}</Text>
+                  </View>
+                  <View style={[styles.kpiCard, Shadows.subtle]}>
+                    <Text style={styles.kpiLabel}>Confirmed this week</Text>
+                    <Text style={styles.kpiValue}>{stats.data.confirmedThisWeek}</Text>
+                  </View>
+                </View>
+                <View style={[styles.busiestCard, Shadows.subtle]}>
+                  <View style={styles.flex}>
+                    <Text style={styles.kpiLabel}>Busiest room this week</Text>
+                    <Text style={styles.busiestRoom}>
+                      {stats.data.busiestRoom
+                        ? `${stats.data.busiestRoom.code} · ${stats.data.busiestRoom.name}`
+                        : "No confirmed bookings"}
+                    </Text>
+                  </View>
+                  {stats.data.busiestRoom ? (
+                    <View style={styles.bookingCountPill}>
+                      <Text style={styles.bookingCountText}>
+                        {stats.data.busiestRoom.bookings} bookings
+                      </Text>
+                    </View>
+                  ) : null}
+                </View>
+              </View>
+            ) : null}
+
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.filters}
+            >
+              {statuses.map((value) => {
+                const label =
+                  value === "ALL"
+                    ? "All statuses"
+                    : value === "HISTORY"
+                      ? "History"
+                      : value.charAt(0) + value.slice(1).toLowerCase();
+                const selected = status === value;
+                return (
+                  <Pressable
+                    key={value}
+                    accessibilityRole="button"
+                    accessibilityLabel={label}
+                    accessibilityState={{ selected }}
+                    onPress={() => {
+                      setStatus(value);
+                      setPage(1);
+                    }}
+                    style={[styles.filterPill, selected && styles.filterPillActive]}
+                  >
+                    <Text
+                      style={[
+                        styles.filterPillText,
+                        selected && styles.filterPillTextActive,
+                      ]}
+                    >
+                      {label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </ScrollView>
+
+            <View style={[styles.datePanel, Shadows.subtle]}>
+              <FormField
+                label="Reservation date (YYYY-MM-DD)"
+                value={draftDate}
+                onChangeText={setDraftDate}
+                placeholder="All dates"
+                error={dateError || undefined}
+              />
+              <View style={styles.tabs}>
+                <AppButton
+                  label="Apply date"
+                  size="sm"
+                  onPress={applyDate}
+                  style={styles.tab}
+                />
+                <AppButton
+                  label="Clear date"
+                  variant="secondary"
+                  size="sm"
+                  onPress={() => {
+                    setDraftDate("");
+                    setDate("");
+                    setDateError("");
+                    setPage(1);
+                  }}
+                  style={styles.tab}
+                />
+              </View>
+            </View>
+
+            {query.isLoading ? (
+              <LoadingState label="Loading requests..." />
+            ) : query.error ? (
+              <ErrorState error={query.error} onRetry={() => void query.refetch()} />
+            ) : (
+              <>
+                <Text style={styles.count}>
+                  {query.data?.total ?? 0}{" "}
+                  {status === "PENDING" ? "awaiting review" : "requests"}
+                </Text>
+                {query.data?.items.length ? (
+                  query.data.items.map((item) => {
+                    const badge = statusBadgeStyle(item.status);
+                    return (
+                      <View key={item.id} style={[styles.card, Shadows.card]}>
+                        <View style={styles.cardHeader}>
+                          <View style={styles.flex}>
+                            <Text style={styles.room}>{item.room.name}</Text>
+                            <Text style={styles.metaText}>
+                              {item.room.code} · {toCampusLabel(item.startsAt)}
+                            </Text>
+                          </View>
+                          <View
+                            style={[
+                              styles.statusPill,
+                              { backgroundColor: badge.bg, borderColor: badge.border },
+                            ]}
+                          >
+                            <Text style={[styles.statusPillText, { color: badge.text }]}>
+                              {item.status}
+                            </Text>
+                          </View>
+                        </View>
+
+                        <Text style={styles.studentLine}>
+                          {item.student.email} · {item.status}
+                        </Text>
+
+                        {item.policyReviewRequired ? (
+                          <View style={styles.policyAlert}>
+                            <Ionicons name="warning-outline" size={15} color={Colors.warning} />
+                            <Text style={styles.review}>
+                              Policy exception · review the time and date
+                            </Text>
+                          </View>
+                        ) : null}
+
+                        <Text style={styles.submittedText}>
+                          Submitted {toCampusLabel(item.createdAt)}
+                        </Text>
+
+                        <AppButton
+                          label="Review details"
+                          accessibilityLabel={`Review ${item.room.name}`}
+                          variant="secondary"
+                          size="sm"
+                          onPress={() =>
+                            router.push({
+                              pathname: "/(app)/admin-request/[id]",
+                              params: { id: item.id },
+                            })
+                          }
+                        />
+
+                        {item.status === "PENDING" ? (
+                          <>
+                            <View style={styles.tabs}>
+                              <AppButton
+                                label="Approve"
+                                accessibilityLabel={`Approve ${item.room.code}`}
+                                size="sm"
+                                disabled={decision.isPending}
+                                loading={
+                                  decision.isPending &&
+                                  decision.variables?.id === item.id &&
+                                  decision.variables.decision === "approve"
+                                }
+                                onPress={() => {
+                                  decision.reset();
+                                  decision.mutate({
+                                    id: item.id,
+                                    decision: "approve",
+                                  });
+                                }}
+                                style={styles.tab}
+                              />
+                              <AppButton
+                                label="Reject"
+                                accessibilityLabel={`Reject ${item.room.code}`}
+                                size="sm"
+                                disabled={decision.isPending}
+                                variant="danger"
+                                onPress={() => {
+                                  decision.reset();
+                                  setRejectingId(item.id);
+                                  setReason("");
+                                }}
+                                style={styles.tab}
+                              />
+                            </View>
+                            {rejectingId === item.id ? (
+                              <View style={styles.rejectBox}>
+                                <FormField
+                                  label={`Rejection reason for ${item.room.code}`}
+                                  value={reason}
+                                  onChangeText={setReason}
+                                  maxLength={500}
+                                  multiline
+                                  placeholder="Required if rejecting"
+                                />
+                                <View style={styles.tabs}>
+                                  <AppButton
+                                    label="Cancel rejection"
+                                    variant="secondary"
+                                    size="sm"
+                                    disabled={decision.isPending}
+                                    onPress={() => setRejectingId(null)}
+                                    style={styles.tab}
+                                  />
+                                  <AppButton
+                                    label="Confirm rejection"
+                                    size="sm"
+                                    disabled={decision.isPending || !reason.trim()}
+                                    loading={
+                                      decision.isPending &&
+                                      decision.variables?.id === item.id
+                                    }
+                                    variant="danger"
+                                    onPress={() =>
+                                      decision.mutate({
+                                        id: item.id,
+                                        decision: "reject",
+                                        reason: reason.trim(),
+                                      })
+                                    }
+                                    style={styles.tab}
+                                  />
+                                </View>
+                              </View>
+                            ) : null}
+                            {decision.error && decision.variables?.id === item.id ? (
+                              <StatusMessage error={decision.error} />
+                            ) : null}
+                          </>
+                        ) : null}
+                      </View>
+                    );
+                  })
+                ) : (
+                  <View style={[styles.card, Shadows.subtle]}>
+                    <Text style={styles.empty}>No requests in this section.</Text>
+                  </View>
+                )}
+
+                <View style={styles.tabs}>
+                  {page > 1 ? (
+                    <AppButton
+                      label="Previous"
+                      variant="secondary"
+                      size="sm"
+                      onPress={() => setPage((value) => value - 1)}
+                      style={styles.tab}
+                    />
+                  ) : null}
+                  {(query.data?.total ?? 0) > page * 20 ? (
+                    <AppButton
+                      label="Next"
+                      variant="secondary"
+                      size="sm"
+                      onPress={() => setPage((value) => value + 1)}
+                      style={styles.tab}
+                    />
+                  ) : null}
+                </View>
+              </>
+            )}
+          </>
+        )}
+      </Screen>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  eyebrow: { ...Typography.overline, color: Colors.accent },
-  title: { ...Typography.headline, color: Colors.text },
+  page: { flex: 1, backgroundColor: Colors.background },
+  content: { paddingTop: Spacing.md },
+  segmentWrap: {
+    backgroundColor: Colors.surface,
+    paddingHorizontal: Spacing.lg,
+    paddingVertical: Spacing.sm,
+    borderBottomWidth: 1,
+    borderBottomColor: Colors.border,
+  },
+  segmentBar: {
+    flexDirection: "row",
+    backgroundColor: Colors.surfaceMuted,
+    borderRadius: Radius.md,
+    padding: 4,
+    gap: 4,
+  },
+  segmentItem: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+    minHeight: 38,
+    borderRadius: Radius.sm,
+  },
+  segmentItemActive: {
+    backgroundColor: Colors.surface,
+    ...Shadows.subtle,
+  },
+  segmentLabel: { ...Typography.label, color: Colors.textMuted },
+  segmentLabelActive: { color: Colors.primary },
+  kpiSection: { gap: Spacing.sm },
+  kpiRow: { flexDirection: "row", gap: Spacing.sm },
+  kpiCard: {
+    flex: 1,
+    backgroundColor: Colors.surface,
+    borderRadius: Radius.md,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    padding: Spacing.md,
+    gap: 4,
+  },
+  kpiLabel: { ...Typography.caption, color: Colors.textMuted },
+  kpiValue: { ...Typography.display, color: Colors.text },
+  busiestCard: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: Spacing.md,
+    backgroundColor: Colors.surface,
+    borderRadius: Radius.md,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    padding: Spacing.md,
+  },
+  busiestRoom: { ...Typography.bodyStrong, color: Colors.text, marginTop: 2 },
+  bookingCountPill: {
+    backgroundColor: Colors.primarySurface,
+    paddingHorizontal: Spacing.sm,
+    paddingVertical: 4,
+    borderRadius: Radius.pill,
+  },
+  bookingCountText: { ...Typography.caption, color: Colors.primary },
+  filters: { flexDirection: "row", gap: Spacing.sm, paddingVertical: 2 },
+  filterPill: {
+    paddingHorizontal: Spacing.md,
+    paddingVertical: 8,
+    borderRadius: Radius.pill,
+    borderWidth: 1,
+    borderColor: Colors.borderStrong,
+    backgroundColor: Colors.surface,
+  },
+  filterPillActive: {
+    backgroundColor: Colors.primary,
+    borderColor: Colors.primary,
+  },
+  filterPillText: { ...Typography.label, color: Colors.textSecondary },
+  filterPillTextActive: { color: "#FFFFFF" },
+  datePanel: {
+    backgroundColor: Colors.surface,
+    borderRadius: Radius.md,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    padding: Spacing.md,
+    gap: Spacing.sm,
+  },
   tabs: { flexDirection: "row", gap: Spacing.sm },
-  filters: { flexDirection: "row", gap: Spacing.sm, paddingVertical: Spacing.xs },
-  stats: { gap: Spacing.sm },
   tab: { flex: 1 },
-  card: { backgroundColor: Colors.surface, padding: Spacing.xl, gap: Spacing.sm, borderRadius: 18, borderWidth: 1, borderColor: Colors.border },
+  flex: { flex: 1 },
+  card: {
+    backgroundColor: Colors.surface,
+    padding: Spacing.lg,
+    gap: Spacing.sm,
+    borderRadius: Radius.lg,
+    borderWidth: 1,
+    borderColor: Colors.border,
+  },
+  cardHeader: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    justifyContent: "space-between",
+    gap: Spacing.sm,
+  },
   room: { ...Typography.title, color: Colors.text },
-  count: { ...Typography.label, color: Colors.primary },
-  empty: { ...Typography.body, color: Colors.textMuted },
-  review: { ...Typography.label, color: Colors.accent },
+  metaText: { ...Typography.body, color: Colors.textSecondary },
+  studentLine: { ...Typography.label, color: Colors.textSecondary },
+  submittedText: { ...Typography.caption, color: Colors.textMuted },
+  statusPill: {
+    paddingHorizontal: Spacing.sm,
+    paddingVertical: 4,
+    borderRadius: Radius.pill,
+    borderWidth: 1,
+  },
+  statusPillText: { ...Typography.overline },
+  policyAlert: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    backgroundColor: Colors.warningSurface,
+    borderRadius: Radius.sm,
+    padding: Spacing.sm,
+  },
+  review: { flex: 1, ...Typography.caption, color: Colors.warning },
+  rejectBox: {
+    gap: Spacing.sm,
+    paddingTop: Spacing.sm,
+    borderTopWidth: 1,
+    borderTopColor: Colors.border,
+  },
+  count: { ...Typography.label, color: Colors.textMuted },
+  empty: { ...Typography.body, color: Colors.textMuted, textAlign: "center" },
+  avatar: {
+    width: 52,
+    height: 52,
+    borderRadius: 26,
+    backgroundColor: Colors.primarySurface,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  roomManageWrap: { gap: Spacing.sm },
+  roomActions: { flexDirection: "row", gap: Spacing.sm },
 });

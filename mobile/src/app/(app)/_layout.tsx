@@ -3,8 +3,8 @@ import { StatusBar } from "expo-status-bar";
 import { ActivityIndicator, StyleSheet, View } from "react-native";
 import { AuthGateScreen } from "@/components/auth/auth-gate-screen";
 import { Colors, Typography } from "@/constants/theme";
-import { useAuth } from "@/providers/auth-provider";
 import { DecisionNotificationNavigation } from "@/features/notifications/decision-notification-navigation";
+import { useAuth } from "@/providers/auth-provider";
 
 export default function AppLayout() {
   const {
@@ -30,11 +30,11 @@ export default function AppLayout() {
   if (isLogoutPending) {
     return (
       <AuthGateScreen
-        title="Logout belum selesai — coba lagi"
-        message={logoutError ?? "Logout belum selesai — coba lagi"}
-        actionLabel="Coba lagi"
+        title="Sign out incomplete — try again"
+        message={logoutError ?? "Sign out incomplete — try again"}
+        actionLabel="Try again"
         loading={isSigningOut}
-        loadingLabel="Mencoba logout..."
+        loadingLabel="Signing out..."
         onAction={retrySignOut}
       />
     );
@@ -43,9 +43,9 @@ export default function AppLayout() {
   if (sessionRestoreError) {
     return (
       <AuthGateScreen
-        title="Tidak dapat memeriksa sesi"
+        title="Unable to verify session"
         message={sessionRestoreError}
-        actionLabel="Coba lagi"
+        actionLabel="Try again"
         onAction={retrySessionRestore}
       />
     );
@@ -55,23 +55,27 @@ export default function AppLayout() {
 
   return (
     <>
-      <StatusBar style="light" />
+      <StatusBar style="dark" />
       <DecisionNotificationNavigation />
       <Stack
         screenOptions={{
-          headerStyle: { backgroundColor: Colors.primary },
-          headerTintColor: "#FFFFFF",
-          headerTitleStyle: Typography.title,
-          headerShadowVisible: false,
+          headerStyle: { backgroundColor: Colors.surface },
+          headerTintColor: Colors.text,
+          headerTitleStyle: { ...Typography.title, color: Colors.text },
+          headerShadowVisible: true,
         }}
       >
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
         <Stack.Screen
           name="admin"
           options={{
-            title: "Admin requests",
+            title: "Admin console",
             headerShown: user?.role !== "ADMIN",
           }}
+        />
+        <Stack.Screen
+          name="admin-room"
+          options={{ title: "Room settings" }}
         />
         <Stack.Screen
           name="admin-request/[id]"
@@ -89,5 +93,10 @@ export default function AppLayout() {
 }
 
 const styles = StyleSheet.create({
-  center: { flex: 1, alignItems: "center", justifyContent: "center" },
+  center: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: Colors.background,
+  },
 });

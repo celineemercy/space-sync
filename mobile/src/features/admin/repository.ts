@@ -1,5 +1,12 @@
 import { apiRequest } from "@/lib/api";
-import type { AdminReservation, Reservation } from "@/types/domain";
+import { parseRoom, parseRooms } from "@/features/rooms/model";
+import type {
+  AdminReservation,
+  Facility,
+  Reservation,
+  Room,
+  RoomStatus,
+} from "@/types/domain";
 
 export function listAdminRequests(
   token: string | null | undefined,
@@ -56,5 +63,96 @@ export function decideRequest(
       body: JSON.stringify(reason ? { reason } : {}),
     },
     token,
+  );
+}
+
+export type AdminRoomInput = {
+  code: string;
+  name: string;
+  location: string;
+  capacity: number;
+  description?: string | null;
+  status?: RoomStatus;
+  statusNote?: string | null;
+  facilityNames?: string[];
+};
+
+export type AdminRoomUpdateResult = Room & {
+  affectedUpcomingReservations?: number;
+};
+
+export async function listAdminRooms(token: string | null | undefined): Promise<Room[]> {
+  return parseRooms(await apiRequest<unknown>("/rooms", {}, token));
+}
+
+export function listFacilities(token: string | null | undefined): Promise<Facility[]> {
+  return apiRequest<Facility[]>("/rooms/facilities", {}, token);
+}
+
+export async function createAdminRoom(
+  token: string | null | undefined,
+  input: AdminRoomInput,
+): Promise<Room> {
+  return parseRoom(
+    await apiRequest<unknown>(
+      "/rooms",
+      { method: "POST", body: JSON.stringify(input) },
+      token,
+    ),
+  );
+}
+
+export async function updateAdminRoom(
+  token: string | null | undefined,
+  roomId: string,
+  input: Partial<AdminRoomInput>,
+): Promise<AdminRoomUpdateResult> {
+  const response = await apiRequest<
+    Room & { affectedUpcomingReservations?: number }
+  >(
+    `/rooms/${encodeURIComponent(roomId)}`,
+    { method: "PATCH", body: JSON.stringify(input) },
+    token,
+  );
+  return {
+    ...parseRoom(response),
+    affectedUpcomingReservations: response.affectedUpcomingReservations,
+  };
+}
+
+export async function uploadAdminRoomPreview(
+  token: string | null | undefined,
+  roomId: string,
+  image: { uri: string; name: string; mimeType: string; file?: File },
+): Promise<Room> {
+  const body = new FormData();
+  body.append(
+    "image",
+    image.file ??
+      ({
+        uri: image.uri,
+        name: image.name,
+        type: image.mimeType,
+      } as unknown as Blob),
+  );
+  return parseRoom(
+    await apiRequest<unknown>(
+      `/rooms/${encodeURIComponent(roomId)}/preview`,
+      { method: "POST", body },
+      token,
+    ),
+  );
+}
+
+export async function deleteAdminRoomPreview(
+  token: string | null | undefined,
+  roomId: string,
+): Promise<Room> {
+  return parseRoom(
+    await apiRequest<unknown>(
+      `/rooms/${encodeURIComponent(roomId)}/preview`,
+      { method: "DELETE" },
+      token,
+    ),
   );
 }
