@@ -11,7 +11,7 @@ export default function LoginScreen() {
     <Screen contentContainerStyle={styles.screen}>
       <View style={styles.hero}>
         <View style={styles.mark}>
-          <Text style={styles.markText}>SS</Text>
+          <Text style={styles.markText}>S</Text>
         </View>
         <Text style={styles.title}>space-sync</Text>
         <Text style={styles.subtitle}>

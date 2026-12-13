@@ -114,6 +114,7 @@ export default function RoomDetailScreen() {
       <Screen>
         {roomQuery.data.stale ? <OfflineBanner updatedAt={roomQuery.data.updatedAt} /> : null}
         <View style={styles.hero}>
+          <Text style={styles.eyebrow}>ROOM DETAILS</Text>
           <Text style={styles.code}>{room.code}</Text>
           <Text style={styles.title}>{room.name}</Text>
           <Text style={styles.location}>{room.location}</Text>
@@ -121,12 +122,13 @@ export default function RoomDetailScreen() {
 
         {startsAt && endsAt ? (
           <View style={styles.bookingCard}>
-            <Text style={styles.bookingTitle}>Book this room</Text>
-            <Text style={styles.label}>Selected time</Text>
+            <Text style={styles.bookingTitle}>Request this room</Text>
+            <Text style={styles.description}>Review your time and attach a permission document. An admin will confirm your request.</Text>
+            <Text style={styles.label}>1 · Selected time</Text>
             <Text style={styles.value}>{toCampusLabel(startsAt)}</Text>
             <Text style={styles.to}>to</Text>
             <Text style={styles.value}>{toCampusLabel(endsAt)}</Text>
-            <Text style={styles.label}>Permission document (required)</Text>
+            <Text style={styles.label}>2 · Permission document (required)</Text>
             <AppButton label={document ? "Change document" : "Choose PDF or image"} variant="secondary" onPress={() => void chooseDocument()} />
             {document ? <Text style={styles.description}>{document.name}{document.size ? ` · ${(document.size / 1024 / 1024).toFixed(1)} MB` : ""}</Text> : null}
             {documentError ? <StatusMessage error={new Error(documentError)} /> : null}
@@ -134,7 +136,7 @@ export default function RoomDetailScreen() {
               <StatusMessage error={reservation.error} />
             ) : null}
             <AppButton
-              label="Book room"
+              label="Review request"
               disabled={!document}
               loading={reservation.isPending}
               onPress={() => {
@@ -218,6 +220,7 @@ const styles = StyleSheet.create({
   page: { flex: 1, backgroundColor: Colors.background },
   center: { alignItems: "center", justifyContent: "center" },
   hero: { gap: Spacing.xs },
+  eyebrow: { ...Typography.overline, color: Colors.accent },
   code: { ...Typography.overline, color: Colors.primary },
   title: { ...Typography.display, color: Colors.text },
   location: { ...Typography.body, color: Colors.textMuted },
@@ -243,8 +246,10 @@ const styles = StyleSheet.create({
     ...Typography.caption,
   },
   bookingCard: {
-    backgroundColor: Colors.successSurface,
-    padding: Spacing.lg,
+    backgroundColor: Colors.surface,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    padding: Spacing.xl,
     borderRadius: Radius.lg,
     gap: Spacing.sm,
   },

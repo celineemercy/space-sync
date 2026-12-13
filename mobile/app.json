@@ -14,7 +14,7 @@
       "package": "com.celineemercy.spacesync",
       "softwareKeyboardLayoutMode": "resize",
       "adaptiveIcon": {
-        "backgroundColor": "#062D64",
+        "backgroundColor": "#174F3E",
         "foregroundImage": "./assets/images/space-sync-icon.png"
       },
       "predictiveBackGestureEnabled": true,
@@ -34,7 +34,7 @@
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#062D64",
+          "backgroundColor": "#174F3E",
           "image": "./assets/images/space-sync-icon.png",
           "imageWidth": 180
         }

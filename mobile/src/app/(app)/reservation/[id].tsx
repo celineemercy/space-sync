@@ -19,6 +19,7 @@ export default function ReservationDetailScreen() {
         !reservation ? <Text style={styles.message}>This reservation is unavailable for this account.</Text> : (
           <View style={styles.card}>
             {query.data?.stale ? <OfflineBanner updatedAt={query.data.updatedAt} /> : null}
+            <Text style={styles.eyebrow}>RESERVATION</Text>
             <Text style={styles.title}>{reservation.room.name}</Text>
             <Text style={styles.text}>Room {reservation.room.code} · {reservation.room.location}</Text>
             <Text style={styles.text}>{toCampusLabel(reservation.startsAt)} to {toCampusLabel(reservation.endsAt)}</Text>
@@ -32,8 +33,9 @@ export default function ReservationDetailScreen() {
 
 const styles = StyleSheet.create({
   content: { paddingTop: Spacing.xl },
-  card: { gap: Spacing.md, padding: Spacing.lg, backgroundColor: Colors.surface, borderRadius: 12 },
-  title: { ...Typography.title, color: Colors.text },
+  card: { gap: Spacing.md, padding: Spacing.xl, backgroundColor: Colors.surface, borderWidth: 1, borderColor: Colors.border, borderRadius: 18 },
+  eyebrow: { ...Typography.overline, color: Colors.accent },
+  title: { ...Typography.headline, color: Colors.text },
   text: { ...Typography.body, color: Colors.text },
   status: { ...Typography.bodyStrong, color: Colors.primary },
   message: { ...Typography.body, color: Colors.text },

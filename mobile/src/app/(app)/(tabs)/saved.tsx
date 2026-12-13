@@ -72,11 +72,12 @@ export default function SavedRoomsScreen() {
         accountLabel={user?.email}
       />
       <Screen contentContainerStyle={styles.content}>
+        <Text style={styles.eyebrow}>YOUR SHORTLIST</Text>
         <TextInput accessibilityLabel="Search saved rooms" placeholder="Search saved rooms" value={search} onChangeText={setSearch} style={styles.search} />
         <View style={styles.actions}>
           {(["recent", "code", "capacity"] as const).map((option) => <AppButton key={option} label={option === "recent" ? "Recent" : option === "code" ? "Code" : "Capacity"} variant={sort === option ? "primary" : "secondary"} onPress={() => setSort(option)} style={styles.action} />)}
         </View>
-        <Text style={styles.location}>{filteredRooms.length} results</Text>
+        <Text style={styles.location}>{filteredRooms.length} saved {filteredRooms.length === 1 ? "room" : "rooms"}</Text>
         {deleteSavedRoom.error ? (
           <StatusMessage error={deleteSavedRoom.error} />
         ) : null}
@@ -197,14 +198,17 @@ export default function SavedRoomsScreen() {
 }
 
 const styles = StyleSheet.create({
+  eyebrow: { ...Typography.overline, color: Colors.accent },
   page: { flex: 1, backgroundColor: Colors.background },
   content: { paddingTop: Spacing.md },
   search: { backgroundColor: Colors.surface, borderColor: Colors.border, borderWidth: 1, borderRadius: Radius.md, padding: Spacing.md, color: Colors.text },
   card: {
     backgroundColor: Colors.surface,
     borderRadius: Radius.lg,
+    borderWidth: 1,
+    borderColor: Colors.border,
     gap: Spacing.md,
-    padding: Spacing.lg,
+    padding: Spacing.xl,
   },
   cardHeader: { flexDirection: "row", gap: Spacing.md },
   flex: { flex: 1 },
@@ -213,7 +217,7 @@ const styles = StyleSheet.create({
   capacity: { ...Typography.label, color: Colors.primary },
   location: { ...Typography.body, color: Colors.textMuted },
   noteBox: {
-    backgroundColor: Colors.surfaceMuted,
+    backgroundColor: Colors.accentSurface,
     borderRadius: Radius.md,
     gap: Spacing.xs,
     padding: Spacing.md,

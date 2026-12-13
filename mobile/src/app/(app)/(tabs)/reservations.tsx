@@ -81,6 +81,7 @@ export default function ReservationsScreen() {
         accountLabel={user?.email}
       />
       <Screen contentContainerStyle={styles.content}>
+        <Text style={styles.eyebrow}>YOUR ACTIVITY</Text>
         <DecisionPushControl />
         {reservationsQuery.data?.stale ? (
           <OfflineBanner updatedAt={reservationsQuery.data.updatedAt} />
@@ -211,6 +212,7 @@ function ReservationSection({
 }
 
 const styles = StyleSheet.create({
+  eyebrow: { ...Typography.overline, color: Colors.accent },
   page: { flex: 1, backgroundColor: Colors.background },
   content: { paddingTop: Spacing.md },
   section: { gap: Spacing.md },
@@ -224,8 +226,10 @@ const styles = StyleSheet.create({
   },
   card: {
     backgroundColor: Colors.surface,
-    padding: Spacing.lg,
+    padding: Spacing.xl,
     borderRadius: Radius.lg,
+    borderWidth: 1,
+    borderColor: Colors.border,
     gap: Spacing.sm,
   },
   row: { flexDirection: "row", gap: Spacing.md },
@@ -239,7 +243,7 @@ const styles = StyleSheet.create({
   location: { ...Typography.body, color: Colors.textMuted },
   time: { ...Typography.bodyStrong, color: Colors.text },
   reason: { ...Typography.body, color: Colors.danger },
-  status: { ...Typography.overline, color: Colors.accent },
+  status: { ...Typography.label, color: Colors.accent, backgroundColor: Colors.accentSurface, paddingHorizontal: Spacing.sm, paddingVertical: Spacing.xs, borderRadius: Radius.pill, overflow: "hidden" },
   cancelled: { color: Colors.textMuted },
   rejected: { color: Colors.danger },
   pending: { color: Colors.primary },

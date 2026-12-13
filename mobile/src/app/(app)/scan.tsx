@@ -50,6 +50,7 @@ export default function ScanRoomScreen() {
 
   return (
     <Screen contentContainerStyle={styles.content}>
+      <Text style={styles.eyebrow}>QUICK ACCESS</Text>
       <Text style={styles.title}>Scan a room QR code</Text>
       <Text style={styles.help}>Scan a space-sync room label to open its details. You can still search rooms without camera access.</Text>
       {rooms.isLoading || !permission ? (
@@ -94,9 +95,10 @@ export default function ScanRoomScreen() {
 
 const styles = StyleSheet.create({
   content: { paddingTop: Spacing.xl, gap: Spacing.lg },
+  eyebrow: { ...Typography.overline, color: Colors.accent },
   title: { ...Typography.headline, color: Colors.text },
   help: { ...Typography.body, color: Colors.textMuted },
-  panel: { padding: Spacing.md, gap: Spacing.md, borderRadius: Radius.lg, backgroundColor: Colors.surface },
+  panel: { padding: Spacing.lg, gap: Spacing.md, borderRadius: Radius.lg, backgroundColor: Colors.surface, borderWidth: 1, borderColor: Colors.border },
   cameraFrame: { height: 360, width: "100%", borderRadius: Radius.lg, overflow: "hidden" },
   camera: { flex: 1 },
   message: { gap: Spacing.md },

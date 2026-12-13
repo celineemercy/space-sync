@@ -9,8 +9,8 @@ export default function RegisterScreen() {
   return (
     <Screen contentContainerStyle={styles.screen}>
       <View style={styles.hero}>
-        <Text style={styles.eyebrow}>SPACE-SYNC / MEMBERSHIP</Text>
-        <Text style={styles.title}>Make room for what’s next.</Text>
+        <Text style={styles.eyebrow}>WELCOME TO SPACE-SYNC</Text>
+        <Text style={styles.title}>Make room for your next idea.</Text>
         <Text style={styles.subtitle}>Create a student account to find and reserve campus rooms.</Text>
       </View>
       <RegisterForm onSuccess={() => router.replace("/(app)/(tabs)/search")} onSignIn={() => router.replace("/(auth)/login")} />

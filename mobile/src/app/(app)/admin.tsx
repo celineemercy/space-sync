@@ -1,7 +1,7 @@
 import { useRouter } from "expo-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { Screen } from "@/components/ui/screen";
 import { AppButton } from "@/components/ui/app-button";
 import { ErrorState, LoadingState } from "@/components/ui/async-state";
@@ -55,7 +55,8 @@ export default function AdminScreen() {
   if (user?.role !== "ADMIN") return <Screen><Text>Admin access required.</Text></Screen>;
   return (
     <Screen>
-      <Text style={styles.title}>Admin dashboard</Text>
+      <Text style={styles.eyebrow}>SPACE-SYNC · ADMIN</Text>
+      <Text style={styles.title}>Requests to review</Text>
       <View style={styles.tabs}>
         <AppButton label="Requests" variant={account ? "secondary" : "primary"} onPress={() => setAccount(false)} style={styles.tab} />
         <AppButton label="Account" variant={account ? "primary" : "secondary"} onPress={() => setAccount(true)} style={styles.tab} />
@@ -69,7 +70,7 @@ export default function AdminScreen() {
             <View style={styles.card}><Text>Busiest room this week</Text><Text style={styles.room}>{stats.data.busiestRoom ? `${stats.data.busiestRoom.code} · ${stats.data.busiestRoom.name}` : "No confirmed bookings"}</Text>{stats.data.busiestRoom ? <Text>{stats.data.busiestRoom.bookings} bookings</Text> : null}</View>
           </View>
         ) : null}
-        <View style={styles.filters}>{statuses.map((value) => <AppButton key={value} label={value === "ALL" ? "All statuses" : value === "HISTORY" ? "History" : value.charAt(0) + value.slice(1).toLowerCase()} variant={status === value ? "primary" : "secondary"} onPress={() => { setStatus(value); setPage(1); }} />)}</View>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filters}>{statuses.map((value) => <AppButton key={value} label={value === "ALL" ? "All statuses" : value === "HISTORY" ? "History" : value.charAt(0) + value.slice(1).toLowerCase()} variant={status === value ? "primary" : "secondary"} onPress={() => { setStatus(value); setPage(1); }} />)}</ScrollView>
         <FormField label="Reservation date (YYYY-MM-DD)" value={draftDate} onChangeText={setDraftDate} placeholder="All dates" error={dateError || undefined} />
         <View style={styles.tabs}>
           <AppButton label="Apply date" onPress={applyDate} style={styles.tab} />
@@ -107,12 +108,13 @@ export default function AdminScreen() {
 }
 
 const styles = StyleSheet.create({
+  eyebrow: { ...Typography.overline, color: Colors.accent },
   title: { ...Typography.headline, color: Colors.text },
   tabs: { flexDirection: "row", gap: Spacing.sm },
-  filters: { flexDirection: "row", flexWrap: "wrap", gap: Spacing.sm },
+  filters: { flexDirection: "row", gap: Spacing.sm, paddingVertical: Spacing.xs },
   stats: { gap: Spacing.sm },
   tab: { flex: 1 },
-  card: { backgroundColor: Colors.surface, padding: Spacing.lg, gap: Spacing.sm, borderRadius: 16 },
+  card: { backgroundColor: Colors.surface, padding: Spacing.xl, gap: Spacing.sm, borderRadius: 18, borderWidth: 1, borderColor: Colors.border },
   room: { ...Typography.title, color: Colors.text },
   count: { ...Typography.label, color: Colors.primary },
   empty: { ...Typography.body, color: Colors.textMuted },

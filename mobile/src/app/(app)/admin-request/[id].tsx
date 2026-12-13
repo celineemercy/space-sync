@@ -39,6 +39,7 @@ export default function AdminRequestScreen() {
   if (query.error || !query.data) return <Screen><ErrorState error={query.error} onRetry={() => void query.refetch()} /></Screen>;
   const item = query.data;
   return <Screen>
+    <Text style={styles.eyebrow}>REQUEST REVIEW</Text>
     <Text style={styles.title}>{item.room.name}</Text>
     <View style={styles.card}>
       <Text style={styles.label}>Student</Text><Text>{item.student.email}</Text>
@@ -64,7 +65,8 @@ export default function AdminRequestScreen() {
 }
 
 const styles = StyleSheet.create({
+  eyebrow: { ...Typography.overline, color: Colors.accent },
   title: { ...Typography.headline, color: Colors.text },
-  card: { backgroundColor: Colors.surface, borderRadius: 16, padding: Spacing.lg, gap: Spacing.sm },
+  card: { backgroundColor: Colors.surface, borderRadius: 18, borderWidth: 1, borderColor: Colors.border, padding: Spacing.xl, gap: Spacing.sm },
   label: { ...Typography.label, color: Colors.primary },
 });

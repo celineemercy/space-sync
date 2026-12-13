@@ -126,7 +126,7 @@ export default function SearchScreen() {
     <View style={styles.page}>
       <AppHeader
         title="Find a room"
-        description="Choose a time, compare spaces, and book."
+        description="Find a space that fits your day."
         accountLabel={user?.email}
         actionLabel="Sign out"
         onAction={() => setShowSignOutConfirmation(true)}
@@ -141,7 +141,8 @@ export default function SearchScreen() {
 
         <View style={styles.panel}>
           <View style={styles.sectionHeading}>
-            <Text style={styles.sectionTitle}>When do you need it?</Text>
+            <Text style={styles.eyebrow}>PLAN YOUR VISIT</Text>
+            <Text style={styles.sectionTitle}>When do you need a room?</Text>
           </View>
           <DateTimeControls
             date={date}
@@ -158,7 +159,8 @@ export default function SearchScreen() {
             }}
           />
           <AppButton
-            label={showFilters ? "Hide filters" : `Filters${capacity || selectedFacilities.length ? ` (${Number(Boolean(capacity)) + selectedFacilities.length})` : ""}`}
+            label={showFilters ? "Hide more filters" : `More filters${capacity || selectedFacilities.length ? ` (${Number(Boolean(capacity)) + selectedFacilities.length})` : ""}`}
+            accessibilityLabel="Filters"
             variant="secondary"
             onPress={() => setShowFilters((current) => !current)}
           />
@@ -218,11 +220,10 @@ export default function SearchScreen() {
           />
         </View>
 
-        <AppButton
-          label="Scan room QR code"
-          variant="secondary"
-          onPress={() => router.push("/(app)/scan")}
-        />
+        <Pressable accessibilityRole="button" onPress={() => router.push("/(app)/scan")} style={styles.scanLink}>
+          <Text style={styles.scanText}>Already at a room? Scan its QR code</Text>
+          <Text style={styles.scanArrow}>→</Text>
+        </Pressable>
 
         {capacity || selectedFacilities.length ? (
           <View style={styles.appliedFilters}>
@@ -327,11 +328,15 @@ const styles = StyleSheet.create({
     borderRadius: Radius.lg,
     borderWidth: 1,
     borderColor: Colors.border,
-    padding: Spacing.lg,
+    padding: Spacing.xl,
     gap: Spacing.lg,
   },
   sectionHeading: { gap: Spacing.xs },
+  eyebrow: { ...Typography.overline, color: Colors.accent },
   sectionTitle: { ...Typography.headline, color: Colors.text },
+  scanLink: { minHeight: 48, flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: Spacing.md },
+  scanText: { ...Typography.bodyStrong, color: Colors.primary },
+  scanArrow: { ...Typography.title, color: Colors.primary },
   appliedFilters: { gap: Spacing.sm },
   filterGroup: { gap: Spacing.sm },
   filterLabel: { ...Typography.label, color: Colors.text },

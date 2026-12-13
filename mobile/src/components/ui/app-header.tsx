@@ -26,7 +26,7 @@ export function AppHeader({
             <View style={styles.brandMark}>
               <Ionicons name="business" color={Colors.primary} size={18} />
             </View>
-            <Text style={styles.brandName}>space-sync</Text>
+          <Text style={styles.brandName}>space-sync</Text>
           </View>
           {actionLabel && onAction ? (
             <Pressable
@@ -49,7 +49,7 @@ export function AppHeader({
           <Text style={styles.description}>{description}</Text>
         </View>
 
-        {accountLabel && actionLabel ? (
+        {accountLabel ? (
           <View style={styles.account}>
             <Ionicons name="person-circle-outline" color="#D8EADF" size={18} />
             <Text numberOfLines={1} style={styles.accountLabel}>
@@ -68,10 +68,8 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.primary,
     paddingHorizontal: Spacing.lg,
     paddingTop: Spacing.sm,
-    paddingBottom: Spacing.lg,
-    gap: Spacing.sm,
-    borderBottomLeftRadius: 20,
-    borderBottomRightRadius: 20,
+    paddingBottom: Spacing.xl,
+    gap: Spacing.lg,
   },
   topRow: {
     flexDirection: "row",

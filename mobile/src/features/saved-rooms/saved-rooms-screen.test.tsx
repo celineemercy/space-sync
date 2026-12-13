@@ -81,7 +81,7 @@ it("filters saved rooms by note and reports the result count", async () => {
   const screen = await render(<SavedRoomsScreen />);
   await fireEvent.changeText(screen.getByLabelText("Search saved rooms"), "quiet");
   expect(screen.getByText("Campus Room")).toBeTruthy();
-  expect(screen.getByText("1 results")).toBeTruthy();
+  expect(screen.getByText("1 saved room")).toBeTruthy();
   await fireEvent.changeText(screen.getByLabelText("Search saved rooms"), "missing");
   expect(screen.getByText("No matching saved rooms")).toBeTruthy();
 });

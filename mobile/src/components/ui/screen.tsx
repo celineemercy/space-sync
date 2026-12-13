@@ -49,7 +49,7 @@ const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: Colors.background },
   content: {
     width: "100%",
-    maxWidth: 960,
+    maxWidth: 760,
     alignSelf: "center",
     padding: Spacing.lg,
     gap: Spacing.lg,

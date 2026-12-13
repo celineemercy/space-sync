@@ -49,7 +49,7 @@ export function AppButton({
       ) : null}
       <Text
         accessibilityLiveRegion="polite"
-        style={[styles.label, variant !== "primary" && styles.secondaryLabel]}
+        style={[styles.label, variant === "secondary" && styles.secondaryLabel, variant === "danger" && styles.dangerLabel]}
       >
         {loading ? (loadingLabel ?? `${label}...`) : label}
       </Text>
@@ -71,11 +71,12 @@ const styles = StyleSheet.create({
   secondary: { backgroundColor: Colors.surface, borderColor: Colors.border },
   danger: {
     backgroundColor: Colors.dangerSurface,
-    borderColor: Colors.dangerSurface,
+    borderColor: "#E9BFC0",
   },
   pressed: { opacity: 0.82 },
   disabled: { opacity: 0.55 },
   spinner: { marginRight: Spacing.sm },
   label: { ...Typography.bodyStrong, color: "#FFFFFF" },
-  secondaryLabel: { color: Colors.text },
+  secondaryLabel: { color: Colors.primary },
+  dangerLabel: { color: Colors.danger },
 });
