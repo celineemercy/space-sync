@@ -223,4 +223,75 @@ describe('Admin room CRUD, status enforcement, and preview images', () => {
       response: { code: 'ROOM_UNAVAILABLE', message: 'Closed for event' },
     });
   });
+
+  it('preserves newly committed preview image when removing previous image fails', async () => {
+    const save = vi.fn().mockResolvedValue({
+      imageKey: 'new-key.png',
+      imageMime: 'image/png',
+      imageUpdatedAt: new Date('2026-12-14T00:00:00.000Z'),
+    });
+    const remove = vi.fn().mockRejectedValueOnce(new Error('EACCES'));
+    const tx = {
+      $queryRaw: vi.fn().mockResolvedValue([{ id: 'room-1', imageKey: 'old-key.png' }]),
+      room: {
+        update: vi.fn().mockResolvedValue({
+          id: 'room-1',
+          code: 'R101',
+          name: 'Seminar Room',
+          location: 'Building A',
+          capacity: 20,
+          description: null,
+          status: RoomStatus.ACTIVE,
+          statusNote: null,
+          imageKey: 'new-key.png',
+          imageUpdatedAt: new Date('2026-12-14T00:00:00.000Z'),
+          roomFacilities: [],
+        }),
+      },
+    };
+    const prisma = {
+      $transaction: (cb: (client: typeof tx) => Promise<unknown>) => cb(tx),
+    };
+    const service = new RoomsService(
+      prisma as unknown as PrismaService,
+      { save, remove } as unknown as RoomImagesService,
+    );
+
+    const updated = await service.uploadPreview(admin, 'room-1', {
+      buffer: VALID_PNG,
+      size: VALID_PNG.length,
+      mimetype: 'image/png',
+    } as Express.Multer.File);
+
+    expect(updated.previewImageUrl).toContain('/rooms/room-1/preview?v=');
+    expect(remove).toHaveBeenCalledTimes(1);
+    expect(remove).toHaveBeenCalledWith('old-key.png');
+  });
+
+  it('maps concurrent P2002 room code conflicts to 409 and reuses facilities case-insensitively', async () => {
+    const findFirst = vi.fn().mockResolvedValue({ id: 'fac-1', name: 'Projector' });
+    const upsert = vi.fn();
+    const roomCreate = vi.fn().mockRejectedValue({ code: 'P2002', meta: { target: ['code'] } });
+    const tx = {
+      facility: { findFirst, upsert },
+      room: { create: roomCreate },
+    };
+    const prisma = {
+      room: { findUnique: vi.fn().mockResolvedValue(null) },
+      $transaction: (cb: (client: typeof tx) => Promise<unknown>) => cb(tx),
+    };
+    const service = new RoomsService(prisma as unknown as PrismaService);
+
+    await expect(
+      service.create(admin, {
+        code: 'R301',
+        name: 'Studio',
+        location: 'Building B',
+        capacity: 12,
+        facilityNames: ['projector'],
+      }),
+    ).rejects.toMatchObject({ status: 409, response: { code: 'ROOM_CODE_EXISTS' } });
+    expect(findFirst).toHaveBeenCalledTimes(1);
+    expect(upsert).not.toHaveBeenCalled();
+  });
 });

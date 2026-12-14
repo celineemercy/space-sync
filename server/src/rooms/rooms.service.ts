@@ -1,8 +1,8 @@
-import { Injectable, Optional } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { unlink } from 'node:fs/promises';
 import type { AuthUser } from '../auth/auth-user.js';
 import { ApiException } from '../common/api-exception.js';
-import { campusDay, CAMPUS_TIME_ZONE } from '../common/campus-date.js';
+import { campusDay, campusTimeZone } from '../common/campus-date.js';
 import {
   ReservationStatus,
   RoomStatus,
@@ -26,12 +26,72 @@ function normalizeFacilityNames(names?: string[]): string[] {
   return [...seen.values()];
 }
 
+function isUniqueConstraintError(error: unknown, field?: string): boolean {
+  const err = error as { code?: string; meta?: { target?: unknown } } | null;
+  if (err?.code !== 'P2002') return false;
+  if (!field) return true;
+  const target = err.meta?.target;
+  if (Array.isArray(target)) return target.includes(field);
+  if (typeof target === 'string') return target.includes(field);
+  return true;
+}
+
 @Injectable()
 export class RoomsService {
+  private readonly logger = new Logger(RoomsService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     @Optional() private readonly images?: RoomImagesService,
   ) {}
+
+  private async resolveFacilities(
+    tx: {
+      facility: {
+        findFirst?: (args: {
+          where: { name: { equals: string; mode: 'insensitive' } };
+        }) => Promise<{ id: string; name: string } | null>;
+        upsert: (args: {
+          where: { name: string };
+          create: { name: string };
+          update: Record<string, never>;
+        }) => Promise<{ id: string; name: string }>;
+      };
+    },
+    names: string[],
+  ): Promise<Array<{ id: string; name: string }>> {
+    const records: Array<{ id: string; name: string }> = [];
+    for (const name of names) {
+      const existing = tx.facility.findFirst
+        ? await tx.facility.findFirst({
+            where: { name: { equals: name, mode: 'insensitive' } },
+          })
+        : null;
+      if (existing) {
+        records.push(existing);
+        continue;
+      }
+      try {
+        records.push(
+          await tx.facility.upsert({
+            where: { name },
+            create: { name },
+            update: {},
+          }),
+        );
+      } catch (error) {
+        if (!isUniqueConstraintError(error) || !tx.facility.findFirst) {
+          throw error;
+        }
+        const raced = await tx.facility.findFirst({
+          where: { name: { equals: name, mode: 'insensitive' } },
+        });
+        if (!raced) throw error;
+        records.push(raced);
+      }
+    }
+    return records;
+  }
 
   private assertAdmin(user: AuthUser) {
     if (user.role !== 'ADMIN') {
@@ -129,39 +189,43 @@ export class RoomsService {
     const statusNote =
       status === RoomStatus.ACTIVE ? null : (input.statusNote?.trim() || null);
 
-    const created = await this.prisma.$transaction(async (tx) => {
-      const facilityRecords = await Promise.all(
-        facilityNames.map((name) =>
-          tx.facility.upsert({
-            where: { name },
-            create: { name },
-            update: {},
-          }),
-        ),
-      );
+    let created;
+    try {
+      created = await this.prisma.$transaction(async (tx) => {
+        const facilityRecords = await this.resolveFacilities(tx, facilityNames);
 
-      return tx.room.create({
-        data: {
-          code: input.code,
-          name: input.name,
-          location: input.location,
-          capacity: input.capacity,
-          description: input.description?.trim() || null,
-          status,
-          statusNote,
-          ...(facilityRecords.length
-            ? {
-                roomFacilities: {
-                  create: facilityRecords.map((facility) => ({
-                    facilityId: facility.id,
-                  })),
-                },
-              }
-            : {}),
-        },
-        include: roomWithFacilities,
+        return tx.room.create({
+          data: {
+            code: input.code,
+            name: input.name,
+            location: input.location,
+            capacity: input.capacity,
+            description: input.description?.trim() || null,
+            status,
+            statusNote,
+            ...(facilityRecords.length
+              ? {
+                  roomFacilities: {
+                    create: facilityRecords.map((facility) => ({
+                      facilityId: facility.id,
+                    })),
+                  },
+                }
+              : {}),
+          },
+          include: roomWithFacilities,
+        });
       });
-    });
+    } catch (error) {
+      if (isUniqueConstraintError(error, 'code')) {
+        throw new ApiException(
+          409,
+          'ROOM_CODE_EXISTS',
+          `A room with code ${input.code} already exists.`,
+        );
+      }
+      throw error;
+    }
 
     return toRoomDto(created);
   }
@@ -201,54 +265,65 @@ export class RoomsService {
           ? input.statusNote?.trim() || null
           : undefined;
 
-    const updated = await this.prisma.$transaction(async (tx) => {
-      let facilityIds: string[] | undefined;
-      if (input.facilityNames !== undefined) {
-        const names = normalizeFacilityNames(input.facilityNames);
-        const records = await Promise.all(
-          names.map((name) =>
-            tx.facility.upsert({
-              where: { name },
-              create: { name },
-              update: {},
-            }),
-          ),
-        );
-        facilityIds = records.map((record) => record.id);
-        await tx.roomFacility.deleteMany({ where: { roomId } });
-      }
+    let updated;
+    try {
+      updated = await this.prisma.$transaction(async (tx) => {
+        let facilityIds: string[] | undefined;
+        if (input.facilityNames !== undefined) {
+          const names = normalizeFacilityNames(input.facilityNames);
+          const records = await this.resolveFacilities(tx, names);
+          facilityIds = records.map((record) => record.id);
+          await tx.roomFacility.deleteMany({ where: { roomId } });
+        }
 
-      return tx.room.update({
-        where: { id: roomId },
-        data: {
-          ...(input.code !== undefined ? { code: input.code } : {}),
-          ...(input.name !== undefined ? { name: input.name } : {}),
-          ...(input.location !== undefined ? { location: input.location } : {}),
-          ...(input.capacity !== undefined ? { capacity: input.capacity } : {}),
-          ...(input.description !== undefined
-            ? { description: input.description?.trim() || null }
-            : {}),
-          ...(input.status !== undefined ? { status: nextStatus } : {}),
-          ...(nextStatusNote !== undefined ? { statusNote: nextStatusNote } : {}),
-          ...(facilityIds?.length
-            ? {
-                roomFacilities: {
-                  create: facilityIds.map((facilityId) => ({ facilityId })),
-                },
-              }
-            : {}),
-        },
-        include: roomWithFacilities,
+        return tx.room.update({
+          where: { id: roomId },
+          data: {
+            ...(input.code !== undefined ? { code: input.code } : {}),
+            ...(input.name !== undefined ? { name: input.name } : {}),
+            ...(input.location !== undefined ? { location: input.location } : {}),
+            ...(input.capacity !== undefined ? { capacity: input.capacity } : {}),
+            ...(input.description !== undefined
+              ? { description: input.description?.trim() || null }
+              : {}),
+            ...(input.status !== undefined ? { status: nextStatus } : {}),
+            ...(nextStatusNote !== undefined ? { statusNote: nextStatusNote } : {}),
+            ...(facilityIds?.length
+              ? {
+                  roomFacilities: {
+                    create: facilityIds.map((facilityId) => ({ facilityId })),
+                  },
+                }
+              : {}),
+          },
+          include: roomWithFacilities,
+        });
       });
-    });
+    } catch (error) {
+      if (isUniqueConstraintError(error, 'code')) {
+        throw new ApiException(
+          409,
+          'ROOM_CODE_EXISTS',
+          `A room with code ${input.code ?? existing.code} already exists.`,
+        );
+      }
+      throw error;
+    }
 
+    const now = new Date();
     const affectedUpcomingReservations =
       nextStatus !== RoomStatus.ACTIVE
         ? await this.prisma.reservation.count({
             where: {
               roomId,
-              status: { in: [ReservationStatus.PENDING, ReservationStatus.CONFIRMED] },
-              endsAt: { gt: new Date() },
+              endsAt: { gt: now },
+              OR: [
+                { status: ReservationStatus.CONFIRMED },
+                {
+                  status: ReservationStatus.PENDING,
+                  pendingExpiresAt: { gt: now },
+                },
+              ],
             },
           })
         : 0;
@@ -270,33 +345,47 @@ export class RoomsService {
     }
     let savedKey: string | null = null;
     try {
-      const existing = await this.prisma.room.findUnique({
-        where: { id: roomId },
-        select: { id: true, imageKey: true },
-      });
-      if (!existing) {
-        throw new ApiException(
-          404,
-          'ROOM_NOT_FOUND',
-          'The requested room does not exist.',
-        );
-      }
-
       const saved = await this.images.save(file!);
       savedKey = saved.imageKey;
 
-      const updated = await this.prisma.room.update({
-        where: { id: roomId },
-        data: {
-          imageKey: saved.imageKey,
-          imageMime: saved.imageMime,
-          imageUpdatedAt: saved.imageUpdatedAt,
-        },
-        include: roomWithFacilities,
-      });
+      const { updated, previousImageKey } = await this.prisma.$transaction(
+        async (tx) => {
+          const lockedRows = await tx.$queryRaw<
+            Array<{ id: string; imageKey: string | null }>
+          >`SELECT "id", "imageKey" FROM "Room" WHERE "id" = ${roomId} FOR UPDATE`;
+          const locked = lockedRows[0];
+          if (!locked) {
+            throw new ApiException(
+              404,
+              'ROOM_NOT_FOUND',
+              'The requested room does not exist.',
+            );
+          }
 
-      if (existing.imageKey && existing.imageKey !== saved.imageKey) {
-        await this.images.remove(existing.imageKey);
+          const nextRoom = await tx.room.update({
+            where: { id: roomId },
+            data: {
+              imageKey: saved.imageKey,
+              imageMime: saved.imageMime,
+              imageUpdatedAt: saved.imageUpdatedAt,
+            },
+            include: roomWithFacilities,
+          });
+          return { updated: nextRoom, previousImageKey: locked.imageKey };
+        },
+      );
+
+      // The DB commit succeeded; do not delete the newly committed image if old cleanup fails.
+      savedKey = null;
+
+      if (previousImageKey && previousImageKey !== saved.imageKey) {
+        try {
+          await this.images.remove(previousImageKey);
+        } catch {
+          this.logger.warn(
+            `Failed to remove replaced preview image for room ${roomId}.`,
+          );
+        }
       }
       return toRoomDto(updated);
     } catch (error) {
@@ -373,7 +462,7 @@ export class RoomsService {
     });
     return {
       date: day.date,
-      timeZone: CAMPUS_TIME_ZONE,
+      timeZone: campusTimeZone(),
       items: [
         ...classes.map((item) => entry(item, 'class')),
         ...reservations.map((item) => entry(item, 'reservation')),
@@ -407,7 +496,7 @@ export class RoomsService {
       });
       return {
         date,
-        timeZone: CAMPUS_TIME_ZONE,
+        timeZone: campusTimeZone(),
         items: [
           ...classes.filter(inDay).map((item) => entry(item, 'class')),
           ...reservations.filter(inDay).map((item) => entry(item, 'reservation')),
