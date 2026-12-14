@@ -29,7 +29,9 @@ export function useRoom(roomId: string) {
 export function useAvailabilitySearch() {
   const { accessToken, user } = useAuth();
   return useMutation({
-    mutationFn: (input: AvailabilityInput) =>
-      searchAvailableRooms(input, user!.id, accessToken),
+    mutationFn: (input: AvailabilityInput) => {
+      if (!user) throw new Error("A signed-in user is required.");
+      return searchAvailableRooms(input, user.id, accessToken);
+    },
   });
 }
