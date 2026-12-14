@@ -18,8 +18,10 @@ backup_path="$(cd "$(dirname "${backup_input}")" 2>/dev/null && pwd)/$(basename 
 document_backup_path="${backup_path%.sql.gz}.documents.tar.gz"
 [[ -f "${document_backup_path}" ]] || fail "Document backup not found: ${document_backup_path}"
 
+printf 'Stopping API before restoring %s...\n' "${backup_path}"
+compose stop server
 printf 'Restoring %s into the configured space-sync database...\n' "${backup_path}"
 gzip -dc -- "${backup_path}" | compose exec -T db sh -c 'psql --set ON_ERROR_STOP=on --username="$POSTGRES_USER" "$POSTGRES_DB"'
-gzip -dc -- "${document_backup_path}" | compose exec -T server tar -C /app/private-documents -xf -
-printf 'Restore completed. Restarting the API...\n'
-compose restart server
+gzip -dc -- "${document_backup_path}" | compose run --rm -T --no-deps --entrypoint sh server -c 'find /app/private-documents -mindepth 1 -delete && tar -C /app/private-documents -xf -'
+printf 'Restore completed. Starting the API...\n'
+compose start server
