@@ -52,6 +52,15 @@ describe('environment configuration', () => {
     ).toThrow();
   });
 
+  it('rejects an invalid CAMPUS_TIMEZONE and accepts valid IANA time zones', () => {
+    expect(() =>
+      validateEnvironment({ ...valid, CAMPUS_TIMEZONE: 'Mars/Olympus_Mons' }),
+    ).toThrow(/CAMPUS_TIMEZONE/i);
+    expect(
+      validateEnvironment({ ...valid, CAMPUS_TIMEZONE: 'Asia/Makassar' }),
+    ).toMatchObject({ CAMPUS_TIMEZONE: 'Asia/Makassar' });
+  });
+
   it.each([
     ['30s', 30],
     ['15m', 900],

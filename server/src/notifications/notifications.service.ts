@@ -1,6 +1,7 @@
 import { Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { ApiException } from '../common/api-exception.js';
+import { campusTimeZone } from '../common/campus-date.js';
 import type { AuthUser } from '../auth/auth-user.js';
 
 type Receipt = { status?: string; id?: string; details?: { error?: string } };
@@ -85,11 +86,13 @@ export class NotificationsService implements OnModuleDestroy {
     } });
     if (!reservation || !['CONFIRMED', 'REJECTED'].includes(reservation.status) || !reservation.user.pushToken || !reservation.user.pushTokenExpiresAt || reservation.user.pushTokenExpiresAt.getTime() <= Date.now()) return;
     const registration = { userId: reservation.userId, token: reservation.user.pushToken, expiresAt: reservation.user.pushTokenExpiresAt };
-    const format = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Jakarta', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+    const timeZone = campusTimeZone();
+    const format = new Intl.DateTimeFormat('en-GB', { timeZone, day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+    const tzLabel = timeZone === 'Asia/Jakarta' ? 'WIB' : timeZone;
     const payload = {
       to: registration.token, sound: 'default', channelId: 'reservation-decisions',
       title: `${reservation.status === 'CONFIRMED' ? 'Approved' : 'Rejected'}: ${reservation.room.code}`,
-      body: `${reservation.room.name.slice(0, 160)} · ${format.format(reservation.startsAt)}–${format.format(reservation.endsAt)} WIB · ${reservation.status}`,
+      body: `${reservation.room.name.slice(0, 160)} · ${format.format(reservation.startsAt)}–${format.format(reservation.endsAt)} ${tzLabel} · ${reservation.status}`,
       data: { reservationId, status: reservation.status },
     };
     for (let attempt = 0; attempt < 3 && !this.stopped; attempt++) {

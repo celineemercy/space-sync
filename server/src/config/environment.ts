@@ -24,7 +24,20 @@ const environmentSchema = z.object({
     .max(86_400)
     .default(3600),
   WEB_SESSION_COOKIE_SECURE: optionalBooleanString,
-  CAMPUS_TIMEZONE: z.string().default('Asia/Jakarta'),
+  CAMPUS_TIMEZONE: z
+    .string()
+    .default('Asia/Jakarta')
+    .refine(
+      (value) => {
+        try {
+          new Intl.DateTimeFormat('en-US', { timeZone: value });
+          return true;
+        } catch {
+          return false;
+        }
+      },
+      { message: 'CAMPUS_TIMEZONE must be a valid IANA time zone.' },
+    ),
   CORS_ORIGIN: z.string().optional(),
   DOCUMENT_STORAGE_DIR: z.string().optional(),
 });
