@@ -23,17 +23,27 @@ function timeValue(value: Date) {
 }
 
 function withDate(current: Date, value: string) {
-  const [year, month, day] = value.split("-").map(Number);
+  if (!value) return current;
+  const parts = value.split("-").map(Number);
+  if (parts.length !== 3 || parts.some((part) => !Number.isFinite(part))) {
+    return current;
+  }
+  const [year, month, day] = parts;
   const next = new Date(current);
   next.setFullYear(year, month - 1, day);
-  return next;
+  return Number.isFinite(next.getTime()) ? next : current;
 }
 
 function withTime(current: Date, value: string) {
-  const [hours, minutes] = value.split(":").map(Number);
+  if (!value) return current;
+  const parts = value.split(":").map(Number);
+  if (parts.length < 2 || parts.slice(0, 2).some((part) => !Number.isFinite(part))) {
+    return current;
+  }
+  const [hours, minutes] = parts;
   const next = new Date(current);
   next.setHours(hours, minutes, 0, 0);
-  return next;
+  return Number.isFinite(next.getTime()) ? next : current;
 }
 
 export function DateTimeControls({
