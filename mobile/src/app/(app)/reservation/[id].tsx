@@ -1,5 +1,6 @@
-import { useLocalSearchParams } from "expo-router";
+import { useLocalSearchParams, useRouter } from "expo-router";
 import { StyleSheet, Text, View } from "react-native";
+import { AppButton } from "@/components/ui/app-button";
 import { ErrorState, LoadingState } from "@/components/ui/async-state";
 import { Screen } from "@/components/ui/screen";
 import { OfflineBanner } from "@/components/ui/status-message";
@@ -9,8 +10,19 @@ import { toCampusLabel } from "@/lib/date-time";
 
 export default function ReservationDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
+  const router = useRouter();
   const query = useReservations();
   const reservation = query.data?.reservations.find((item) => item.id === id);
+  const nowMs = Date.now();
+  const startMs = reservation ? Date.parse(reservation.startsAt) : NaN;
+  const canCheckIn = Boolean(
+    reservation &&
+      reservation.status === "CONFIRMED" &&
+      !reservation.checkedInAt &&
+      Number.isFinite(startMs) &&
+      nowMs >= startMs - 15 * 60_000 &&
+      nowMs <= startMs + 15 * 60_000,
+  );
 
   return (
     <Screen contentContainerStyle={styles.content}>
@@ -26,7 +38,21 @@ export default function ReservationDetailScreen() {
             {reservation.purpose ? <Text style={styles.text}>Purpose: {reservation.purpose}</Text> : null}
             {reservation.organization ? <Text style={styles.text}>Organization: {reservation.organization}</Text> : null}
             {reservation.expectedAttendees != null ? <Text style={styles.text}>Attendees: {reservation.expectedAttendees} / {reservation.room.capacity}</Text> : null}
-            <Text style={styles.status}>Status: {reservation.status.toLowerCase()}</Text>
+            <Text style={styles.status}>Status: {reservation.status.toLowerCase().replace("_", " ")}</Text>
+            {reservation.checkedInAt ? (
+              <Text style={styles.text}>Checked in: {toCampusLabel(reservation.checkedInAt)}</Text>
+            ) : null}
+            {canCheckIn ? (
+              <AppButton
+                label="Scan QR to check in"
+                onPress={() =>
+                  router.push({
+                    pathname: "/(app)/scan",
+                    params: { reservationId: reservation.id },
+                  })
+                }
+              />
+            ) : null}
             {reservation.status === "REJECTED" && reservation.rejectionReason ? <Text style={styles.text}>Reason: {reservation.rejectionReason}</Text> : null}
           </View>
         )}

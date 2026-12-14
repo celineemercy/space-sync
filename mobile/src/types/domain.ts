@@ -29,7 +29,8 @@ export type ReservationStatus =
   | "CONFIRMED"
   | "REJECTED"
   | "EXPIRED"
-  | "CANCELLED";
+  | "CANCELLED"
+  | "NO_SHOW";
 
 export type Reservation = {
   id: string;
@@ -37,6 +38,8 @@ export type Reservation = {
   endsAt: string;
   status: ReservationStatus;
   cancelledAt: string | null;
+  checkedInAt?: string | null;
+  noShowAt?: string | null;
   createdAt: string;
   decidedAt?: string | null;
   decidedById?: string | null;

@@ -1,5 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { CreateReservationInput } from "@/features/reservations/repository";
+import {
+  reservationsRepository,
+  type CreateReservationInput,
+} from "@/features/reservations/repository";
 import {
   cancelReservation,
   createReservation,
@@ -50,6 +53,35 @@ export function useCancelReservation() {
         queryClient.invalidateQueries({ queryKey: ["reservations"] }),
         queryClient.invalidateQueries({ queryKey: ["room-schedule"] }),
       ]);
+    },
+  });
+}
+
+export function useCheckInReservation() {
+  const { accessToken } = useAuth();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      reservationId,
+      roomCode,
+    }: {
+      reservationId: string;
+      roomCode: string;
+    }) => reservationsRepository.checkIn(reservationId, roomCode, accessToken),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["reservations"] });
+    },
+  });
+}
+
+export function useCheckInByRoom() {
+  const { accessToken } = useAuth();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (roomCode: string) =>
+      reservationsRepository.checkInByRoom(roomCode, accessToken),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["reservations"] });
     },
   });
 }

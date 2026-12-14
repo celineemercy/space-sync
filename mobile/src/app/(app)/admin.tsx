@@ -28,6 +28,7 @@ const statuses = [
   "REJECTED",
   "EXPIRED",
   "CANCELLED",
+  "NO_SHOW",
   "HISTORY",
   "ALL",
 ] as const;
