@@ -25,6 +25,7 @@ import { parseTimeRange } from '../common/time-range.js';
 import { BookingUploadLimitGuard } from './booking-upload.guard.js';
 import { CreateReservationDto } from './dto/create-reservation.dto.js';
 import { ListReservationsPagedDto } from './dto/list-reservations-paged.dto.js';
+import { RejectReservationDto } from './dto/reject-reservation.dto.js';
 import {
   MAX_DOCUMENT_SIZE,
   MAX_STAGED_FILES,
@@ -157,7 +158,7 @@ export class ReservationsController {
   reject(
     @CurrentUser() user: AuthUser,
     @Param('reservationId') id: string,
-    @Body() body: { reason?: string },
+    @Body() body: RejectReservationDto,
   ) {
     return this.reservations.decide(user, id, 'REJECTED', body.reason);
   }
