@@ -16,6 +16,7 @@ import { diskStorage } from 'multer';
 import { mkdir, readdir } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import type { Request, Response } from 'express';
+import { AdminGuard } from '../auth/admin.guard.js';
 import { CurrentUser } from '../auth/current-user.decorator.js';
 import type { AuthUser } from '../auth/auth-user.js';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard.js';
@@ -134,6 +135,7 @@ export class ReservationsController {
   }
 
   @Get('admin')
+  @UseGuards(AdminGuard)
   adminList(
     @CurrentUser() user: AuthUser,
     @Query('status') status?: string,
@@ -145,16 +147,19 @@ export class ReservationsController {
   }
 
   @Get('admin/:reservationId')
+  @UseGuards(AdminGuard)
   adminDetail(@CurrentUser() user: AuthUser, @Param('reservationId') id: string) {
     return this.reservations.adminDetail(user, id);
   }
 
   @Patch('admin/:reservationId/approve')
+  @UseGuards(AdminGuard)
   approve(@CurrentUser() user: AuthUser, @Param('reservationId') id: string) {
     return this.reservations.decide(user, id, 'CONFIRMED');
   }
 
   @Patch('admin/:reservationId/reject')
+  @UseGuards(AdminGuard)
   reject(
     @CurrentUser() user: AuthUser,
     @Param('reservationId') id: string,
