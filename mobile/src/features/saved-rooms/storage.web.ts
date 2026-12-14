@@ -7,13 +7,27 @@ import type {
 const storageKey = (userId: string) => `space-sync.saved-rooms.v2:${userId}`;
 
 function localStorage(): Storage | null {
-  return typeof window === "undefined" ? null : window.localStorage;
+  try {
+    return typeof window === "undefined" ? null : window.localStorage;
+  } catch {
+    return null;
+  }
 }
 
 function read(userId: string): SavedRoom[] {
+  const store = localStorage();
   // Legacy records have no owner and must not be assigned to the next sign-in.
-  localStorage()?.removeItem("space-sync.saved-rooms.v1");
-  const value = localStorage()?.getItem(storageKey(userId));
+  try {
+    store?.removeItem("space-sync.saved-rooms.v1");
+  } catch {
+    // Ignore storage errors in restricted browser contexts.
+  }
+  let value: string | null = null;
+  try {
+    value = store?.getItem(storageKey(userId)) ?? null;
+  } catch {
+    return [];
+  }
   if (!value) return [];
   try {
     const parsed: unknown = JSON.parse(value);
@@ -24,7 +38,11 @@ function read(userId: string): SavedRoom[] {
 }
 
 function write(userId: string, savedRooms: SavedRoom[]) {
-  localStorage()?.setItem(storageKey(userId), JSON.stringify(savedRooms));
+  try {
+    localStorage()?.setItem(storageKey(userId), JSON.stringify(savedRooms));
+  } catch {
+    // Ignore SecurityError / QuotaExceededError in restricted browser contexts.
+  }
 }
 
 export async function readSavedRooms(userId: string): Promise<SavedRoom[]> {

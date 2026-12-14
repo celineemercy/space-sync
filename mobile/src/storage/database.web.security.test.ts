@@ -133,4 +133,22 @@ describe("Web offline cache hardening", () => {
     // Room catalog remains available offline
     await expect(getCachedRooms()).resolves.toMatchObject({ rooms: [sampleRoom] });
   });
+
+  it("does not throw when Web Storage raises SecurityError", async () => {
+    Object.defineProperty(globalThis, "window", {
+      configurable: true,
+      value: {
+        get localStorage() {
+          throw new DOMException("Blocked", "SecurityError");
+        },
+        get sessionStorage() {
+          throw new DOMException("Blocked", "SecurityError");
+        },
+      },
+    });
+
+    await expect(initializeDatabase()).resolves.toBeUndefined();
+    await expect(getCachedRooms()).resolves.toEqual({ rooms: [], updatedAt: null });
+    await expect(cacheRooms([sampleRoom])).resolves.toBeUndefined();
+  });
 });

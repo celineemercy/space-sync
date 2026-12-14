@@ -20,11 +20,43 @@ type CachedAvailabilityEntry = {
 };
 
 function localStore(): Storage | null {
-  return typeof window === "undefined" ? null : window.localStorage;
+  try {
+    return typeof window === "undefined" ? null : window.localStorage;
+  } catch {
+    return null;
+  }
 }
 
 function sessionStore(): Storage | null {
-  return typeof window === "undefined" ? null : window.sessionStorage;
+  try {
+    return typeof window === "undefined" ? null : window.sessionStorage;
+  } catch {
+    return null;
+  }
+}
+
+function safeSetItem(store: Storage | null, key: string, value: string) {
+  try {
+    store?.setItem(key, value);
+  } catch {
+    // Ignore SecurityError / QuotaExceededError in restricted browser contexts.
+  }
+}
+
+function safeRemoveItem(store: Storage | null, key: string) {
+  try {
+    store?.removeItem(key);
+  } catch {
+    // Ignore SecurityError in restricted browser contexts.
+  }
+}
+
+function safeGetItem(store: Storage | null, key: string): string | null {
+  try {
+    return store?.getItem(key) ?? null;
+  } catch {
+    return null;
+  }
 }
 
 function isAvailabilityFresh(entry: CachedAvailabilityEntry, now = Date.now()): boolean {
@@ -113,7 +145,8 @@ export async function cacheRoomSchedule(
   const store = localStore();
   pruneExpiredRoomSchedules(store);
   if (date < campusToday()) return;
-  store?.setItem(
+  safeSetItem(
+    store,
     `space-sync.room-schedule:${roomId}:${date}`,
     JSON.stringify({ schedule, updatedAt }),
   );
@@ -164,8 +197,8 @@ export async function initializeDatabase() {
 
 export async function cacheRooms(rooms: Room[]) {
   const local = localStore();
-  local?.setItem(ROOMS_KEY, JSON.stringify(rooms));
-  local?.setItem(ROOMS_UPDATED_AT_KEY, new Date().toISOString());
+  safeSetItem(local, ROOMS_KEY, JSON.stringify(rooms));
+  safeSetItem(local, ROOMS_UPDATED_AT_KEY, new Date().toISOString());
 }
 
 export async function getCachedRooms(): Promise<{
@@ -174,8 +207,8 @@ export async function getCachedRooms(): Promise<{
 }> {
   const local = localStore();
   return {
-    rooms: parseArray<Room>(local?.getItem(ROOMS_KEY)),
-    updatedAt: local?.getItem(ROOMS_UPDATED_AT_KEY) ?? null,
+    rooms: parseArray<Room>(safeGetItem(local, ROOMS_KEY)),
+    updatedAt: safeGetItem(local, ROOMS_UPDATED_AT_KEY),
   };
 }
 
@@ -213,7 +246,7 @@ export async function cacheAvailability(
     updatedAt: new Date().toISOString(),
   };
   if (!isAvailabilityFresh(entry)) return;
-  store?.setItem(availabilityKey(userId, key), JSON.stringify(entry));
+  safeSetItem(store, availabilityKey(userId, key), JSON.stringify(entry));
   pruneExpiredAvailability(store, userId);
 }
 
@@ -223,17 +256,17 @@ export async function getCachedAvailability(
 ): Promise<{ value: AvailabilityResponse; updatedAt: string } | null> {
   const store = localStore();
   const storageKey = availabilityKey(userId, key);
-  const raw = store?.getItem(storageKey);
+  const raw = safeGetItem(store, storageKey);
   if (!raw) return null;
   try {
     const parsed = JSON.parse(raw) as CachedAvailabilityEntry;
     if (!isAvailabilityFresh(parsed)) {
-      store?.removeItem(storageKey);
+      safeRemoveItem(store, storageKey);
       return null;
     }
     return parsed;
   } catch {
-    store?.removeItem(storageKey);
+    safeRemoveItem(store, storageKey);
     return null;
   }
 }

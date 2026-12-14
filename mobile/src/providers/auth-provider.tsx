@@ -305,7 +305,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     if (isWeb) {
-      void initializeDatabase().then(() => restoreWebSession());
+      void initializeDatabase()
+        .catch(() => {
+          logRuntime("warn", "db_init_failed");
+        })
+        .finally(() => {
+          void restoreWebSession();
+        });
       return;
     }
     let active = true;
@@ -361,11 +367,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (!isWeb || !sessionExpiresAt || !user || isLogoutPending) return;
     const expiresAtMs = Date.parse(sessionExpiresAt);
     if (!Number.isFinite(expiresAtMs)) return;
-    const delay = Math.max(0, expiresAtMs - Date.now());
-    const timer = setTimeout(() => {
-      void handleWebSessionExpired();
-    }, delay);
-    return () => clearTimeout(timer);
+    const MAX_TIMEOUT_MS = 2_147_483_647;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const schedule = () => {
+      const remaining = expiresAtMs - Date.now();
+      if (remaining <= 0) {
+        void handleWebSessionExpired();
+        return;
+      }
+      timer = setTimeout(schedule, Math.min(remaining, MAX_TIMEOUT_MS));
+    };
+    schedule();
+    return () => {
+      if (timer !== null) clearTimeout(timer);
+    };
   }, [
     handleWebSessionExpired,
     isLogoutPending,
