@@ -107,6 +107,26 @@ export async function cacheRoomSchedule(
   );
 }
 
+export async function cacheRoomSchedules(
+  roomId: string,
+  schedules: RoomSchedule[],
+  updatedAt = new Date().toISOString(),
+) {
+  const database = await databasePromise;
+  const today = campusToday();
+  await database.withTransactionAsync(async () => {
+    await pruneExpiredRoomSchedules(database);
+    for (const schedule of schedules) {
+      if (schedule.date < today) continue;
+      await database.runAsync(
+        "INSERT OR REPLACE INTO cache_metadata (key, value) VALUES (?, ?)",
+        `room-schedule:${roomId}:${schedule.date}`,
+        JSON.stringify({ schedule, updatedAt }),
+      );
+    }
+  });
+}
+
 export async function getCachedRoomSchedule(
   roomId: string,
   date: string,

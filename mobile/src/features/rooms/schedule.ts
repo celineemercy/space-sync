@@ -1,6 +1,10 @@
 import { apiRequest, ApiClientError } from "@/lib/api";
 import { logRuntime } from "@/lib/runtime-log";
-import { cacheRoomSchedule, getCachedRoomSchedule } from "@/storage/database";
+import {
+  cacheRoomSchedule,
+  cacheRoomSchedules,
+  getCachedRoomSchedule,
+} from "@/storage/database";
 import type { CachedRoomSchedule, RoomSchedule } from "@/types/domain";
 
 export const SCHEDULE_TTL = 5 * 60_000;
@@ -44,7 +48,9 @@ export async function loadWeekSchedule(roomId: string, dates: string[], token?: 
       throw new Error("The room schedule response is incomplete.");
     }
     const updatedAt = new Date().toISOString();
-    await Promise.all(schedules.map((schedule) => cacheRoomSchedule(roomId, schedule.date, schedule, updatedAt).catch(() => logRuntime("warn", "schedule_cache_write_failed"))));
+    await cacheRoomSchedules(roomId, schedules, updatedAt).catch(() =>
+      logRuntime("warn", "schedule_cache_write_failed"),
+    );
     return schedules.map((schedule) => ({ schedule, updatedAt, stale: false }));
   } catch (error) {
     if (error instanceof ApiClientError && error.statusCode === 404) {
