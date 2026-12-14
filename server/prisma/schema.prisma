@@ -72,6 +72,7 @@ model Room {
 
   @@index([capacity])
   @@index([status])
+  @@index([status, code])
 }
 
 model Facility {
@@ -131,4 +132,6 @@ model Reservation {
   @@index([userId, status, pendingExpiresAt])
   @@index([status, startsAt])
   @@index([status, pendingExpiresAt])
+  @@index([status, createdAt(sort: Desc)])
+  @@index([createdAt(sort: Desc)])
 }
