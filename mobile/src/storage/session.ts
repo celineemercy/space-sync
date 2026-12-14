@@ -9,10 +9,22 @@ export type WebAuthSyncEvent = {
   at: number;
 };
 
+function secureStoreOptions(): SecureStore.SecureStoreOptions | undefined {
+  const accessibility = SecureStore.AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY;
+  return accessibility !== undefined
+    ? { keychainAccessible: accessibility }
+    : undefined;
+}
+
 export async function saveSession(accessToken: string, user: User) {
+  const options = secureStoreOptions();
   await Promise.all([
-    SecureStore.setItemAsync(TOKEN_KEY, accessToken),
-    SecureStore.setItemAsync(USER_KEY, JSON.stringify(user)),
+    options
+      ? SecureStore.setItemAsync(TOKEN_KEY, accessToken, options)
+      : SecureStore.setItemAsync(TOKEN_KEY, accessToken),
+    options
+      ? SecureStore.setItemAsync(USER_KEY, JSON.stringify(user), options)
+      : SecureStore.setItemAsync(USER_KEY, JSON.stringify(user)),
   ]);
 }
 

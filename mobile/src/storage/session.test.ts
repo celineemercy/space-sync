@@ -12,6 +12,7 @@ describe("secure session storage", () => {
     expect(secureStore.setItemAsync).toHaveBeenCalledWith(
       "space-sync.access-token",
       "token",
+      { keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY },
     );
   });
 
