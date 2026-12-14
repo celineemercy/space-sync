@@ -3,7 +3,7 @@ import DateTimePicker, {
   type DateTimePickerEvent,
 } from "@react-native-community/datetimepicker";
 import { useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { Colors, Radius, Spacing, Typography } from "@/constants/theme";
 
 type Picker = "date" | "start" | "end" | null;
@@ -42,7 +42,9 @@ export function DateTimeControls({
 
   const handleChange = (event: DateTimePickerEvent, selected?: Date) => {
     const current = picker;
-    setPicker(null);
+    if (Platform.OS === "android" || event.type === "dismissed") {
+      setPicker(null);
+    }
     if (event.type === "dismissed" || !selected || !current) return;
     if (current === "date") onDateChange(selected);
     if (current === "start") onStartChange(selected);
@@ -76,15 +78,26 @@ export function DateTimeControls({
         </View>
       </View>
       {picker ? (
-        <DateTimePicker
-          value={
-            picker === "date" ? date : picker === "start" ? startsAt : endsAt
-          }
-          mode={picker === "date" ? "date" : "time"}
-          display="default"
-          minimumDate={picker === "date" ? new Date() : undefined}
-          onChange={handleChange}
-        />
+        <View>
+          <DateTimePicker
+            value={
+              picker === "date" ? date : picker === "start" ? startsAt : endsAt
+            }
+            mode={picker === "date" ? "date" : "time"}
+            display="default"
+            minimumDate={picker === "date" ? new Date() : undefined}
+            onChange={handleChange}
+          />
+          {Platform.OS === "ios" ? (
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => setPicker(null)}
+              style={styles.doneButton}
+            >
+              <Text style={styles.doneLabel}>Done</Text>
+            </Pressable>
+          ) : null}
+        </View>
       ) : null}
     </View>
   );
@@ -138,4 +151,10 @@ const styles = StyleSheet.create({
   },
   pressed: { backgroundColor: Colors.primarySurface, borderColor: Colors.primary },
   value: { ...Typography.bodyStrong, color: Colors.text, flexShrink: 1 },
+  doneButton: {
+    alignSelf: "flex-end",
+    paddingHorizontal: Spacing.md,
+    paddingVertical: Spacing.sm,
+  },
+  doneLabel: { ...Typography.label, color: Colors.primary },
 });
