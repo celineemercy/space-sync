@@ -268,6 +268,65 @@ describe('Admin room CRUD, status enforcement, and preview images', () => {
     expect(remove).toHaveBeenCalledWith('old-key.png');
   });
 
+  it('serializes preview upload and removal and deletes the key current at removal', async () => {
+    let imageKey: string | null = 'old-key.png';
+    let lock = Promise.resolve();
+    const removed: string[] = [];
+    const room = () => ({
+      id: 'room-1', code: 'R101', name: 'Seminar Room', location: 'Building A',
+      capacity: 20, description: null, status: RoomStatus.ACTIVE, statusNote: null,
+      imageKey, imageUpdatedAt: null, roomFacilities: [],
+    });
+    const prisma = {
+      $transaction: async (callback: (tx: unknown) => Promise<unknown>) => {
+        const previous = lock;
+        let releaseLock: (() => void) | undefined;
+        lock = new Promise<void>((resolve) => { releaseLock = resolve; });
+        await previous;
+        try {
+          return await callback({
+            $queryRaw: vi.fn(async () => [{ id: 'room-1', imageKey }]),
+            room: { update: vi.fn(async ({ data }: { data: { imageKey: string | null } }) => {
+              imageKey = data.imageKey;
+              return room();
+            }) },
+          });
+        } finally {
+          releaseLock?.();
+        }
+      },
+    };
+    const images = {
+      save: vi.fn().mockResolvedValue({ imageKey: 'new-key.png', imageMime: 'image/png', imageUpdatedAt: new Date() }),
+      remove: vi.fn(async (key: string) => { removed.push(key); }),
+    };
+    const service = new RoomsService(prisma as unknown as PrismaService, images as unknown as RoomImagesService);
+    const upload = service.uploadPreview(admin, 'room-1', { buffer: VALID_PNG, size: VALID_PNG.length, mimetype: 'image/png' } as Express.Multer.File);
+    await Promise.resolve();
+    const removal = service.removePreview(admin, 'room-1');
+    await Promise.all([upload, removal]);
+
+    expect(imageKey).toBeNull();
+    expect(removed).toEqual(['old-key.png', 'new-key.png']);
+  });
+
+  it('returns committed preview removal even when image cleanup fails', async () => {
+    const room = {
+      id: 'room-1', code: 'R101', name: 'Seminar Room', location: 'Building A',
+      capacity: 20, description: null, status: RoomStatus.ACTIVE, statusNote: null,
+      imageKey: null, imageUpdatedAt: null, roomFacilities: [],
+    };
+    const tx = {
+      $queryRaw: vi.fn().mockResolvedValue([{ id: 'room-1', imageKey: 'old-key.png' }]),
+      room: { update: vi.fn().mockResolvedValue(room) },
+    };
+    const service = new RoomsService(
+      { $transaction: (callback: (client: typeof tx) => Promise<unknown>) => callback(tx) } as unknown as PrismaService,
+      { remove: vi.fn().mockRejectedValue(new Error('EACCES')) } as unknown as RoomImagesService,
+    );
+    await expect(service.removePreview(admin, 'room-1')).resolves.toMatchObject({ id: 'room-1', previewImageUrl: null });
+  });
+
   it('maps concurrent P2002 room code conflicts to 409 and reuses facilities case-insensitively', async () => {
     const findFirst = vi.fn().mockResolvedValue({ id: 'fac-1', name: 'Projector' });
     const upsert = vi.fn();

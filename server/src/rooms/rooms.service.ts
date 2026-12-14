@@ -402,25 +402,27 @@ export class RoomsService {
 
   async removePreview(user: AuthUser, roomId: string) {
     this.assertAdmin(user);
-    const existing = await this.prisma.room.findUnique({
-      where: { id: roomId },
-      select: { id: true, imageKey: true },
+    const { updated, previousImageKey } = await this.prisma.$transaction(async (tx) => {
+      const lockedRows = await tx.$queryRaw<Array<{ id: string; imageKey: string | null }>>`
+        SELECT "id", "imageKey" FROM "Room" WHERE "id" = ${roomId} FOR UPDATE
+      `;
+      const locked = lockedRows[0];
+      if (!locked) {
+        throw new ApiException(404, 'ROOM_NOT_FOUND', 'The requested room does not exist.');
+      }
+      const room = await tx.room.update({
+        where: { id: roomId },
+        data: { imageKey: null, imageMime: null, imageUpdatedAt: null },
+        include: roomWithFacilities,
+      });
+      return { updated: room, previousImageKey: locked.imageKey };
     });
-    if (!existing) {
-      throw new ApiException(
-        404,
-        'ROOM_NOT_FOUND',
-        'The requested room does not exist.',
-      );
-    }
-
-    const updated = await this.prisma.room.update({
-      where: { id: roomId },
-      data: { imageKey: null, imageMime: null, imageUpdatedAt: null },
-      include: roomWithFacilities,
-    });
-    if (existing.imageKey && this.images) {
-      await this.images.remove(existing.imageKey);
+    if (previousImageKey && this.images) {
+      try {
+        await this.images.remove(previousImageKey);
+      } catch {
+        this.logger.warn(`Failed to remove deleted preview image for room ${roomId}.`);
+      }
     }
     return toRoomDto(updated);
   }
@@ -456,8 +458,8 @@ export class RoomsService {
     const select = { id: true, startsAt: true, endsAt: true } as const;
     const [room, classes, reservations] = await Promise.all([
       this.prisma.room.findUnique({ where: { id: roomId }, select: { id: true } }),
-      this.prisma.classSchedule.findMany({ where: overlap, select, take: 500 }),
-      this.prisma.reservation.findMany({ where: { ...overlap, status: 'CONFIRMED' }, select, take: 500 }),
+      this.prisma.classSchedule.findMany({ where: overlap, select }),
+      this.prisma.reservation.findMany({ where: { ...overlap, status: 'CONFIRMED' }, select }),
     ]);
     if (!room) throw new ApiException(404, 'ROOM_NOT_FOUND', 'The requested room does not exist.');
     const entry = (item: { id: string; startsAt: Date; endsAt: Date }, kind: 'class' | 'reservation') => ({
@@ -483,8 +485,8 @@ export class RoomsService {
     const select = { id: true, startsAt: true, endsAt: true } as const;
     const [room, classes, reservations] = await Promise.all([
       this.prisma.room.findUnique({ where: { id: roomId }, select: { id: true } }),
-      this.prisma.classSchedule.findMany({ where: overlap, select, take: 500 }),
-      this.prisma.reservation.findMany({ where: { ...overlap, status: 'CONFIRMED' }, select, take: 500 }),
+      this.prisma.classSchedule.findMany({ where: overlap, select }),
+      this.prisma.reservation.findMany({ where: { ...overlap, status: 'CONFIRMED' }, select }),
     ]);
     if (!room) throw new ApiException(404, 'ROOM_NOT_FOUND', 'The requested room does not exist.');
     return Array.from({ length: 7 }, (_, offset) => {
