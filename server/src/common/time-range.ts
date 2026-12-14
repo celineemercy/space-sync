@@ -2,10 +2,6 @@ import { ApiException } from './api-exception.js';
 
 export type TimeRange = { startsAt: Date; endsAt: Date };
 
-export function intervalsOverlap(first: TimeRange, second: TimeRange): boolean {
-  return first.startsAt < second.endsAt && first.endsAt > second.startsAt;
-}
-
 export function parseTimeRange(startsAt: string, endsAt: string): TimeRange {
   const parsedStart = new Date(startsAt);
   const parsedEnd = new Date(endsAt);
