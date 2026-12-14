@@ -30,6 +30,7 @@ export function useCreateReservation() {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["rooms"] }),
         queryClient.invalidateQueries({ queryKey: ["reservations"] }),
+        queryClient.invalidateQueries({ queryKey: ["room-schedule"] }),
       ]);
     },
   });
@@ -46,6 +47,7 @@ export function useCancelReservation() {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["rooms"] }),
         queryClient.invalidateQueries({ queryKey: ["reservations"] }),
+        queryClient.invalidateQueries({ queryKey: ["room-schedule"] }),
       ]);
     },
   });
