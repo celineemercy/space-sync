@@ -119,6 +119,9 @@ model Reservation {
   rejectionReason String?
   pendingExpiresAt DateTime?
   policyReviewRequired Boolean @default(false)
+  purpose String?
+  organization String?
+  expectedAttendees Int?
   documentKey String?
   documentName String?
   documentMime String?

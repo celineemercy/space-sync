@@ -119,4 +119,40 @@ describe('reservation time validation', () => {
     const detail = await service.adminDetail(admin, 'res-stale');
     expect(detail.status).toBe('EXPIRED');
   });
+
+  it('rejects expectedAttendees exceeding room capacity with 400 CAPACITY_EXCEEDED', async () => {
+    const student = { userId: 'user-1', email: 'student@example.test', role: 'STUDENT' as const };
+    const startsAt = new Date(Date.now() + 86_400_000);
+    const endsAt = new Date(startsAt.getTime() + 3_600_000);
+    const save = vi.fn();
+    const tx = {
+      $queryRaw: vi
+        .fn()
+        .mockResolvedValueOnce([{ id: student.userId }])
+        .mockResolvedValueOnce([{ id: 'room-1', status: 'ACTIVE', statusNote: null, capacity: 20 }]),
+    };
+    const service = new ReservationsService(
+      { $transaction: (cb: (client: typeof tx) => Promise<unknown>) => cb(tx) } as unknown as PrismaService,
+      { validate: vi.fn().mockResolvedValue('application/pdf'), save } as never,
+    );
+
+    await expect(
+      service.create(
+        student,
+        {
+          roomId: 'room-1',
+          startsAt: startsAt.toISOString(),
+          endsAt: endsAt.toISOString(),
+          purpose: 'Large Seminar',
+          organization: 'Student Council',
+          expectedAttendees: 35,
+        },
+        { buffer: Buffer.from('%PDF-1.7'), size: 8 } as Express.Multer.File,
+      ),
+    ).rejects.toMatchObject({
+      status: 400,
+      response: { code: 'CAPACITY_EXCEEDED' },
+    });
+    expect(save).not.toHaveBeenCalled();
+  });
 });

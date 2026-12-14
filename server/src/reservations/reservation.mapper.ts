@@ -14,6 +14,9 @@ type ReservationRecord = {
   documentSize: number | null;
   pendingExpiresAt?: Date | null;
   policyReviewRequired?: boolean;
+  purpose?: string | null;
+  organization?: string | null;
+  expectedAttendees?: number | null;
   room: {
     id: string;
     code: string;
@@ -36,6 +39,9 @@ export function toReservationDto(reservation: ReservationRecord) {
     rejectionReason: reservation.rejectionReason,
     pendingExpiresAt: reservation.pendingExpiresAt?.toISOString() ?? null,
     policyReviewRequired: reservation.policyReviewRequired ?? false,
+    purpose: reservation.purpose ?? null,
+    organization: reservation.organization ?? null,
+    expectedAttendees: reservation.expectedAttendees ?? null,
     document: reservation.documentKey ? { name: reservation.documentName, mime: reservation.documentMime, size: reservation.documentSize } : null,
     room: reservation.room,
   };

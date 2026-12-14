@@ -136,9 +136,14 @@ export class ReservationsService implements OnModuleInit, OnModuleDestroy {
       const reservation = await this.prisma.$transaction(async (transaction) => {
         await transaction.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${user.userId} FOR UPDATE`;
         const lockedRooms = await transaction.$queryRaw<
-          Array<{ id: string; status?: string; statusNote?: string | null }>
+          Array<{
+            id: string;
+            status?: string;
+            statusNote?: string | null;
+            capacity?: number;
+          }>
         >`
-          SELECT "id", "status", "statusNote" FROM "Room" WHERE "id" = ${input.roomId} FOR UPDATE
+          SELECT "id", "status", "statusNote", "capacity" FROM "Room" WHERE "id" = ${input.roomId} FOR UPDATE
         `;
         if (!lockedRooms.length) {
           throw new ApiException(
@@ -156,6 +161,17 @@ export class ReservationsService implements OnModuleInit, OnModuleDestroy {
               (room.status === 'MAINTENANCE'
                 ? 'This room is currently under renovation and cannot be booked.'
                 : 'This room is currently disabled and cannot be booked.'),
+          );
+        }
+        if (
+          input.expectedAttendees !== undefined &&
+          room.capacity !== undefined &&
+          input.expectedAttendees > room.capacity
+        ) {
+          throw new ApiException(
+            400,
+            'CAPACITY_EXCEEDED',
+            `Expected attendees (${input.expectedAttendees}) exceeds room capacity (${room.capacity}).`,
           );
         }
         const now = new Date();
@@ -206,6 +222,13 @@ export class ReservationsService implements OnModuleInit, OnModuleDestroy {
             endsAt,
             status: ReservationStatus.PENDING,
             pendingExpiresAt: computePendingExpiresAt(startsAt, now.getTime()),
+            ...(input.purpose !== undefined ? { purpose: input.purpose } : {}),
+            ...(input.organization !== undefined
+              ? { organization: input.organization }
+              : {}),
+            ...(input.expectedAttendees !== undefined
+              ? { expectedAttendees: input.expectedAttendees }
+              : {}),
             ...savedDocument.current,
           },
           include: reservationWithRoom,
