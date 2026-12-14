@@ -19,6 +19,7 @@
 	}
 
 	reverse_proxy server:3000 {
+		header_up -X-Real-IP
 		health_uri /api/v1/health
 		health_interval 30s
 		health_timeout 5s

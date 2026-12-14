@@ -22,9 +22,7 @@ import type { Request } from 'express';
         throttlers: [{ name: 'default', ttl: 60_000, limit: 120 }],
         getTracker: (request) => {
           const expressRequest = request as Request;
-          return config.get('NODE_ENV') === 'production'
-            ? (expressRequest.get('x-real-ip') ?? expressRequest.ip ?? 'unknown')
-            : (expressRequest.ip ?? 'unknown');
+          return expressRequest.ip ?? 'unknown';
         },
         ...(config.get<string>('REDIS_URL')
           ? {
