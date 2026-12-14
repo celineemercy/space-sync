@@ -3,7 +3,13 @@ import ScanRoomScreen from "@/app/(app)/scan";
 
 const mockReplace = jest.fn();
 const mockRefetch = jest.fn();
-jest.mock("expo-router", () => ({ useRouter: () => ({ replace: mockReplace, back: jest.fn() }) }));
+jest.mock("expo-router", () => ({
+  useRouter: () => ({ replace: mockReplace, back: jest.fn() }),
+  useLocalSearchParams: () => ({}),
+}));
+jest.mock("@/features/reservations/queries", () => ({
+  useCheckInReservation: () => ({ mutateAsync: jest.fn() }),
+}));
 jest.mock("@/features/rooms/queries", () => ({ useRooms: () => ({ data: { rooms: [] }, refetch: mockRefetch }) }));
 jest.mock("expo-camera", () => {
   const { View } = jest.requireActual("react-native");

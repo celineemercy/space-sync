@@ -11,7 +11,10 @@ const ownReservation: Reservation = {
 let mockId = "mine";
 let mockReservations: Reservation[] = [ownReservation];
 
-jest.mock("expo-router", () => ({ useLocalSearchParams: () => ({ id: mockId }) }));
+jest.mock("expo-router", () => ({
+  useLocalSearchParams: () => ({ id: mockId }),
+  useRouter: () => ({ push: jest.fn(), replace: jest.fn() }),
+}));
 jest.mock("@/features/reservations/queries", () => ({ useReservations: () => ({ data: { reservations: mockReservations, stale: false }, isLoading: false, error: null }) }));
 
 beforeEach(() => { mockId = "mine"; mockReservations = [ownReservation]; });

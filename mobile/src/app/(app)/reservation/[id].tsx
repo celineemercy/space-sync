@@ -1,4 +1,5 @@
 import { useLocalSearchParams, useRouter } from "expo-router";
+import { useEffect, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { AppButton } from "@/components/ui/app-button";
 import { ErrorState, LoadingState } from "@/components/ui/async-state";
@@ -13,7 +14,11 @@ export default function ReservationDetailScreen() {
   const router = useRouter();
   const query = useReservations();
   const reservation = query.data?.reservations.find((item) => item.id === id);
-  const nowMs = Date.now();
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNowMs(Date.now()), 30_000);
+    return () => clearInterval(timer);
+  }, []);
   const startMs = reservation ? Date.parse(reservation.startsAt) : NaN;
   const canCheckIn = Boolean(
     reservation &&
