@@ -1,7 +1,12 @@
 import type { Request } from 'express';
 
 export const WEB_SESSION_COOKIE_NAME = 'space_sync_session';
+export const HOST_WEB_SESSION_COOKIE_NAME = '__Host-space_sync_session';
 export const CSRF_HEADER_NAME = 'x-csrf-token';
+
+export function sessionCookieName(secure: boolean): string {
+  return secure ? HOST_WEB_SESSION_COOKIE_NAME : WEB_SESSION_COOKIE_NAME;
+}
 
 export function parseCookies(header?: string): Record<string, string> {
   if (!header) return {};
@@ -28,7 +33,9 @@ export function parseCookies(header?: string): Record<string, string> {
 export function extractWebSessionToken(request: Pick<Request, 'headers'>): string | null {
   const header = request.headers?.cookie;
   const rawHeader = Array.isArray(header) ? header.join('; ') : header;
-  const token = parseCookies(rawHeader)[WEB_SESSION_COOKIE_NAME];
+  const cookies = parseCookies(rawHeader);
+  const token =
+    cookies[HOST_WEB_SESSION_COOKIE_NAME] ?? cookies[WEB_SESSION_COOKIE_NAME];
   return token && token.length > 0 ? token : null;
 }
 
@@ -45,7 +52,7 @@ export function formatSessionCookie(
 ): string {
   const clampedMaxAge = Math.max(0, Math.floor(maxAgeSeconds));
   const parts = [
-    `${WEB_SESSION_COOKIE_NAME}=${encodeURIComponent(token)}`,
+    `${sessionCookieName(secure)}=${encodeURIComponent(token)}`,
     'Path=/',
     'HttpOnly',
     'SameSite=Lax',
@@ -57,7 +64,7 @@ export function formatSessionCookie(
 
 export function formatClearSessionCookie(secure: boolean): string {
   const parts = [
-    `${WEB_SESSION_COOKIE_NAME}=`,
+    `${sessionCookieName(secure)}=`,
     'Path=/',
     'HttpOnly',
     'SameSite=Lax',
