@@ -26,11 +26,12 @@ export function useCreateReservation() {
   return useMutation({
     mutationFn: (input: { roomId: string; startsAt: string; endsAt: string; document: { uri: string; name: string; mimeType: string; size?: number; file?: File } }) =>
       createReservation(input, accessToken),
-    onSuccess: async () => {
+    onSuccess: async (_result, input) => {
       await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ["rooms"] }),
         queryClient.invalidateQueries({ queryKey: ["reservations"] }),
-        queryClient.invalidateQueries({ queryKey: ["room-schedule"] }),
+        queryClient.invalidateQueries({
+          queryKey: ["room-schedule", input.roomId],
+        }),
       ]);
     },
   });
@@ -45,7 +46,6 @@ export function useCancelReservation() {
     onSuccess: async (_result, reservationId) => {
       try { await cancelReminder(reservationId); } catch { /* Server cancellation still succeeded. */ }
       await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ["rooms"] }),
         queryClient.invalidateQueries({ queryKey: ["reservations"] }),
         queryClient.invalidateQueries({ queryKey: ["room-schedule"] }),
       ]);

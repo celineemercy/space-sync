@@ -227,26 +227,33 @@ function AdminRoomForm({
         const created = await createAdminRoom(accessToken, payload);
         targetRoomId = created.id;
         setCreatedRoomId(created.id);
-        void Promise.all([
-          queryClient.invalidateQueries({ queryKey: ["rooms"] }),
-          queryClient.invalidateQueries({ queryKey: ["admin-rooms"] }),
-          queryClient.invalidateQueries({ queryKey: ["facilities"] }),
-        ]);
       }
 
       if (targetRoomId && pendingImage) {
-        await uploadAdminRoomPreview(accessToken, targetRoomId, pendingImage);
+        try {
+          await uploadAdminRoomPreview(accessToken, targetRoomId, pendingImage);
+        } catch (error) {
+          // Room creation already succeeded; refresh lists so the room is visible on retry.
+          void Promise.all([
+            queryClient.invalidateQueries({ queryKey: ["rooms"] }),
+            queryClient.invalidateQueries({ queryKey: ["admin-rooms"] }),
+            queryClient.invalidateQueries({ queryKey: ["facilities"] }),
+          ]);
+          throw error;
+        }
       } else if (isEditing && targetRoomId && removeExistingImage && loadedRoom?.previewImageUrl) {
         await deleteAdminRoomPreview(accessToken, targetRoomId);
       }
 
-      return { affected };
+      return { affected, targetRoomId };
     },
-    onSuccess: async ({ affected }) => {
+    onSuccess: async ({ affected, targetRoomId }) => {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["rooms"] }),
         queryClient.invalidateQueries({ queryKey: ["admin-rooms"] }),
-        queryClient.invalidateQueries({ queryKey: ["room"] }),
+        ...(targetRoomId
+          ? [queryClient.invalidateQueries({ queryKey: ["room", targetRoomId] })]
+          : []),
         queryClient.invalidateQueries({ queryKey: ["facilities"] }),
       ]);
       if (affected > 0) {
