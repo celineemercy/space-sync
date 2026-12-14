@@ -1,11 +1,11 @@
 type LogFields = Record<string, string | number | boolean>;
-type LogEntry = { level: "info" | "warn" | "error"; event: string; fields: LogFields };
-let sink: ((entry: LogEntry) => void) | null = null;
+type LogLevel = "info" | "warn" | "error";
 
-export function setRuntimeLogSink(next: typeof sink) { sink = next; }
-
-export function logRuntime(level: LogEntry["level"], event: string, fields: LogFields = {}) {
-  sink?.({ level, event, fields });
+export function logRuntime(
+  level: LogLevel,
+  event: string,
+  fields: LogFields = {},
+) {
   if (!__DEV__) return;
   const entry = JSON.stringify({ event, ...fields });
   if (level === "error") console.error(`[space-sync] ${entry}`);
