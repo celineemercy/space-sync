@@ -12,7 +12,10 @@ export class PrismaService
     super({
       adapter: new PrismaPg({
         connectionString: config.getOrThrow<string>('DATABASE_URL'),
+        max: 20,
+        idleTimeoutMillis: 30_000,
         connectionTimeoutMillis: 5_000,
+        options: '-c statement_timeout=10000',
       }),
     });
   }

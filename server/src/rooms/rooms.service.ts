@@ -452,14 +452,14 @@ export class RoomsService {
 
   async schedule(roomId: string, date?: string) {
     const day = campusDay(date);
-    const room = await this.prisma.room.findUnique({ where: { id: roomId }, select: { id: true } });
-    if (!room) throw new ApiException(404, 'ROOM_NOT_FOUND', 'The requested room does not exist.');
     const overlap = { roomId, startsAt: { lt: day.endsAt }, endsAt: { gt: day.startsAt } };
     const select = { id: true, startsAt: true, endsAt: true } as const;
-    const [classes, reservations] = await Promise.all([
+    const [room, classes, reservations] = await Promise.all([
+      this.prisma.room.findUnique({ where: { id: roomId }, select: { id: true } }),
       this.prisma.classSchedule.findMany({ where: overlap, select, take: 500 }),
       this.prisma.reservation.findMany({ where: { ...overlap, status: 'CONFIRMED' }, select, take: 500 }),
     ]);
+    if (!room) throw new ApiException(404, 'ROOM_NOT_FOUND', 'The requested room does not exist.');
     const entry = (item: { id: string; startsAt: Date; endsAt: Date }, kind: 'class' | 'reservation') => ({
       id: item.id,
       kind,
@@ -478,15 +478,15 @@ export class RoomsService {
 
   async scheduleWeek(roomId: string, start?: string) {
     const first = campusDay(start);
-    const room = await this.prisma.room.findUnique({ where: { id: roomId }, select: { id: true } });
-    if (!room) throw new ApiException(404, 'ROOM_NOT_FOUND', 'The requested room does not exist.');
     const end = new Date(first.startsAt.getTime() + 7 * 86_400_000);
     const overlap = { roomId, startsAt: { lt: end }, endsAt: { gt: first.startsAt } };
     const select = { id: true, startsAt: true, endsAt: true } as const;
-    const [classes, reservations] = await Promise.all([
+    const [room, classes, reservations] = await Promise.all([
+      this.prisma.room.findUnique({ where: { id: roomId }, select: { id: true } }),
       this.prisma.classSchedule.findMany({ where: overlap, select, take: 500 }),
       this.prisma.reservation.findMany({ where: { ...overlap, status: 'CONFIRMED' }, select, take: 500 }),
     ]);
+    if (!room) throw new ApiException(404, 'ROOM_NOT_FOUND', 'The requested room does not exist.');
     return Array.from({ length: 7 }, (_, offset) => {
       const date = new Date(Date.parse(`${first.date}T00:00:00Z`) + offset * 86_400_000)
         .toISOString()
