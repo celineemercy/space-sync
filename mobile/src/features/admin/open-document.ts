@@ -1,5 +1,6 @@
 import * as FileSystem from "expo-file-system/legacy";
 import * as IntentLauncher from "expo-intent-launcher";
+import * as Sharing from "expo-sharing";
 import { Platform } from "react-native";
 import { isWebProtectedBlocked, notifyUnauthorized } from "@/lib/api";
 
@@ -66,6 +67,14 @@ export async function openPermissionDocument(
     throw new Error("Your session has expired. Please sign in again.");
   }
   if (result.status !== 200) throw new Error("Unable to open the document.");
+  if (Platform.OS === "ios") {
+    const canShare = await Sharing.isAvailableAsync();
+    if (!canShare) {
+      throw new Error("Unable to open the document on this device.");
+    }
+    await Sharing.shareAsync(result.uri, { mimeType: mime });
+    return;
+  }
   const contentUri = await FileSystem.getContentUriAsync(result.uri);
   await IntentLauncher.startActivityAsync("android.intent.action.VIEW", {
     data: contentUri,
