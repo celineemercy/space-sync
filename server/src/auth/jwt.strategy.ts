@@ -1,24 +1,45 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PassportStrategy } from '@nestjs/passport';
 import { ExtractJwt, Strategy } from 'passport-jwt';
 import type { AuthUser } from './auth-user.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { TokenRevocationService } from './token-revocation.service.js';
 
-type JwtPayload = { sub: string; email: string; exp: number };
+type JwtPayload = { sub: string; email: string; exp: number; jti?: string };
 
 @Injectable()
 export class JwtStrategy extends PassportStrategy(Strategy) {
-  constructor(config: ConfigService, private readonly prisma: PrismaService) {
+  constructor(
+    config: ConfigService,
+    private readonly prisma: PrismaService,
+    @Optional() private readonly revocation?: TokenRevocationService,
+  ) {
     super({
       jwtFromRequest: ExtractJwt.fromAuthHeaderAsBearerToken(),
       ignoreExpiration: false,
+      algorithms: ['HS256'],
       secretOrKey: config.getOrThrow<string>('JWT_SECRET'),
     });
   }
 
   async validate(payload: JwtPayload): Promise<AuthUser | null> {
-    const user = await this.prisma.user.findUnique({ where: { id: payload.sub }, select: { id: true, email: true, role: true } });
-    return user ? { userId: user.id, email: user.email, role: user.role, expiresAt: payload.exp } : null;
+    if (payload.jti && (await this.revocation?.isRevoked(payload.jti))) {
+      return null;
+    }
+    const user = await this.prisma.user.findUnique({
+      where: { id: payload.sub },
+      select: { id: true, email: true, role: true },
+    });
+    return user
+      ? {
+          userId: user.id,
+          email: user.email,
+          role: user.role,
+          expiresAt: payload.exp,
+          jti: payload.jti,
+          authType: 'bearer',
+        }
+      : null;
   }
 }

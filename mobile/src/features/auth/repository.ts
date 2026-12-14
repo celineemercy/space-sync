@@ -44,6 +44,13 @@ export const authRepository = {
       allowDuringPendingLogout,
     });
   },
+  signOut(token: string): Promise<{ loggedOut: boolean }> {
+    return apiRequest<{ loggedOut: boolean }>("/auth/logout", {
+      method: "POST",
+      token,
+      skipUnauthorizedHandler: true,
+    });
+  },
   signOutWeb(): Promise<{ ok: boolean }> {
     return apiRequest<{ ok: boolean }>("/auth/web/logout", {
       method: "POST",

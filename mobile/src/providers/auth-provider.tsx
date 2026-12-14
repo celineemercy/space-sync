@@ -200,6 +200,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const signOutNative = useCallback(async () => {
     sessionGeneration.current += 1;
     pushPreferenceRead.current += 1;
+    const token = accessToken;
     const userId = user?.id;
     const registration = pushRegistration.current;
     pushRegistration.current = null;
@@ -208,6 +209,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setDecisionPushEnabled(false);
     queryClient.clear();
     const cleanup = [
+      ...(token
+        ? [
+            {
+              name: "jwt-logout",
+              run: () => authRepository.signOut(token),
+            },
+          ]
+        : []),
       { name: "session", run: () => clearSession() },
       { name: "reminders", run: () => clearReminders() },
       ...(registration
@@ -242,7 +251,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         }
       }),
     );
-  }, [queryClient, user?.id]);
+  }, [accessToken, queryClient, user?.id]);
 
   const signOut = useCallback(async () => {
     if (isWeb) {

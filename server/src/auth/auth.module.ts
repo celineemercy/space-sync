@@ -8,6 +8,7 @@ import { AuthController } from './auth.controller.js';
 import { AuthService } from './auth.service.js';
 import { JwtAuthGuard } from './jwt-auth.guard.js';
 import { JwtStrategy } from './jwt.strategy.js';
+import { TokenRevocationService } from './token-revocation.service.js';
 import { WebSessionService } from './web-session.service.js';
 import { NotificationsModule } from '../notifications/notifications.module.js';
 
@@ -20,6 +21,7 @@ import { NotificationsModule } from '../notifications/notifications.module.js';
       useFactory: (config: ConfigService) => ({
         secret: config.getOrThrow<string>('JWT_SECRET'),
         signOptions: {
+          algorithm: 'HS256',
           expiresIn: jwtExpirationSeconds(
             config.getOrThrow<string>('JWT_EXPIRES_IN'),
           ),
@@ -28,7 +30,20 @@ import { NotificationsModule } from '../notifications/notifications.module.js';
     }),
   ],
   controllers: [AuthController],
-  providers: [AuthService, JwtStrategy, JwtAuthGuard, AdminGuard, WebSessionService],
-  exports: [JwtAuthGuard, AdminGuard, WebSessionService, PassportModule],
+  providers: [
+    AuthService,
+    JwtStrategy,
+    JwtAuthGuard,
+    AdminGuard,
+    WebSessionService,
+    TokenRevocationService,
+  ],
+  exports: [
+    JwtAuthGuard,
+    AdminGuard,
+    WebSessionService,
+    TokenRevocationService,
+    PassportModule,
+  ],
 })
 export class AuthModule {}

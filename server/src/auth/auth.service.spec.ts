@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { verify } from '@node-rs/argon2';
 import { AuthService } from './auth.service.js';
+import { TokenRevocationService } from './token-revocation.service.js';
 import type { PrismaService } from '../prisma/prisma.service.js';
 import type { JwtService } from '@nestjs/jwt';
 
@@ -21,5 +22,38 @@ describe('student registration', () => {
     const create = vi.fn().mockRejectedValue({ code: 'P2002' });
     const service = new AuthService({ user: { create } } as unknown as PrismaService, {} as JwtService);
     await expect(service.register({ email: 'used@example.test', password: 'long-password-123' })).rejects.toMatchObject({ response: { code: 'EMAIL_IN_USE' } });
+  });
+
+  it('revokes JWT jti on logout and locks out an account after repeated failed logins', async () => {
+    const revocation = new TokenRevocationService();
+    const service = new AuthService(
+      { user: { findUnique: vi.fn().mockResolvedValue(null) } } as unknown as PrismaService,
+      {} as JwtService,
+      revocation,
+    );
+
+    await service.logout({
+      userId: 'user-1',
+      email: 'student@example.test',
+      role: 'STUDENT',
+      jti: 'jti-123',
+      expiresAt: Math.floor(Date.now() / 1000) + 600,
+    });
+    await expect(revocation.isRevoked('jti-123')).resolves.toBe(true);
+
+    for (let i = 0; i < 10; i++) {
+      await expect(
+        service.verifyCredentials({
+          email: 'locked@example.test',
+          password: 'wrong-password',
+        }),
+      ).rejects.toMatchObject({ status: 401, response: { code: 'INVALID_CREDENTIALS' } });
+    }
+    await expect(
+      service.verifyCredentials({
+        email: 'locked@example.test',
+        password: 'wrong-password',
+      }),
+    ).rejects.toMatchObject({ status: 429, response: { code: 'TOO_MANY_LOGIN_ATTEMPTS' } });
   });
 });

@@ -40,14 +40,33 @@ export class AuthController {
 
   @Post('login')
   @Throttle({ default: { limit: 5, ttl: 60_000 } })
-  login(@Body() input: LoginDto) {
+  login(
+    @Body() input: LoginDto,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    this.setNoStore(response);
     return this.auth.login(input);
   }
 
   @Post('register')
   @Throttle({ default: { limit: 5, ttl: 60_000 } })
-  register(@Body() input: RegisterDto) {
+  register(
+    @Body() input: RegisterDto,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    this.setNoStore(response);
     return this.auth.register(input);
+  }
+
+  @Post('logout')
+  @HttpCode(200)
+  @UseGuards(JwtAuthGuard)
+  logout(
+    @CurrentUser() user: AuthUser,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    this.setNoStore(response);
+    return this.auth.logout(user);
   }
 
   @Post('web/login')
