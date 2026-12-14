@@ -45,11 +45,14 @@ export const authRepository = {
     });
   },
   signOut(token: string): Promise<{ loggedOut: boolean }> {
-    return apiRequest<{ loggedOut: boolean }>("/auth/logout", {
-      method: "POST",
+    return apiRequest<{ loggedOut: boolean }>(
+      "/auth/logout",
+      {
+        method: "POST",
+        skipUnauthorizedHandler: true,
+      },
       token,
-      skipUnauthorizedHandler: true,
-    });
+    );
   },
   signOutWeb(): Promise<{ ok: boolean }> {
     return apiRequest<{ ok: boolean }>("/auth/web/logout", {
