@@ -431,14 +431,20 @@ export class RoomsService {
     }
     const room = await this.prisma.room.findUnique({
       where: { id: roomId },
-      select: { imageKey: true, imageMime: true },
+      select: { imageKey: true, imageMime: true, imageUpdatedAt: true },
     });
     if (!room?.imageKey || !room.imageMime) {
       throw new ApiException(404, 'PREVIEW_NOT_FOUND', 'Room preview not found.');
     }
+    const etag = `"${room.imageKey}"`;
+    const version = room.imageUpdatedAt ? String(room.imageUpdatedAt.getTime()) : null;
     try {
+      if (typeof this.images.openStream === 'function') {
+        const { stream, size } = await this.images.openStream(room.imageKey);
+        return { mime: room.imageMime, etag, version, stream, size };
+      }
       const bytes = await this.images.read(room.imageKey);
-      return { mime: room.imageMime, bytes };
+      return { mime: room.imageMime, etag, version, bytes, size: bytes.length };
     } catch {
       throw new ApiException(404, 'PREVIEW_NOT_FOUND', 'Room preview not found.');
     }
