@@ -117,7 +117,9 @@ function AdminRoomForm({
   accessToken?: string | null;
   authed: boolean;
 }) {
-  const isEditing = Boolean(roomId && loadedRoom);
+  const [createdRoomId, setCreatedRoomId] = useState<string | undefined>(undefined);
+  const effectiveRoomId = roomId ?? createdRoomId;
+  const isEditing = Boolean(effectiveRoomId && (loadedRoom || createdRoomId));
   const router = useRouter();
   const queryClient = useQueryClient();
 
@@ -215,15 +217,21 @@ function AdminRoomForm({
         facilityNames: selectedFacilities,
       };
 
-      let targetRoomId = roomId;
+      let targetRoomId = effectiveRoomId;
       let affected = 0;
 
-      if (isEditing && roomId) {
-        const updated = await updateAdminRoom(accessToken, roomId, payload);
+      if (isEditing && targetRoomId) {
+        const updated = await updateAdminRoom(accessToken, targetRoomId, payload);
         affected = updated.affectedUpcomingReservations ?? 0;
       } else {
         const created = await createAdminRoom(accessToken, payload);
         targetRoomId = created.id;
+        setCreatedRoomId(created.id);
+        void Promise.all([
+          queryClient.invalidateQueries({ queryKey: ["rooms"] }),
+          queryClient.invalidateQueries({ queryKey: ["admin-rooms"] }),
+          queryClient.invalidateQueries({ queryKey: ["facilities"] }),
+        ]);
       }
 
       if (targetRoomId && pendingImage) {
