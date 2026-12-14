@@ -19,7 +19,7 @@ export function DecisionNotificationNavigation() {
     if (handled.current === notification.request.identifier) return;
     handled.current = notification.request.identifier;
     void Notifications.clearLastNotificationResponseAsync();
-    if (user.role === "ADMIN" || response.actionIdentifier !== Notifications.DEFAULT_ACTION_IDENTIFIER || typeof id !== "string" || id.length < 1 || id.length > 100 || !["CONFIRMED", "REJECTED"].includes(String(status))) return;
+    if (user.role === "ADMIN" || response.actionIdentifier !== Notifications.DEFAULT_ACTION_IDENTIFIER || typeof id !== "string" || !/^[A-Za-z0-9_-]{1,64}$/.test(id) || !["CONFIRMED", "REJECTED"].includes(String(status))) return;
     void queryClient.invalidateQueries({ queryKey: ["reservations", user.id] });
     router.push({ pathname: "/(app)/reservation/[id]", params: { id } });
   }, [response, isRestoring, isAuthenticated, accessToken, user, queryClient, router]);

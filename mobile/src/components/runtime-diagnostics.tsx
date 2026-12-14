@@ -10,7 +10,10 @@ export function RuntimeDiagnostics() {
 
   useEffect(() => {
     // Route templates are enough to reconstruct navigation without logging room IDs.
-    const route = pathname.replace(/\/room\/[^/]+/, "/room/:id").replace(/\/admin-request\/[^/]+/, "/admin-request/:id");
+    const route = pathname
+      .replace(/\/room\/[^/]+/, "/room/:id")
+      .replace(/\/admin-request\/[^/]+/, "/admin-request/:id")
+      .replace(/\/reservation\/[^/]+/, "/reservation/:id");
     logRuntime("info", "navigation", { route });
   }, [pathname]);
 
