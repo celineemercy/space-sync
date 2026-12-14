@@ -1,12 +1,13 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { Image } from "expo-image";
+import { memo } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { RoomStatusBadge } from "@/components/room-status-badge";
 import { Colors, Radius, Shadows, Spacing, Typography } from "@/constants/theme";
 import { resolvePreviewImageUrl } from "@/features/rooms/model";
 import type { Room } from "@/types/domain";
 
-export function RoomCard({
+export const RoomCard = memo(function RoomCard({
   room,
   onPress,
   interval,
@@ -32,6 +33,8 @@ export function RoomCard({
         <View style={styles.mediaWrap}>
           <Image
             source={{ uri: imageUri }}
+            recyclingKey={room.id}
+            cachePolicy="memory-disk"
             style={styles.media}
             contentFit="cover"
             transition={200}
@@ -116,7 +119,7 @@ export function RoomCard({
       </View>
     </Pressable>
   );
-}
+});
 
 const styles = StyleSheet.create({
   card: {
