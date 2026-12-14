@@ -91,3 +91,12 @@ export type RoomSchedule = {
 };
 
 export type CachedRoomSchedule = { schedule: RoomSchedule; updatedAt: string };
+
+export type AdminClassSchedule = {
+  id: string;
+  roomId: string;
+  title: string;
+  startsAt: string;
+  endsAt: string;
+  room: Pick<Room, "id" | "code" | "name" | "location">;
+};

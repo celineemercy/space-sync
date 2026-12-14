@@ -13,9 +13,11 @@ import { StatusMessage } from "@/components/ui/status-message";
 import { Colors, Radius, Shadows, Spacing, Typography } from "@/constants/theme";
 import {
   decideRequest,
+  deleteClassSchedule,
   getAdminStats,
   listAdminRequests,
   listAdminRooms,
+  listClassSchedules,
   updateAdminRoom,
 } from "@/features/admin/repository";
 import { toCampusLabel } from "@/lib/date-time";
@@ -33,7 +35,7 @@ const statuses = [
   "ALL",
 ] as const;
 
-type AdminTab = "requests" | "rooms" | "account";
+type AdminTab = "requests" | "rooms" | "schedules" | "account";
 type Decision = { id: string; decision: "approve" | "reject"; reason?: string };
 
 function statusBadgeStyle(status: string) {
@@ -67,6 +69,7 @@ export default function AdminScreen() {
   const isAdmin = user?.role === "ADMIN" && authed;
   const requestsEnabled = isAdmin && activeTab === "requests";
   const roomsEnabled = isAdmin && activeTab === "rooms";
+  const schedulesEnabled = isAdmin && activeTab === "schedules";
 
   const query = useQuery({
     queryKey: ["admin-requests", user?.id, status, date, page],
@@ -88,8 +91,25 @@ export default function AdminScreen() {
 
   const roomsQuery = useQuery({
     queryKey: ["admin-rooms", user?.id],
-    enabled: roomsEnabled,
+    enabled: roomsEnabled || schedulesEnabled,
     queryFn: () => listAdminRooms(accessToken),
+  });
+
+  const schedulesQuery = useQuery({
+    queryKey: ["admin-schedules", user?.id],
+    enabled: schedulesEnabled,
+    queryFn: () => listClassSchedules(accessToken),
+  });
+
+  const deleteScheduleMutation = useMutation({
+    mutationFn: (scheduleId: string) =>
+      deleteClassSchedule(accessToken, scheduleId),
+    onSuccess: async () => {
+      await Promise.all([
+        client.invalidateQueries({ queryKey: ["admin-schedules"] }),
+        client.invalidateQueries({ queryKey: ["room-schedule"] }),
+      ]);
+    },
   });
 
   const decision = useMutation({
@@ -163,21 +183,33 @@ export default function AdminScreen() {
             ? "Admin requests"
             : activeTab === "rooms"
               ? "Manage rooms"
-              : "Admin account"
+              : activeTab === "schedules"
+                ? "Class schedules"
+                : "Admin account"
         }
         description={
           activeTab === "requests"
             ? "Campus time · Asia/Jakarta"
             : activeTab === "rooms"
               ? "Add rooms, update photos, or pause during renovation"
-              : user.email
+              : activeTab === "schedules"
+                ? "Manage semester lectures and CSV imports"
+                : user.email
         }
-        actionLabel={activeTab === "rooms" ? "Add room" : undefined}
+        actionLabel={
+          activeTab === "rooms"
+            ? "Add room"
+            : activeTab === "schedules"
+              ? "Add / Import"
+              : undefined
+        }
         actionIcon="add"
         onAction={
           activeTab === "rooms"
             ? () => router.push("/(app)/admin-room")
-            : undefined
+            : activeTab === "schedules"
+              ? () => router.push("/(app)/admin-schedule")
+              : undefined
         }
       />
 
@@ -187,6 +219,7 @@ export default function AdminScreen() {
             [
               { id: "requests", label: "Requests", icon: "clipboard-outline" },
               { id: "rooms", label: "Rooms", icon: "business-outline" },
+              { id: "schedules", label: "Schedules", icon: "calendar-outline" },
               { id: "account", label: "Account", icon: "person-outline" },
             ] as const
           ).map((tab) => {
@@ -220,7 +253,53 @@ export default function AdminScreen() {
       </View>
 
       <Screen contentContainerStyle={styles.content}>
-        {activeTab === "account" ? (
+        {activeTab === "schedules" ? (
+          <View style={styles.list}>
+            {deleteScheduleMutation.error ? (
+              <StatusMessage error={deleteScheduleMutation.error} />
+            ) : null}
+            {schedulesQuery.isLoading ? (
+              <LoadingState label="Loading class schedules..." />
+            ) : schedulesQuery.error ? (
+              <ErrorState
+                error={schedulesQuery.error}
+                onRetry={() => void schedulesQuery.refetch()}
+              />
+            ) : !schedulesQuery.data?.items.length ? (
+              <View style={[styles.card, Shadows.card]}>
+                <Text style={styles.emptyTitle}>No class schedules yet</Text>
+                <Text style={styles.submittedText}>
+                  Add a recurring lecture or import a semester CSV timetable.
+                </Text>
+                <AppButton
+                  label="Add or import schedules"
+                  onPress={() => router.push("/(app)/admin-schedule")}
+                />
+              </View>
+            ) : (
+              schedulesQuery.data.items.map((item) => (
+                <View key={item.id} style={[styles.card, Shadows.card]}>
+                  <Text style={styles.requestTitle}>
+                    {item.room.code} · {item.title}
+                  </Text>
+                  <Text style={styles.submittedText}>
+                    {toCampusLabel(item.startsAt)} – {toCampusLabel(item.endsAt)}
+                  </Text>
+                  <AppButton
+                    label="Remove"
+                    variant="danger"
+                    size="sm"
+                    loading={
+                      deleteScheduleMutation.isPending &&
+                      deleteScheduleMutation.variables === item.id
+                    }
+                    onPress={() => deleteScheduleMutation.mutate(item.id)}
+                  />
+                </View>
+              ))
+            )}
+          </View>
+        ) : activeTab === "account" ? (
           <View style={[styles.card, Shadows.card]}>
             <View style={styles.avatar}>
               <Ionicons name="shield-checkmark-outline" size={26} color={Colors.primary} />
@@ -764,4 +843,7 @@ const styles = StyleSheet.create({
   },
   roomManageWrap: { gap: Spacing.sm },
   roomActions: { flexDirection: "row", gap: Spacing.sm },
+  list: { gap: Spacing.md },
+  emptyTitle: { ...Typography.title, color: Colors.text },
+  requestTitle: { ...Typography.title, color: Colors.text },
 });

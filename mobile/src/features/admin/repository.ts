@@ -1,6 +1,7 @@
 import { apiRequest } from "@/lib/api";
 import { parseRoom, parseRooms } from "@/features/rooms/model";
 import type {
+  AdminClassSchedule,
   AdminReservation,
   Facility,
   Reservation,
@@ -154,5 +155,75 @@ export async function deleteAdminRoomPreview(
       { method: "DELETE" },
       token,
     ),
+  );
+}
+
+export type ClassScheduleListResponse = {
+  items: AdminClassSchedule[];
+  total: number;
+  page: number;
+  limit: number;
+  hasMore: boolean;
+};
+
+export function listClassSchedules(
+  token: string | null | undefined,
+  roomId?: string,
+  page = 1,
+): Promise<ClassScheduleListResponse> {
+  const params = new URLSearchParams({ page: String(page), limit: "50" });
+  if (roomId) params.set("roomId", roomId);
+  return apiRequest<ClassScheduleListResponse>(
+    `/class-schedules?${params.toString()}`,
+    {},
+    token,
+  );
+}
+
+export function createClassSchedule(
+  token: string | null | undefined,
+  input: {
+    roomId: string;
+    title: string;
+    startsAt: string;
+    endsAt: string;
+    repeatWeeks?: number;
+  },
+): Promise<{ createdCount: number; affectedReservations: number }> {
+  return apiRequest<{ createdCount: number; affectedReservations: number }>(
+    "/class-schedules",
+    { method: "POST", body: JSON.stringify(input) },
+    token,
+  );
+}
+
+export function deleteClassSchedule(
+  token: string | null | undefined,
+  scheduleId: string,
+): Promise<{ deleted: boolean; id: string }> {
+  return apiRequest<{ deleted: boolean; id: string }>(
+    `/class-schedules/${encodeURIComponent(scheduleId)}`,
+    { method: "DELETE" },
+    token,
+  );
+}
+
+export type ImportClassScheduleRow = {
+  roomCode: string;
+  title: string;
+  date: string;
+  startTime: string;
+  endTime: string;
+  repeatWeeks?: number;
+};
+
+export function importClassSchedules(
+  token: string | null | undefined,
+  items: ImportClassScheduleRow[],
+): Promise<{ createdCount: number; affectedReservations: number }> {
+  return apiRequest<{ createdCount: number; affectedReservations: number }>(
+    "/class-schedules/import",
+    { method: "POST", body: JSON.stringify({ items }) },
+    token,
   );
 }
