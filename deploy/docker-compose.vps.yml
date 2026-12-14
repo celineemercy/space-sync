@@ -42,7 +42,7 @@ services:
       NODE_ENV: production
       PORT: 3000
       DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL in deploy/.env.vps}
-      REDIS_URL: redis://redis:6379
+      REDIS_URL: redis://:${REDIS_PASSWORD:?Set REDIS_PASSWORD in deploy/.env.vps}@redis:6379
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in deploy/.env.vps}
       JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:-1h}
       WEB_SESSION_TTL_SECONDS: ${WEB_SESSION_TTL_SECONDS:-3600}
@@ -77,6 +77,9 @@ services:
       timeout: 5s
       retries: 10
       start_period: 30s
+    read_only: true
+    mem_limit: 512m
+    pids_limit: 200
     security_opt:
       - no-new-privileges:true
     cap_drop:
@@ -88,14 +91,32 @@ services:
   redis:
     image: redis:7-alpine
     restart: unless-stopped
-    command: ["redis-server", "--appendonly", "no", "--maxmemory", "64mb", "--maxmemory-policy", "noeviction"]
+    command:
+      [
+        "redis-server",
+        "--appendonly",
+        "no",
+        "--maxmemory",
+        "64mb",
+        "--maxmemory-policy",
+        "volatile-ttl",
+        "--requirepass",
+        "${REDIS_PASSWORD:?Set REDIS_PASSWORD in deploy/.env.vps}",
+      ]
+    read_only: true
+    mem_limit: 128m
+    pids_limit: 64
+    cap_drop:
+      - ALL
     networks:
       - backend
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$$REDIS_PASSWORD\" redis-cli ping | grep -q PONG"]
       interval: 10s
       timeout: 5s
       retries: 10
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?Set REDIS_PASSWORD in deploy/.env.vps}
     security_opt:
       - no-new-privileges:true
     logging: *default-logging
@@ -120,6 +141,12 @@ services:
     networks:
       - backend
       - edge
+    mem_limit: 256m
+    pids_limit: 128
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_BIND_SERVICE
     security_opt:
       - no-new-privileges:true
     logging: *default-logging
