@@ -23,6 +23,20 @@ export function toCampusInstant(localWallTime: Date): Date {
   ));
 }
 
+/** Convert a UTC instant into a device-local Date whose Y/M/D/H/m match Jakarta wall time. */
+export function fromCampusInstant(instant: Date): Date {
+  const shifted = new Date(instant.getTime() + 7 * 3_600_000);
+  return new Date(
+    shifted.getUTCFullYear(),
+    shifted.getUTCMonth(),
+    shifted.getUTCDate(),
+    shifted.getUTCHours(),
+    shifted.getUTCMinutes(),
+    0,
+    0,
+  );
+}
+
 export function defaultSearchRange() {
   const startsAt = new Date();
   startsAt.setDate(startsAt.getDate() + 1);

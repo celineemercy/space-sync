@@ -24,6 +24,7 @@ import {
 import {
   combineDateAndTime,
   defaultSearchRange,
+  fromCampusInstant,
   isFutureStart,
   isValidRange,
   toCampusInstant,
@@ -63,7 +64,21 @@ export default function RoomDetailScreen() {
   const paramEndsAt = first(params.endsAt);
   const hasPresetWindow = Boolean(paramStartsAt && paramEndsAt);
 
-  const [initial] = useState(defaultSearchRange);
+  const [initial] = useState(() => {
+    if (hasPresetWindow) {
+      const parsedStart = new Date(paramStartsAt);
+      const parsedEnd = new Date(paramEndsAt);
+      if (
+        Number.isFinite(parsedStart.getTime()) &&
+        Number.isFinite(parsedEnd.getTime())
+      ) {
+        const wallStart = fromCampusInstant(parsedStart);
+        const wallEnd = fromCampusInstant(parsedEnd);
+        return { date: wallStart, startsAt: wallStart, endsAt: wallEnd };
+      }
+    }
+    return defaultSearchRange();
+  });
   const [date, setDate] = useState(initial.date);
   const [startTime, setStartTime] = useState(initial.startsAt);
   const [endTime, setEndTime] = useState(initial.endsAt);
