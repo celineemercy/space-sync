@@ -23,6 +23,9 @@ export default function ReservationDetailScreen() {
             <Text style={styles.title}>{reservation.room.name}</Text>
             <Text style={styles.text}>Room {reservation.room.code} · {reservation.room.location}</Text>
             <Text style={styles.text}>{toCampusLabel(reservation.startsAt)} to {toCampusLabel(reservation.endsAt)}</Text>
+            {reservation.purpose ? <Text style={styles.text}>Purpose: {reservation.purpose}</Text> : null}
+            {reservation.organization ? <Text style={styles.text}>Organization: {reservation.organization}</Text> : null}
+            {reservation.expectedAttendees != null ? <Text style={styles.text}>Attendees: {reservation.expectedAttendees} / {reservation.room.capacity}</Text> : null}
             <Text style={styles.status}>Status: {reservation.status.toLowerCase()}</Text>
             {reservation.status === "REJECTED" && reservation.rejectionReason ? <Text style={styles.text}>Reason: {reservation.rejectionReason}</Text> : null}
           </View>

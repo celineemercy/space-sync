@@ -462,6 +462,20 @@ export default function AdminScreen() {
                           {item.student.email} · {item.status}
                         </Text>
 
+                        {item.purpose || item.organization || item.expectedAttendees != null ? (
+                          <Text style={styles.submittedText}>
+                            {[
+                              item.purpose,
+                              item.organization,
+                              item.expectedAttendees != null
+                                ? `${item.expectedAttendees}/${item.room.capacity} seats`
+                                : null,
+                            ]
+                              .filter(Boolean)
+                              .join(" · ")}
+                          </Text>
+                        ) : null}
+
                         {item.policyReviewRequired ? (
                           <View style={styles.policyAlert}>
                             <Ionicons name="warning-outline" size={15} color={Colors.warning} />

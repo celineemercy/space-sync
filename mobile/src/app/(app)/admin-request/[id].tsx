@@ -93,6 +93,29 @@ export default function AdminRequestScreen() {
         <Text style={styles.label}>Status</Text>
         <Text style={styles.value}>{item.status}</Text>
 
+        {item.purpose ? (
+          <>
+            <Text style={styles.label}>Purpose</Text>
+            <Text style={styles.value}>{item.purpose}</Text>
+          </>
+        ) : null}
+
+        {item.organization ? (
+          <>
+            <Text style={styles.label}>Organization</Text>
+            <Text style={styles.value}>{item.organization}</Text>
+          </>
+        ) : null}
+
+        {item.expectedAttendees != null ? (
+          <>
+            <Text style={styles.label}>Expected attendees</Text>
+            <Text style={styles.value}>
+              {item.expectedAttendees} / {item.room.capacity} seats
+            </Text>
+          </>
+        ) : null}
+
         {item.policyReviewRequired ? (
           <View style={styles.policyBox}>
             <Ionicons name="warning-outline" size={18} color={Colors.warning} />

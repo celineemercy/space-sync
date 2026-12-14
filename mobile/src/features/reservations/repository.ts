@@ -10,6 +10,9 @@ export type CreateReservationInput = {
   roomId: string;
   startsAt: string;
   endsAt: string;
+  purpose?: string;
+  organization?: string;
+  expectedAttendees?: number;
   document: { uri: string; name: string; mimeType: string; size?: number; file?: File };
 };
 
@@ -43,6 +46,11 @@ export const reservationsRepository: ReservationsRepository = {
     body.append("roomId", input.roomId);
     body.append("startsAt", input.startsAt);
     body.append("endsAt", input.endsAt);
+    if (input.purpose?.trim()) body.append("purpose", input.purpose.trim());
+    if (input.organization?.trim()) body.append("organization", input.organization.trim());
+    if (input.expectedAttendees !== undefined) {
+      body.append("expectedAttendees", String(input.expectedAttendees));
+    }
     body.append("document", input.document.file ?? ({ uri: input.document.uri, name: input.document.name, type: mimeType } as unknown as Blob));
     return apiRequest<Reservation>("/reservations", { method: "POST", body }, accessToken);
   },

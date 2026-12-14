@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import type { CreateReservationInput } from "@/features/reservations/repository";
 import {
   cancelReservation,
   createReservation,
@@ -24,7 +25,7 @@ export function useCreateReservation() {
   const { accessToken } = useAuth();
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (input: { roomId: string; startsAt: string; endsAt: string; document: { uri: string; name: string; mimeType: string; size?: number; file?: File } }) =>
+    mutationFn: (input: CreateReservationInput) =>
       createReservation(input, accessToken),
     onSuccess: async (_result, input) => {
       await Promise.all([

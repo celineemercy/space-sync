@@ -9,6 +9,7 @@ import { RoomStatusBadge } from "@/components/room-status-badge";
 import { AppButton } from "@/components/ui/app-button";
 import { ErrorState, LoadingState } from "@/components/ui/async-state";
 import { ConfirmationDialog } from "@/components/ui/confirmation-dialog";
+import { FormField } from "@/components/ui/form-field";
 import { Screen } from "@/components/ui/screen";
 import { OfflineBanner, StatusMessage } from "@/components/ui/status-message";
 import { Colors, Radius, Shadows, Spacing, Typography } from "@/constants/theme";
@@ -93,6 +94,10 @@ export default function RoomDetailScreen() {
   const [document, setDocument] =
     useState<DocumentPicker.DocumentPickerAsset | null>(null);
   const [documentError, setDocumentError] = useState<string | null>(null);
+  const [purpose, setPurpose] = useState("");
+  const [organization, setOrganization] = useState("");
+  const [expectedAttendees, setExpectedAttendees] = useState("");
+  const [detailsError, setDetailsError] = useState<string | null>(null);
 
   const computedStart = editingTime
     ? toCampusInstant(combineDateAndTime(date, startTime))
@@ -160,11 +165,33 @@ export default function RoomDetailScreen() {
       setDialog(null);
       return;
     }
+    const trimmedPurpose = purpose.trim();
+    const parsedAttendees = Number(expectedAttendees);
+    if (trimmedPurpose.length < 3) {
+      setDetailsError("Enter a brief purpose (at least 3 characters).");
+      setDialog(null);
+      return;
+    }
+    if (
+      !Number.isInteger(parsedAttendees) ||
+      parsedAttendees < 1 ||
+      (roomQuery.data?.room && parsedAttendees > roomQuery.data.room.capacity)
+    ) {
+      setDetailsError(
+        `Enter expected attendees between 1 and ${roomQuery.data?.room?.capacity ?? 1000}.`,
+      );
+      setDialog(null);
+      return;
+    }
+    setDetailsError(null);
     try {
       await reservation.mutateAsync({
         roomId,
         startsAt: startsAtIso,
         endsAt: endsAtIso,
+        purpose: trimmedPurpose,
+        organization: organization.trim() || undefined,
+        expectedAttendees: parsedAttendees,
         document: {
           uri: document.uri,
           name: document.name,
@@ -326,7 +353,37 @@ export default function RoomDetailScreen() {
             )}
             {timeError ? <StatusMessage error={new Error(timeError)} /> : null}
 
-            <Text style={styles.stepLabel}>2 · Permission document (required)</Text>
+            <Text style={styles.stepLabel}>2 · Booking details</Text>
+            <FormField
+              label="Purpose *"
+              placeholder="e.g., Robotics club weekly workshop"
+              value={purpose}
+              onChangeText={(value) => {
+                setDetailsError(null);
+                setPurpose(value);
+              }}
+              maxLength={200}
+            />
+            <FormField
+              label="Organization / Group (optional)"
+              placeholder="e.g., Informatics Student Association"
+              value={organization}
+              onChangeText={setOrganization}
+              maxLength={120}
+            />
+            <FormField
+              label={`Expected attendees * (max ${room.capacity})`}
+              placeholder={`1–${room.capacity}`}
+              keyboardType="number-pad"
+              value={expectedAttendees}
+              onChangeText={(value) => {
+                setDetailsError(null);
+                setExpectedAttendees(value.replace(/[^0-9]/g, ""));
+              }}
+            />
+            {detailsError ? <StatusMessage error={new Error(detailsError)} /> : null}
+
+            <Text style={styles.stepLabel}>3 · Permission document (required)</Text>
             <AppButton
               label={document ? "Change document" : "Choose PDF or image"}
               variant="secondary"
@@ -353,10 +410,22 @@ export default function RoomDetailScreen() {
 
             <AppButton
               label="Review request"
-              disabled={!document}
+              disabled={!document || purpose.trim().length < 3 || !expectedAttendees}
               loading={reservation.isPending}
               onPress={() => {
                 if (!validateSelectedTime()) return;
+                const parsedAttendees = Number(expectedAttendees);
+                if (
+                  !Number.isInteger(parsedAttendees) ||
+                  parsedAttendees < 1 ||
+                  parsedAttendees > room.capacity
+                ) {
+                  setDetailsError(
+                    `Enter expected attendees between 1 and ${room.capacity}.`,
+                  );
+                  return;
+                }
+                setDetailsError(null);
                 reservation.reset();
                 setDialog("confirm");
               }}
