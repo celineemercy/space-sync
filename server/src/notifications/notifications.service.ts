@@ -7,6 +7,22 @@ import type { AuthUser } from '../auth/auth-user.js';
 type Receipt = { status?: string; id?: string; details?: { error?: string } };
 type Registration = { userId: string; token: string; expiresAt: Date };
 
+const dateFormatters = new Map<string, Intl.DateTimeFormat>();
+function getDateFormatter(timeZone: string): Intl.DateTimeFormat {
+  let formatter = dateFormatters.get(timeZone);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat('en-GB', {
+      timeZone,
+      day: 'numeric',
+      month: 'short',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+    dateFormatters.set(timeZone, formatter);
+  }
+  return formatter;
+}
+
 @Injectable()
 export class NotificationsService implements OnModuleDestroy {
   private readonly logger = new Logger(NotificationsService.name);
@@ -87,7 +103,7 @@ export class NotificationsService implements OnModuleDestroy {
     if (!reservation || !['CONFIRMED', 'REJECTED'].includes(reservation.status) || !reservation.user.pushToken || !reservation.user.pushTokenExpiresAt || reservation.user.pushTokenExpiresAt.getTime() <= Date.now()) return;
     const registration = { userId: reservation.userId, token: reservation.user.pushToken, expiresAt: reservation.user.pushTokenExpiresAt };
     const timeZone = campusTimeZone();
-    const format = new Intl.DateTimeFormat('en-GB', { timeZone, day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+    const format = getDateFormatter(timeZone);
     const tzLabel = timeZone === 'Asia/Jakarta' ? 'WIB' : timeZone;
     const payload = {
       to: registration.token, sound: 'default', channelId: 'reservation-decisions',
