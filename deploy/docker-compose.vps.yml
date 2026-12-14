@@ -64,6 +64,7 @@ services:
         condition: service_healthy
     networks:
       - backend
+      - egress
     healthcheck:
       test:
         [
@@ -132,4 +133,5 @@ volumes:
 networks:
   backend:
     internal: true
+  egress:
   edge:
