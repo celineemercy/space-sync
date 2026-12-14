@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { JwtModule } from '@nestjs/jwt';
 import { PassportModule } from '@nestjs/passport';
 import { jwtExpirationSeconds } from '../config/environment.js';
+import { AdminGuard } from './admin.guard.js';
 import { AuthController } from './auth.controller.js';
 import { AuthService } from './auth.service.js';
 import { JwtAuthGuard } from './jwt-auth.guard.js';
@@ -27,7 +28,7 @@ import { NotificationsModule } from '../notifications/notifications.module.js';
     }),
   ],
   controllers: [AuthController],
-  providers: [AuthService, JwtStrategy, JwtAuthGuard, WebSessionService],
-  exports: [JwtAuthGuard, WebSessionService, PassportModule],
+  providers: [AuthService, JwtStrategy, JwtAuthGuard, AdminGuard, WebSessionService],
+  exports: [JwtAuthGuard, AdminGuard, WebSessionService, PassportModule],
 })
 export class AuthModule {}
