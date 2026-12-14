@@ -583,10 +583,21 @@ export class ReservationsService implements OnModuleInit, OnModuleDestroy {
       );
     }
     try {
+      if (typeof this.documents.openStream === 'function') {
+        const { stream, size } = await this.documents.openStream(item.documentKey);
+        return {
+          mime: item.documentMime,
+          name: item.documentName,
+          stream,
+          size,
+        };
+      }
+      const bytes = await this.documents.read(item.documentKey);
       return {
         mime: item.documentMime,
         name: item.documentName,
-        bytes: await this.documents.read(item.documentKey),
+        bytes,
+        size: bytes.length,
       };
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') {

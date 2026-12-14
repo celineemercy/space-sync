@@ -179,6 +179,21 @@ export class ReservationsController {
     response.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
     response.setHeader('X-Content-Type-Options', 'nosniff');
     response.setHeader('Cache-Control', 'private, no-store');
+    if (result.size !== undefined) {
+      response.setHeader('Content-Length', String(result.size));
+    }
+    if ('stream' in result && result.stream) {
+      const stream = result.stream;
+      response.on('close', () => {
+        if (!stream.destroyed) stream.destroy();
+      });
+      stream.on('error', () => {
+        if (!response.headersSent) response.status(404).end();
+        else response.end();
+      });
+      stream.pipe(response);
+      return;
+    }
     response.send(result.bytes);
   }
 

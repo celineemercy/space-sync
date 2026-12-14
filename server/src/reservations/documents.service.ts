@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
+import { createReadStream, type ReadStream } from 'node:fs';
 import {
   chmod,
   copyFile,
@@ -12,7 +13,7 @@ import {
   unlink,
   writeFile,
 } from 'node:fs/promises';
-import { extname, join } from 'node:path';
+import { extname, join, resolve, sep } from 'node:path';
 import { ApiException } from '../common/api-exception.js';
 
 export const MAX_DOCUMENT_SIZE = 10 * 1024 * 1024;
@@ -209,10 +210,10 @@ export class DocumentsService {
     return mime;
   }
 
-  async save(file: Express.Multer.File) {
-    const mime = await this.validate(file);
+  async save(file: Express.Multer.File, prevalidatedMime?: string) {
+    const mime = prevalidatedMime ?? (await this.validate(file));
     const key = randomUUID();
-    const destination = join(this.directory, key);
+    const destination = this.resolveKeyPath(key);
     await mkdir(this.directory, { recursive: true, mode: 0o700 });
     if (file.path) {
       try {
@@ -237,12 +238,40 @@ export class DocumentsService {
     };
   }
 
+  private resolveKeyPath(key: string): string {
+    if (
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+        key,
+      )
+    ) {
+      throw Object.assign(new Error('Invalid storage key.'), { code: 'ENOENT' });
+    }
+    const base = resolve(this.directory);
+    const full = resolve(base, key);
+    if (!full.startsWith(`${base}${sep}`)) {
+      throw Object.assign(new Error('Invalid storage key.'), { code: 'ENOENT' });
+    }
+    return full;
+  }
+
   read(key: string) {
-    return readFile(join(this.directory, key));
+    return readFile(this.resolveKeyPath(key));
+  }
+
+  async openStream(key: string): Promise<{ stream: ReadStream; size: number }> {
+    const fullPath = this.resolveKeyPath(key);
+    const info = await stat(fullPath);
+    return { stream: createReadStream(fullPath), size: info.size };
   }
 
   async remove(key: string) {
-    await unlink(join(this.directory, key)).catch((error: NodeJS.ErrnoException) => {
+    let fullPath: string;
+    try {
+      fullPath = this.resolveKeyPath(key);
+    } catch {
+      return;
+    }
+    await unlink(fullPath).catch((error: NodeJS.ErrnoException) => {
       if (error.code !== 'ENOENT') throw error;
     });
   }

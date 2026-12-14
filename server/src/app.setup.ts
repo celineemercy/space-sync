@@ -45,6 +45,7 @@ export function configureApp(app: INestApplication) {
       callback(null, allowedOrigins.includes(origin));
     },
     credentials: true,
+    exposedHeaders: ['Content-Disposition'],
     methods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
     allowedHeaders: ['Content-Type', 'Authorization', 'X-CSRF-Token'],
   });
