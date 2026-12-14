@@ -44,7 +44,7 @@ jobs:
           EXPO_PUBLIC_API_URL: https://example.invalid/api/v1
       - uses: expo/expo-github-action@v8
         with:
-          eas-version: latest
+          eas-version: 16.3.2
           token: ${{ secrets.EXPO_TOKEN }}
       - name: Build signed preview APK
         run: eas build --platform android --profile apk --non-interactive
