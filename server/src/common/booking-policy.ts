@@ -4,6 +4,16 @@ export const MAX_BOOKING_HORIZON_MS = 30 * 24 * 60 * 60 * 1000;
 export const MAX_BOOKING_DURATION_MS = 8 * 60 * 60 * 1000;
 export const MAX_PENDING_PER_STUDENT = 3;
 export const PENDING_EXPIRY_MS = 24 * 60 * 60 * 1000;
+export const CHECK_IN_EARLY_MS = 15 * 60 * 1000;
+export const CHECK_IN_GRACE_MS = 15 * 60 * 1000;
+
+export function isWithinCheckInWindow(
+  startsAt: Date,
+  now = Date.now(),
+): boolean {
+  const startMs = startsAt.getTime();
+  return now >= startMs - CHECK_IN_EARLY_MS && now <= startMs + CHECK_IN_GRACE_MS;
+}
 
 export function validateBookingWindow(
   startsAt: Date,

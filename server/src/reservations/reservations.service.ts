@@ -2,7 +2,10 @@ import { Injectable, Logger, OnModuleDestroy, OnModuleInit, Optional } from '@ne
 import { unlink } from 'node:fs/promises';
 import { ApiException } from '../common/api-exception.js';
 import {
+  CHECK_IN_EARLY_MS,
+  CHECK_IN_GRACE_MS,
   computePendingExpiresAt,
+  isWithinCheckInWindow,
   MAX_PENDING_PER_STUDENT,
   validateBookingWindow,
 } from '../common/booking-policy.js';
@@ -46,6 +49,7 @@ export class ReservationsService implements OnModuleInit, OnModuleDestroy {
     this.maintenanceRunning = true;
     try {
       const expiredPending = await this.expirePending();
+      const releasedNoShows = await this.releaseNoShows();
       const cutoff = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
       const expired = await this.prisma.reservation.findMany({
         where: {
@@ -84,11 +88,17 @@ export class ReservationsService implements OnModuleInit, OnModuleDestroy {
         });
       }
       const removedStaging = await this.documents.cleanupStaleStaging?.() ?? 0;
-      if (expiredPending > 0 || expired.length > 0 || removedStaging > 0) {
+      if (
+        expiredPending > 0 ||
+        releasedNoShows > 0 ||
+        expired.length > 0 ||
+        removedStaging > 0
+      ) {
         this.logger.log(
           JSON.stringify({
             event: 'reservation_maintenance_completed',
             expiredPending,
+            releasedNoShows,
             removedDocuments: expired.length,
             removedStaging,
             rssMb: Math.round(process.memoryUsage().rss / (1024 * 1024)),
@@ -108,6 +118,20 @@ export class ReservationsService implements OnModuleInit, OnModuleDestroy {
         OR: [{ endsAt: { lte: now } }, { pendingExpiresAt: { lte: now } }],
       },
       data: { status: ReservationStatus.EXPIRED, decidedAt: now },
+    });
+    return result?.count ?? 0;
+  }
+
+  private async releaseNoShows(): Promise<number> {
+    const now = new Date();
+    const cutoff = new Date(now.getTime() - CHECK_IN_GRACE_MS);
+    const result = await this.prisma.reservation.updateMany({
+      where: {
+        status: ReservationStatus.CONFIRMED,
+        checkedInAt: null,
+        startsAt: { lte: cutoff },
+      },
+      data: { status: ReservationStatus.NO_SHOW, noShowAt: now },
     });
     return result?.count ?? 0;
   }
@@ -404,6 +428,107 @@ export class ReservationsService implements OnModuleInit, OnModuleDestroy {
       include: reservationWithRoom,
     });
     return toReservationDto(updated);
+  }
+
+  async checkIn(user: AuthUser, reservationId: string, roomCode: string) {
+    this.student(user);
+    const reservation = await this.prisma.reservation.findUnique({
+      where: { id: reservationId },
+      include: reservationWithRoom,
+    });
+    if (!reservation) {
+      throw new ApiException(
+        404,
+        'RESERVATION_NOT_FOUND',
+        'The reservation does not exist.',
+      );
+    }
+    if (reservation.userId !== user.userId) {
+      throw new ApiException(
+        403,
+        'RESERVATION_FORBIDDEN',
+        'You cannot check in to this reservation.',
+      );
+    }
+    if (reservation.status !== ReservationStatus.CONFIRMED) {
+      throw new ApiException(
+        409,
+        'CHECK_IN_NOT_ALLOWED',
+        'Only confirmed reservations can be checked in.',
+      );
+    }
+    if (reservation.checkedInAt) {
+      throw new ApiException(
+        409,
+        'ALREADY_CHECKED_IN',
+        'You have already checked in for this reservation.',
+      );
+    }
+    if (reservation.room.code.toUpperCase() !== roomCode.trim().toUpperCase()) {
+      throw new ApiException(
+        400,
+        'WRONG_ROOM_QR',
+        `This QR code does not match room ${reservation.room.code}.`,
+      );
+    }
+    const now = new Date();
+    if (!isWithinCheckInWindow(reservation.startsAt, now.getTime())) {
+      throw new ApiException(
+        409,
+        'OUTSIDE_CHECK_IN_WINDOW',
+        'Check-in is open from 15 minutes before until 15 minutes after the start time.',
+      );
+    }
+
+    const result = await this.prisma.reservation.updateMany({
+      where: {
+        id: reservationId,
+        userId: user.userId,
+        status: ReservationStatus.CONFIRMED,
+        checkedInAt: null,
+      },
+      data: { checkedInAt: now },
+    });
+    if (result.count !== 1) {
+      throw new ApiException(
+        409,
+        'ALREADY_CHECKED_IN',
+        'This reservation can no longer be checked in.',
+      );
+    }
+
+    const updated = await this.prisma.reservation.findUniqueOrThrow({
+      where: { id: reservationId },
+      include: reservationWithRoom,
+    });
+    return toReservationDto(updated);
+  }
+
+  async checkInByRoom(user: AuthUser, roomCode: string) {
+    this.student(user);
+    const normalized = roomCode.trim().toUpperCase();
+    const now = new Date();
+    const earliestStart = new Date(now.getTime() - CHECK_IN_GRACE_MS);
+    const latestStart = new Date(now.getTime() + CHECK_IN_EARLY_MS);
+    const candidate = await this.prisma.reservation.findFirst({
+      where: {
+        userId: user.userId,
+        status: ReservationStatus.CONFIRMED,
+        checkedInAt: null,
+        startsAt: { gte: earliestStart, lte: latestStart },
+        room: { code: normalized },
+      },
+      include: reservationWithRoom,
+      orderBy: { startsAt: 'asc' },
+    });
+    if (!candidate) {
+      throw new ApiException(
+        404,
+        'NO_ELIGIBLE_CHECK_IN',
+        'No confirmed booking is open for check-in in this room right now.',
+      );
+    }
+    return this.checkIn(user, candidate.id, normalized);
   }
 
   async adminStats(user: AuthUser) {

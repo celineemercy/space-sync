@@ -24,6 +24,7 @@ import { ApiException } from '../common/api-exception.js';
 import { validateBookingWindow } from '../common/booking-policy.js';
 import { parseTimeRange } from '../common/time-range.js';
 import { BookingUploadLimitGuard } from './booking-upload.guard.js';
+import { CheckInDto } from './dto/check-in.dto.js';
 import { CreateReservationDto } from './dto/create-reservation.dto.js';
 import { ListReservationsPagedDto } from './dto/list-reservations-paged.dto.js';
 import { RejectReservationDto } from './dto/reject-reservation.dto.js';
@@ -200,6 +201,20 @@ export class ReservationsController {
       return;
     }
     response.send(result.bytes);
+  }
+
+  @Post('check-in-by-room')
+  checkInByRoom(@CurrentUser() user: AuthUser, @Body() body: CheckInDto) {
+    return this.reservations.checkInByRoom(user, body.roomCode);
+  }
+
+  @Post(':reservationId/check-in')
+  checkIn(
+    @CurrentUser() user: AuthUser,
+    @Param('reservationId') reservationId: string,
+    @Body() body: CheckInDto,
+  ) {
+    return this.reservations.checkIn(user, reservationId, body.roomCode);
   }
 
   @Patch(':reservationId/cancel')

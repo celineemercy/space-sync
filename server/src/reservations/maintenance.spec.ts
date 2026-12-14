@@ -21,10 +21,10 @@ it('runs at startup and every minute, recovers after failure, and stops on destr
     await vi.advanceTimersByTimeAsync(0);
     expect(updateMany).toHaveBeenCalledTimes(1);
     await vi.advanceTimersByTimeAsync(120_000);
-    expect(updateMany).toHaveBeenCalledTimes(3);
+    expect(updateMany).toHaveBeenCalledTimes(5);
     service.onModuleDestroy();
     await vi.advanceTimersByTimeAsync(60_000);
-    expect(updateMany).toHaveBeenCalledTimes(3);
+    expect(updateMany).toHaveBeenCalledTimes(5);
   } finally { service.onModuleDestroy(); vi.useRealTimers(); }
 });
 
@@ -40,6 +40,6 @@ it('skips overlapping background sweeps while a query is still pending', async (
     finish({ count: 0 });
     await vi.advanceTimersByTimeAsync(0);
     await vi.advanceTimersByTimeAsync(60_000);
-    expect(updateMany).toHaveBeenCalledTimes(2);
+    expect(updateMany).toHaveBeenCalledTimes(4);
   } finally { service.onModuleDestroy(); vi.useRealTimers(); }
 });

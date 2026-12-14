@@ -4,6 +4,8 @@ type ReservationRecord = {
   endsAt: Date;
   status: string;
   cancelledAt: Date | null;
+  checkedInAt?: Date | null;
+  noShowAt?: Date | null;
   createdAt: Date;
   decidedAt: Date | null;
   decidedById: string | null;
@@ -33,6 +35,8 @@ export function toReservationDto(reservation: ReservationRecord) {
     endsAt: reservation.endsAt.toISOString(),
     status: reservation.status,
     cancelledAt: reservation.cancelledAt?.toISOString() ?? null,
+    checkedInAt: reservation.checkedInAt?.toISOString() ?? null,
+    noShowAt: reservation.noShowAt?.toISOString() ?? null,
     createdAt: reservation.createdAt.toISOString(),
     decidedAt: reservation.decidedAt?.toISOString() ?? null,
     decidedById: reservation.decidedById,
