@@ -14,6 +14,7 @@ const KEY_LENGTH_BYTES = 32;
 const NONCE_LENGTH_BYTES = 12;
 
 let cachedKey: Uint8Array | null = null;
+let keyInitPromise: Promise<Uint8Array> | null = null;
 
 function secureStoreOptions(): SecureStore.SecureStoreOptions | undefined {
   const accessibility = SecureStore.AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY;
@@ -34,21 +35,29 @@ function parseHexKey(value: string | null | undefined): Uint8Array | null {
 
 export async function getOrCreateCacheEncryptionKey(): Promise<Uint8Array> {
   if (cachedKey) return cachedKey;
-  const stored = await SecureStore.getItemAsync(CACHE_KEY_NAME);
-  const existing = parseHexKey(stored);
-  if (existing) {
-    cachedKey = existing;
-    return existing;
+  if (keyInitPromise) return keyInitPromise;
+  keyInitPromise = (async () => {
+    const stored = await SecureStore.getItemAsync(CACHE_KEY_NAME);
+    const existing = parseHexKey(stored);
+    if (existing) {
+      cachedKey = existing;
+      return existing;
+    }
+    const generated = Crypto.getRandomBytes(KEY_LENGTH_BYTES);
+    const options = secureStoreOptions();
+    if (options) {
+      await SecureStore.setItemAsync(CACHE_KEY_NAME, bytesToHex(generated), options);
+    } else {
+      await SecureStore.setItemAsync(CACHE_KEY_NAME, bytesToHex(generated));
+    }
+    cachedKey = generated;
+    return generated;
+  })();
+  try {
+    return await keyInitPromise;
+  } finally {
+    keyInitPromise = null;
   }
-  const generated = Crypto.getRandomBytes(KEY_LENGTH_BYTES);
-  const options = secureStoreOptions();
-  if (options) {
-    await SecureStore.setItemAsync(CACHE_KEY_NAME, bytesToHex(generated), options);
-  } else {
-    await SecureStore.setItemAsync(CACHE_KEY_NAME, bytesToHex(generated));
-  }
-  cachedKey = generated;
-  return generated;
 }
 
 export async function getExistingCacheEncryptionKey(): Promise<Uint8Array | null> {
@@ -63,6 +72,7 @@ export async function getExistingCacheEncryptionKey(): Promise<Uint8Array | null
 
 export async function deleteCacheEncryptionKey(): Promise<void> {
   cachedKey = null;
+  keyInitPromise = null;
   await SecureStore.deleteItemAsync(CACHE_KEY_NAME);
 }
 
