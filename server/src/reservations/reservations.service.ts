@@ -276,14 +276,34 @@ export class ReservationsService implements OnModuleInit, OnModuleDestroy {
         'You cannot manage this reservation.',
       );
     }
+    const now = new Date();
+    if (reservation.status === ReservationStatus.CANCELLED) {
+      throw new ApiException(
+        409,
+        'RESERVATION_ALREADY_CANCELLED',
+        'The reservation is already cancelled.',
+      );
+    }
     if (
       reservation.status !== ReservationStatus.PENDING &&
       reservation.status !== ReservationStatus.CONFIRMED
     ) {
       throw new ApiException(
         409,
-        'RESERVATION_ALREADY_CANCELLED',
-        'The reservation is already cancelled.',
+        'RESERVATION_NOT_CANCELLABLE',
+        'This reservation can no longer be cancelled.',
+      );
+    }
+    if (
+      reservation.endsAt <= now ||
+      (reservation.status === ReservationStatus.PENDING &&
+        reservation.pendingExpiresAt !== null &&
+        reservation.pendingExpiresAt <= now)
+    ) {
+      throw new ApiException(
+        409,
+        'RESERVATION_NOT_CANCELLABLE',
+        'Past or expired reservations cannot be cancelled.',
       );
     }
 
@@ -291,15 +311,22 @@ export class ReservationsService implements OnModuleInit, OnModuleDestroy {
       where: {
         id: reservationId,
         userId: user.userId,
-        status: { in: [ReservationStatus.PENDING, ReservationStatus.CONFIRMED] },
+        endsAt: { gt: now },
+        OR: [
+          { status: ReservationStatus.CONFIRMED },
+          {
+            status: ReservationStatus.PENDING,
+            pendingExpiresAt: { gt: now },
+          },
+        ],
       },
-      data: { status: ReservationStatus.CANCELLED, cancelledAt: new Date() },
+      data: { status: ReservationStatus.CANCELLED, cancelledAt: now },
     });
     if (result.count !== 1) {
       throw new ApiException(
         409,
-        'RESERVATION_ALREADY_CANCELLED',
-        'The reservation is already cancelled.',
+        'RESERVATION_NOT_CANCELLABLE',
+        'This reservation can no longer be cancelled.',
       );
     }
 
@@ -353,6 +380,23 @@ export class ReservationsService implements OnModuleInit, OnModuleDestroy {
     };
   }
 
+  private isExpiredPending(
+    item: {
+      status: ReservationStatus;
+      endsAt: Date;
+      pendingExpiresAt?: Date | null;
+    },
+    now: Date,
+  ): boolean {
+    return (
+      item.status === ReservationStatus.PENDING &&
+      (item.endsAt <= now ||
+        (item.pendingExpiresAt !== null &&
+          item.pendingExpiresAt !== undefined &&
+          item.pendingExpiresAt <= now))
+    );
+  }
+
   async adminList(
     user: AuthUser,
     status?: string,
@@ -376,13 +420,36 @@ export class ReservationsService implements OnModuleInit, OnModuleDestroy {
     ) {
       throw new ApiException(400, 'INVALID_STATUS', 'Invalid status.');
     }
+    const now = new Date();
+    const expiredPendingWhere = {
+      status: ReservationStatus.PENDING,
+      OR: [{ endsAt: { lte: now } }, { pendingExpiresAt: { lte: now } }],
+    };
     const day = date === undefined ? undefined : campusDay(date);
     const where = {
       ...(status === 'HISTORY'
-        ? { status: { not: ReservationStatus.PENDING } }
-        : status
-          ? { status: status as ReservationStatus }
-          : {}),
+        ? {
+            OR: [
+              { status: { not: ReservationStatus.PENDING } },
+              expiredPendingWhere,
+            ],
+          }
+        : status === ReservationStatus.PENDING
+          ? {
+              status: ReservationStatus.PENDING,
+              endsAt: { gt: now },
+              pendingExpiresAt: { gt: now },
+            }
+          : status === ReservationStatus.EXPIRED
+            ? {
+                OR: [
+                  { status: ReservationStatus.EXPIRED },
+                  expiredPendingWhere,
+                ],
+              }
+            : status
+              ? { status: status as ReservationStatus }
+              : {}),
       ...(day ? { startsAt: { gte: day.startsAt, lt: day.endsAt } } : {}),
     };
     const [items, total] = await Promise.all([
@@ -396,7 +463,12 @@ export class ReservationsService implements OnModuleInit, OnModuleDestroy {
       this.prisma.reservation.count({ where }),
     ]);
     return {
-      items: items.map((item) => ({ ...toReservationDto(item), student: item.user })),
+      items: items.map((item) => {
+        const effective = this.isExpiredPending(item, now)
+          ? { ...item, status: ReservationStatus.EXPIRED }
+          : item;
+        return { ...toReservationDto(effective), student: item.user };
+      }),
       total,
       page: parsedPage,
     };
@@ -411,7 +483,11 @@ export class ReservationsService implements OnModuleInit, OnModuleDestroy {
     if (!item) {
       throw new ApiException(404, 'RESERVATION_NOT_FOUND', 'The request does not exist.');
     }
-    return { ...toReservationDto(item), student: item.user };
+    const now = new Date();
+    const effective = this.isExpiredPending(item, now)
+      ? { ...item, status: ReservationStatus.EXPIRED }
+      : item;
+    return { ...toReservationDto(effective), student: item.user };
   }
 
   async decide(user: AuthUser, id: string, status: 'CONFIRMED' | 'REJECTED', reason?: string) {
@@ -506,10 +582,21 @@ export class ReservationsService implements OnModuleInit, OnModuleDestroy {
         'Document is no longer available.',
       );
     }
-    return {
-      mime: item.documentMime,
-      name: item.documentName,
-      bytes: await this.documents.read(item.documentKey),
-    };
+    try {
+      return {
+        mime: item.documentMime,
+        name: item.documentName,
+        bytes: await this.documents.read(item.documentKey),
+      };
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+        throw new ApiException(
+          404,
+          'DOCUMENT_NOT_FOUND',
+          'Document is no longer available.',
+        );
+      }
+      throw error;
+    }
   }
 }

@@ -23,4 +23,100 @@ describe('reservation time validation', () => {
     await expect(service.create(user, { roomId: 'room-1', startsAt: soon.toISOString(), endsAt: new Date(soon.getTime() + 9 * 3_600_000).toISOString() })).rejects.toMatchObject({ response: { code: 'BOOKING_DURATION' } });
     expect(save).not.toHaveBeenCalled();
   });
+
+  it('blocks cancelling past confirmed or expired pending reservations', async () => {
+    const student = { userId: 'user-1', email: 'student@example.test', role: 'STUDENT' as const };
+    const findUnique = vi.fn();
+    const updateMany = vi.fn();
+    const service = new ReservationsService(
+      { reservation: { findUnique, updateMany } } as unknown as PrismaService,
+      {} as never,
+    );
+
+    findUnique.mockResolvedValueOnce({
+      id: 'res-past',
+      userId: 'user-1',
+      status: 'CONFIRMED',
+      endsAt: new Date(Date.now() - 60_000),
+      pendingExpiresAt: null,
+    });
+    await expect(service.cancel(student, 'res-past')).rejects.toMatchObject({
+      status: 409,
+      response: { code: 'RESERVATION_NOT_CANCELLABLE' },
+    });
+
+    findUnique.mockResolvedValueOnce({
+      id: 'res-expired',
+      userId: 'user-1',
+      status: 'PENDING',
+      endsAt: new Date(Date.now() + 3_600_000),
+      pendingExpiresAt: new Date(Date.now() - 1_000),
+    });
+    await expect(service.cancel(student, 'res-expired')).rejects.toMatchObject({
+      status: 409,
+      response: { code: 'RESERVATION_NOT_CANCELLABLE' },
+    });
+    expect(updateMany).not.toHaveBeenCalled();
+  });
+
+  it('returns 404 DOCUMENT_NOT_FOUND when a stored document file is missing on disk', async () => {
+    const student = { userId: 'user-1', email: 'student@example.test', role: 'STUDENT' as const };
+    const enoent = Object.assign(new Error('missing'), { code: 'ENOENT' });
+    const service = new ReservationsService(
+      {
+        reservation: {
+          findUnique: vi.fn().mockResolvedValue({
+            userId: 'user-1',
+            documentKey: 'missing.pdf',
+            documentMime: 'application/pdf',
+            documentName: 'permit.pdf',
+          }),
+        },
+      } as unknown as PrismaService,
+      { read: vi.fn().mockRejectedValue(enoent) } as never,
+    );
+
+    await expect(service.document(student, 'res-1')).rejects.toMatchObject({
+      status: 404,
+      response: { code: 'DOCUMENT_NOT_FOUND' },
+    });
+  });
+
+  it('maps expired pending reservations to EXPIRED in adminDetail without DB writes', async () => {
+    const admin = { userId: 'admin-1', email: 'admin@space-sync.test', role: 'ADMIN' as const };
+    const service = new ReservationsService(
+      {
+        reservation: {
+          findUnique: vi.fn().mockResolvedValue({
+            id: 'res-stale',
+            userId: 'user-1',
+            roomId: 'room-1',
+            startsAt: new Date(Date.now() + 3_600_000),
+            endsAt: new Date(Date.now() + 7_200_000),
+            status: 'PENDING',
+            pendingExpiresAt: new Date(Date.now() - 1_000),
+            createdAt: new Date(Date.now() - 86_400_000),
+            cancelledAt: null,
+            decidedAt: null,
+            rejectionReason: null,
+            documentName: null,
+            documentMime: null,
+            documentKey: null,
+            room: {
+              id: 'room-1',
+              code: 'R101',
+              name: 'Room',
+              location: 'Building A',
+              capacity: 20,
+            },
+            user: { id: 'user-1', email: 'student@example.test' },
+          }),
+        },
+      } as unknown as PrismaService,
+      {} as never,
+    );
+
+    const detail = await service.adminDetail(admin, 'res-stale');
+    expect(detail.status).toBe('EXPIRED');
+  });
 });
