@@ -20,6 +20,20 @@ function downloadFilename(
   return `permission-${id}${ext}`;
 }
 
+const PERMISSION_DOCS_DIR = "permission-docs/";
+
+export async function clearCachedPermissionDocuments(): Promise<void> {
+  if (Platform.OS === "web" || !FileSystem.cacheDirectory) return;
+  try {
+    await FileSystem.deleteAsync(
+      `${FileSystem.cacheDirectory}${PERMISSION_DOCS_DIR}`,
+      { idempotent: true },
+    );
+  } catch {
+    // Ignore cleanup errors on restricted filesystems.
+  }
+}
+
 export async function openPermissionDocument(
   token: string | null | undefined,
   id: string,
@@ -58,15 +72,21 @@ export async function openPermissionDocument(
     return;
   }
   if (!token) throw new Error("Unable to open the document.");
-  const destination = `${FileSystem.cacheDirectory}permission-${encodeURIComponent(id)}${mime === "application/pdf" ? ".pdf" : mime === "image/png" ? ".png" : ".jpg"}`;
+  const dir = `${FileSystem.cacheDirectory}${PERMISSION_DOCS_DIR}`;
+  await FileSystem.makeDirectoryAsync(dir, { intermediates: true });
+  const destination = `${dir}permission-${encodeURIComponent(id)}${mime === "application/pdf" ? ".pdf" : mime === "image/png" ? ".png" : ".jpg"}`;
   const result = await FileSystem.downloadAsync(url, destination, {
     headers: { Authorization: `Bearer ${token}` },
   });
   if (result.status === 401) {
+    await FileSystem.deleteAsync(result.uri, { idempotent: true }).catch(() => undefined);
     await notifyUnauthorized();
     throw new Error("Your session has expired. Please sign in again.");
   }
-  if (result.status !== 200) throw new Error("Unable to open the document.");
+  if (result.status !== 200) {
+    await FileSystem.deleteAsync(result.uri, { idempotent: true }).catch(() => undefined);
+    throw new Error("Unable to open the document.");
+  }
   if (Platform.OS === "ios") {
     const canShare = await Sharing.isAvailableAsync();
     if (!canShare) {

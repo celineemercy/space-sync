@@ -17,6 +17,7 @@ import {
   setWebProtectedBlocked,
 } from "@/lib/api";
 import { logRuntime } from "@/lib/runtime-log";
+import { clearCachedPermissionDocuments } from "@/features/admin/open-document";
 import { authRepository } from "@/features/auth/repository";
 import { clearReminders } from "@/features/reminders/reminders";
 import {
@@ -241,6 +242,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           ]
         : []),
       { name: "all-user-cache", run: () => clearAllCachedUserData() },
+      { name: "permission-docs", run: () => clearCachedPermissionDocuments() },
     ];
     await Promise.all(
       cleanup.map(async ({ name, run }) => {
