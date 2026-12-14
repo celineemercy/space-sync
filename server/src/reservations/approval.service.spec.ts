@@ -97,7 +97,7 @@ describe('approval access and decisions', () => {
     expect(count).toHaveBeenCalledWith({ where: expect.objectContaining({ userId: 'student-1', status: 'PENDING' }) });
   });
 
-  it('expires pending requests at their end time', async () => {
+  it('expires pending requests during maintenance without issuing writes on student reads', async () => {
     const start = new Date('2030-01-01T09:00:00.000Z');
     vi.useFakeTimers();
     vi.setSystemTime(start);
@@ -106,6 +106,8 @@ describe('approval access and decisions', () => {
       const findMany = vi.fn().mockResolvedValue([]);
       const service = new ReservationsService({ reservation: { updateMany, findMany } } as unknown as PrismaService, {} as DocumentsService);
       await service.mine(student);
+      expect(updateMany).not.toHaveBeenCalled();
+      await (service as unknown as { maintain: () => Promise<void> }).maintain();
       expect(updateMany).toHaveBeenCalledWith({
         where: { status: 'PENDING', OR: [{ endsAt: { lte: start } }, { pendingExpiresAt: { lte: start } }] },
         data: { status: 'EXPIRED', decidedAt: start },
@@ -115,15 +117,15 @@ describe('approval access and decisions', () => {
     }
   });
 
-  it('removes old private files and clears their database keys', async () => {
+  it('removes old private files and clears their database keys in a batch', async () => {
     const remove = vi.fn().mockResolvedValue(undefined);
-    const update = vi.fn().mockResolvedValue({});
+    const updateMany = vi.fn().mockResolvedValue({ count: 1 });
     const findMany = vi.fn().mockResolvedValue([{ id: 'request-1', documentKey: 'stored-key' }]);
-    const prisma = { reservation: { updateMany: vi.fn(), findMany, update } };
+    const prisma = { reservation: { updateMany, findMany } };
     const service = new ReservationsService(prisma as unknown as PrismaService, { remove } as unknown as DocumentsService);
     await (service as unknown as { maintain: () => Promise<void> }).maintain();
     expect(findMany).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ documentKey: { not: null } }) }));
     expect(remove).toHaveBeenCalledWith('stored-key');
-    expect(update).toHaveBeenCalledWith({ where: { id: 'request-1' }, data: { documentKey: null } });
+    expect(updateMany).toHaveBeenCalledWith({ where: { id: { in: ['request-1'] } }, data: { documentKey: null } });
   });
 });

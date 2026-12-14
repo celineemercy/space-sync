@@ -64,10 +64,22 @@ export class ReservationsService implements OnModuleInit, OnModuleDestroy {
         select: { id: true, documentKey: true },
         take: 100,
       });
-      for (const item of expired) {
-        if (item.documentKey) await this.documents.remove(item.documentKey);
-        await this.prisma.reservation.update({
-          where: { id: item.id },
+      const removedIds: string[] = [];
+      for (let i = 0; i < expired.length; i += 10) {
+        const chunk = expired.slice(i, i + 10);
+        const results = await Promise.allSettled(
+          chunk.map(async (item) => {
+            if (item.documentKey) await this.documents.remove(item.documentKey);
+            return item.id;
+          }),
+        );
+        for (const res of results) {
+          if (res.status === 'fulfilled') removedIds.push(res.value);
+        }
+      }
+      if (removedIds.length > 0) {
+        await this.prisma.reservation.updateMany({
+          where: { id: { in: removedIds } },
           data: { documentKey: null },
         });
       }
@@ -120,7 +132,7 @@ export class ReservationsService implements OnModuleInit, OnModuleDestroy {
       const { startsAt, endsAt } = parseTimeRange(input.startsAt, input.endsAt);
       validateBookingWindow(startsAt, endsAt, Date.now(), 'booking');
 
-      await this.documents.validate(file);
+      const validatedMime = await this.documents.validate(file);
       const reservation = await this.prisma.$transaction(async (transaction) => {
         await transaction.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${user.userId} FOR UPDATE`;
         const lockedRooms = await transaction.$queryRaw<
@@ -184,7 +196,7 @@ export class ReservationsService implements OnModuleInit, OnModuleDestroy {
           );
         }
 
-        savedDocument.current = await this.documents.save(file!);
+        savedDocument.current = await this.documents.save(file!, validatedMime);
 
         return transaction.reservation.create({
           data: {
@@ -215,28 +227,56 @@ export class ReservationsService implements OnModuleInit, OnModuleDestroy {
 
   async mine(user: AuthUser) {
     this.student(user);
-    await this.expirePending();
+    const now = new Date();
     const reservations = await this.prisma.reservation.findMany({
       where: { userId: user.userId },
       include: reservationWithRoom,
       orderBy: [{ startsAt: 'asc' }, { createdAt: 'desc' }],
       take: 200,
     });
-    return reservations.map(toReservationDto);
+    return reservations.map((item) =>
+      toReservationDto(
+        this.isExpiredPending(item, now)
+          ? { ...item, status: ReservationStatus.EXPIRED }
+          : item,
+      ),
+    );
   }
 
   async minePaged(user: AuthUser, query: ListReservationsPagedDto) {
     this.student(user);
-    await this.expirePending();
+    const now = new Date();
     const page = query.page ?? 1;
     const limit = query.limit ?? 20;
+    const expiredPendingWhere = {
+      status: ReservationStatus.PENDING,
+      OR: [{ endsAt: { lte: now } }, { pendingExpiresAt: { lte: now } }],
+    };
     const where = {
       userId: user.userId,
       ...(query.status === 'HISTORY'
-        ? { status: { not: ReservationStatus.PENDING } }
-        : query.status
-          ? { status: query.status as ReservationStatus }
-          : {}),
+        ? {
+            OR: [
+              { status: { not: ReservationStatus.PENDING } },
+              expiredPendingWhere,
+            ],
+          }
+        : query.status === ReservationStatus.PENDING
+          ? {
+              status: ReservationStatus.PENDING,
+              endsAt: { gt: now },
+              pendingExpiresAt: { gt: now },
+            }
+          : query.status === ReservationStatus.EXPIRED
+            ? {
+                OR: [
+                  { status: ReservationStatus.EXPIRED },
+                  expiredPendingWhere,
+                ],
+              }
+            : query.status
+              ? { status: query.status as ReservationStatus }
+              : {}),
     };
     const [items, total] = await Promise.all([
       this.prisma.reservation.findMany({
@@ -249,7 +289,13 @@ export class ReservationsService implements OnModuleInit, OnModuleDestroy {
       this.prisma.reservation.count({ where }),
     ]);
     return {
-      items: items.map(toReservationDto),
+      items: items.map((item) =>
+        toReservationDto(
+          this.isExpiredPending(item, now)
+            ? { ...item, status: ReservationStatus.EXPIRED }
+            : item,
+        ),
+      ),
       total,
       page,
       limit,
