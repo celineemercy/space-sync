@@ -1,16 +1,44 @@
-import { type INestApplication, Logger, ValidationPipe } from '@nestjs/common';
+import {
+  type INestApplication,
+  Logger,
+  ValidationPipe,
+  type ValidationError,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { json } from 'express';
 import type { NextFunction, Request, Response } from 'express';
 import helmet from 'helmet';
 import { ApiExceptionFilter } from './common/api-exception.filter.js';
 import { ApiException } from './common/api-exception.js';
-import { parseAllowedOrigins } from './config/environment.js';
+import { parseAllowedOrigins, parseTrustProxy } from './config/environment.js';
+
+function flattenValidationErrors(
+  errors: ValidationError[],
+  prefix = '',
+): Array<{ field: string; messages: string[] }> {
+  const result: Array<{ field: string; messages: string[] }> = [];
+  for (const error of errors) {
+    const field = prefix ? `${prefix}.${error.property}` : error.property;
+    const messages = Object.values(error.constraints ?? {});
+    if (messages.length > 0) {
+      result.push({ field, messages });
+    }
+    if (error.children && error.children.length > 0) {
+      result.push(...flattenValidationErrors(error.children, field));
+    } else if (messages.length === 0) {
+      result.push({ field, messages: [] });
+    }
+  }
+  return result;
+}
 
 export function configureApp(app: INestApplication) {
   const requestLogger = new Logger('HttpRequest');
   const config = app.get(ConfigService);
-  app.getHttpAdapter().getInstance().set('trust proxy', 1);
+  const trustProxy = parseTrustProxy(
+    config.get<string>('TRUST_PROXY') ?? process.env.TRUST_PROXY,
+  );
+  app.getHttpAdapter().getInstance().set('trust proxy', trustProxy);
   app.setGlobalPrefix('api/v1');
   app.use((request: Request, response: Response, next: NextFunction) => {
     const startedAt = Date.now();
@@ -28,6 +56,7 @@ export function configureApp(app: INestApplication) {
     next();
   });
   app.use(helmet());
+  app.use('/api/v1/class-schedules/import', json({ limit: '256kb' }));
   app.use(json({ limit: '32kb' }));
 
   const allowedOrigins = parseAllowedOrigins(
@@ -63,10 +92,7 @@ export function configureApp(app: INestApplication) {
           'VALIDATION_ERROR',
           'The request contains invalid data.',
           {
-            fields: errors.map((error) => ({
-              field: error.property,
-              messages: Object.values(error.constraints ?? {}),
-            })),
+            fields: flattenValidationErrors(errors),
           },
         ),
     }),

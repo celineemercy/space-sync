@@ -1,4 +1,5 @@
-import { Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
+import { Injectable, Logger, OnModuleDestroy, Optional } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { ApiException } from '../common/api-exception.js';
 import { campusTimeZone } from '../common/campus-date.js';
@@ -27,8 +28,12 @@ function getDateFormatter(timeZone: string): Intl.DateTimeFormat {
 export class NotificationsService implements OnModuleDestroy {
   private readonly logger = new Logger(NotificationsService.name);
   private readonly timers = new Set<ReturnType<typeof setTimeout>>();
+  private readonly sleepResolvers = new Set<() => void>();
   private stopped = false;
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() private readonly config?: ConfigService,
+  ) {}
 
   private expiration(user: AuthUser) {
     if (!user.expiresAt || user.expiresAt * 1000 <= Date.now()) throw new ApiException(401, 'UNAUTHORIZED', 'Sign in again to register notifications.');
@@ -71,9 +76,24 @@ export class NotificationsService implements OnModuleDestroy {
     this.timers.add(timer);
   }
 
+  private sleep(delay: number): Promise<void> {
+    if (this.stopped) return Promise.resolve();
+    return new Promise<void>((resolve) => {
+      const done = () => {
+        this.sleepResolvers.delete(done);
+        resolve();
+      };
+      this.sleepResolvers.add(done);
+      this.later(done, delay);
+    });
+  }
+
   private async request(path: 'send' | 'getReceipts', body: unknown) {
+    const expoToken =
+      this.config?.get<string>('EXPO_ACCESS_TOKEN') ??
+      process.env.EXPO_ACCESS_TOKEN;
     const response = await fetch(`https://exp.host/--/api/v2/push/${path}`, {
-      method: 'POST', headers: { Accept: 'application/json', 'Content-Type': 'application/json', ...(process.env.EXPO_ACCESS_TOKEN ? { Authorization: `Bearer ${process.env.EXPO_ACCESS_TOKEN}` } : {}) },
+      method: 'POST', headers: { Accept: 'application/json', 'Content-Type': 'application/json', ...(expoToken ? { Authorization: `Bearer ${expoToken}` } : {}) },
       body: JSON.stringify(body), signal: AbortSignal.timeout(5000),
     });
     if (!response.ok) throw Object.assign(new Error('Expo request failed'), { retryable: response.status === 429 || response.status >= 500 });
@@ -125,7 +145,7 @@ export class NotificationsService implements OnModuleDestroy {
       } catch (error) {
         if ((error as { retryable?: boolean }).retryable === false) { this.logger.warn('Decision push request rejected.'); return; }
       }
-      if (attempt < 2) await new Promise<void>((resolve) => this.later(resolve, 1000 * 2 ** attempt));
+      if (attempt < 2) await this.sleep(1000 * 2 ** attempt);
     }
     this.logger.warn('Decision push delivery attempts exhausted.');
   }
@@ -134,5 +154,7 @@ export class NotificationsService implements OnModuleDestroy {
     this.stopped = true;
     for (const timer of this.timers) clearTimeout(timer);
     this.timers.clear();
+    for (const resolve of this.sleepResolvers) resolve();
+    this.sleepResolvers.clear();
   }
 }

@@ -1,5 +1,6 @@
 import { Controller, Get } from '@nestjs/common';
 import { SkipThrottle } from '@nestjs/throttler';
+import { ApiException } from '../common/api-exception.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 
 const HEALTH_CACHE_TTL_MS = 5_000;
@@ -25,7 +26,15 @@ export class HealthController {
             this.inflight = null;
           });
       }
-      await this.inflight;
+      try {
+        await this.inflight;
+      } catch {
+        throw new ApiException(
+          503,
+          'DATABASE_UNAVAILABLE',
+          'Database is unavailable.',
+        );
+      }
     }
     return { status: 'ok', database: 'reachable' };
   }

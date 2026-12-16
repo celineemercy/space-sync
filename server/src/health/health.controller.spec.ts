@@ -24,4 +24,15 @@ describe('HealthController', () => {
     await controller.check();
     expect(queryRaw).toHaveBeenCalledTimes(1);
   });
+
+  it('returns 503 DATABASE_UNAVAILABLE when the database probe fails', async () => {
+    const controller = new HealthController({
+      $queryRaw: vi.fn().mockRejectedValue(new Error('ECONNREFUSED')),
+    } as unknown as PrismaService);
+
+    await expect(controller.check()).rejects.toMatchObject({
+      status: 503,
+      response: { code: 'DATABASE_UNAVAILABLE' },
+    });
+  });
 });

@@ -30,12 +30,20 @@ export class ApiExceptionFilter implements ExceptionFilter {
       });
     }
 
+    const isBodyTooLarge =
+      typeof exception === 'object' &&
+      exception !== null &&
+      'type' in exception &&
+      (exception as { type?: unknown }).type === 'entity.too.large';
+
     const status =
       exception instanceof HttpException
         ? exception.getStatus()
-        : HttpStatus.INTERNAL_SERVER_ERROR;
+        : isBodyTooLarge
+          ? HttpStatus.PAYLOAD_TOO_LARGE
+          : HttpStatus.INTERNAL_SERVER_ERROR;
 
-    if (!(exception instanceof HttpException)) {
+    if (!(exception instanceof HttpException) && !isBodyTooLarge) {
       this.logger.error(
         `Unhandled error on ${request.method} ${request.route?.path ?? 'unmatched'}`,
         exception,
@@ -83,6 +91,10 @@ export class ApiExceptionFilter implements ExceptionFilter {
       );
     }
 
+    const isRoomPreviewUpload = /\/rooms\/[^/]+\/preview$/i.test(request.path);
+    const isReservationUpload =
+      request.path.endsWith('/reservations') && request.method === 'POST';
+
     response.status(status).json(
       structured ?? {
         statusCode: status,
@@ -92,7 +104,9 @@ export class ApiExceptionFilter implements ExceptionFilter {
             : status === HttpStatus.TOO_MANY_REQUESTS
               ? 'TOO_MANY_REQUESTS'
               : status === HttpStatus.PAYLOAD_TOO_LARGE
-                ? 'FILE_TOO_LARGE'
+                ? isBodyTooLarge
+                  ? 'PAYLOAD_TOO_LARGE'
+                  : 'FILE_TOO_LARGE'
                 : 'REQUEST_ERROR',
         message:
           status === HttpStatus.INTERNAL_SERVER_ERROR
@@ -100,7 +114,13 @@ export class ApiExceptionFilter implements ExceptionFilter {
             : status === HttpStatus.TOO_MANY_REQUESTS
               ? 'Too many requests. Please try again later.'
               : status === HttpStatus.PAYLOAD_TOO_LARGE
-                ? 'Attach one file up to 10 MB.'
+                ? isBodyTooLarge
+                  ? 'The request body is too large.'
+                  : isRoomPreviewUpload
+                    ? 'Attach one JPG, PNG, or WebP photo up to 5 MB.'
+                    : isReservationUpload
+                      ? 'Attach one file up to 10 MB.'
+                      : 'The uploaded payload is too large.'
                 : 'The request could not be completed.',
       },
     );
