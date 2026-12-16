@@ -2,11 +2,13 @@ import { useEffect, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { ErrorState, LoadingState } from "@/components/ui/async-state";
 import { OfflineBanner } from "@/components/ui/status-message";
-import { Colors, Radius, Shadows, Spacing, Typography } from "@/constants/theme";
+import { Radius, Shadows, Spacing, Typography } from "@/constants/theme";
 import { toCampusLabel } from "@/lib/date-time";
+import { useTheme } from "@/providers/theme-provider";
 import { useRoomSchedule } from "./schedule-queries";
 
 export function RoomScheduleSection({ roomId }: { roomId: string }) {
+  const { colors } = useTheme();
   const query = useRoomSchedule(roomId);
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
   const [now, setNow] = useState(Date.now);
@@ -40,11 +42,20 @@ export function RoomScheduleSection({ roomId }: { roomId: string }) {
   };
 
   return (
-    <View style={[styles.section, Shadows.card]}>
+    <View
+      style={[
+        styles.section,
+        Shadows.card,
+        { backgroundColor: colors.surface, borderColor: colors.border },
+      ]}
+    >
       <View style={styles.header}>
-        <Text style={styles.title}>Availability calendar</Text>
-        <Text style={styles.caption}>
-          Classes, confirmed bookings, and pending holds for the next seven days · Asia/Jakarta
+        <Text style={[styles.title, { color: colors.text }]}>
+          Availability calendar
+        </Text>
+        <Text style={[styles.caption, { color: colors.textMuted }]}>
+          Classes, confirmed bookings, and pending holds for the next seven days
+          · Asia/Jakarta
         </Text>
       </View>
 
@@ -75,12 +86,32 @@ export function RoomScheduleSection({ roomId }: { roomId: string }) {
                   accessibilityLabel={`${shortDay(schedule.date)}, ${count} scheduled events`}
                   accessibilityState={{ selected: active }}
                   onPress={() => setSelectedDate(schedule.date)}
-                  style={[styles.dayButton, active && styles.activeDay]}
+                  style={[
+                    styles.dayButton,
+                    {
+                      borderColor: active
+                        ? colors.primary
+                        : colors.borderStrong,
+                      backgroundColor: active
+                        ? colors.primary
+                        : colors.surface,
+                    },
+                  ]}
                 >
-                  <Text style={[styles.dayText, active && styles.activeText]}>
+                  <Text
+                    style={[
+                      styles.dayText,
+                      { color: active ? "#FFFFFF" : colors.text },
+                    ]}
+                  >
                     {shortDay(schedule.date)}
                   </Text>
-                  <Text style={[styles.dayCount, active && styles.activeSubtext]}>
+                  <Text
+                    style={[
+                      styles.dayCount,
+                      { color: active ? "#DBEAFE" : colors.textMuted },
+                    ]}
+                  >
                     {count ? `${count} busy` : "Open"}
                   </Text>
                 </Pressable>
@@ -88,8 +119,12 @@ export function RoomScheduleSection({ roomId }: { roomId: string }) {
             })}
           </ScrollView>
 
-          <View style={styles.details}>
-            <Text style={styles.date}>{fullDay(selected.schedule.date)}</Text>
+          <View
+            style={[styles.details, { backgroundColor: colors.surfaceMuted }]}
+          >
+            <Text style={[styles.date, { color: colors.text }]}>
+              {fullDay(selected.schedule.date)}
+            </Text>
             {selected.stale ? (
               <OfflineBanner updatedAt={selected.updatedAt} />
             ) : null}
@@ -99,25 +134,31 @@ export function RoomScheduleSection({ roomId }: { roomId: string }) {
                   <View
                     style={[
                       styles.dot,
-                      item.kind === "class"
-                        ? styles.classDot
-                        : item.kind === "pending"
-                          ? styles.pendingDot
-                          : styles.bookingDot,
+                      {
+                        backgroundColor:
+                          item.kind === "class"
+                            ? colors.accent
+                            : item.kind === "pending"
+                              ? colors.warning
+                              : colors.primary,
+                      },
                     ]}
                   />
-                  <Text style={styles.eventText}>
+                  <Text
+                    style={[styles.eventText, { color: colors.textSecondary }]}
+                  >
                     {item.kind === "class"
                       ? "Class schedule"
                       : item.kind === "pending"
                         ? "Pending request"
                         : "Confirmed reservation"}{" "}
-                    · {toCampusLabel(item.startsAt)} – {toCampusLabel(item.endsAt)}
+                    · {toCampusLabel(item.startsAt)} –{" "}
+                    {toCampusLabel(item.endsAt)}
                   </Text>
                 </View>
               ))
             ) : (
-              <Text style={styles.caption}>
+              <Text style={[styles.caption, { color: colors.textMuted }]}>
                 No classes or confirmed bookings listed for this day.
               </Text>
             )}
@@ -125,8 +166,9 @@ export function RoomScheduleSection({ roomId }: { roomId: string }) {
         </>
       ) : null}
 
-      <Text style={styles.note}>
-        Refreshes every 5 minutes. Verify availability before submitting a request.
+      <Text style={[styles.note, { color: colors.textMuted }]}>
+        Refreshes every 5 minutes. Verify availability before submitting a
+        request.
       </Text>
     </View>
   );
@@ -134,16 +176,14 @@ export function RoomScheduleSection({ roomId }: { roomId: string }) {
 
 const styles = StyleSheet.create({
   section: {
-    backgroundColor: Colors.surface,
     borderRadius: Radius.lg,
     borderWidth: 1,
-    borderColor: Colors.border,
     padding: Spacing.lg,
     gap: Spacing.md,
   },
   header: { gap: 2 },
-  title: { ...Typography.title, color: Colors.text },
-  caption: { ...Typography.caption, color: Colors.textMuted },
+  title: { ...Typography.title },
+  caption: { ...Typography.caption },
   days: { gap: Spacing.sm, paddingVertical: 2 },
   dayButton: {
     minWidth: 78,
@@ -154,29 +194,17 @@ const styles = StyleSheet.create({
     paddingHorizontal: Spacing.sm,
     borderRadius: Radius.md,
     borderWidth: 1,
-    borderColor: Colors.borderStrong,
-    backgroundColor: Colors.surface,
   },
-  activeDay: {
-    backgroundColor: Colors.primary,
-    borderColor: Colors.primary,
-  },
-  dayText: { ...Typography.label, color: Colors.text },
-  dayCount: { ...Typography.caption, color: Colors.textMuted },
-  activeText: { color: "#FFFFFF" },
-  activeSubtext: { color: "#DBEAFE" },
+  dayText: { ...Typography.label },
+  dayCount: { ...Typography.caption },
   details: {
     gap: Spacing.sm,
     padding: Spacing.md,
-    backgroundColor: Colors.surfaceMuted,
     borderRadius: Radius.md,
   },
-  date: { ...Typography.bodyStrong, color: Colors.text },
+  date: { ...Typography.bodyStrong },
   eventRow: { flexDirection: "row", alignItems: "center", gap: Spacing.sm },
   dot: { width: 8, height: 8, borderRadius: 4 },
-  classDot: { backgroundColor: Colors.accent },
-  bookingDot: { backgroundColor: Colors.primary },
-  pendingDot: { backgroundColor: Colors.warning },
-  eventText: { flex: 1, ...Typography.caption, color: Colors.textSecondary },
-  note: { ...Typography.caption, color: Colors.textMuted },
+  eventText: { flex: 1, ...Typography.caption },
+  note: { ...Typography.caption },
 });

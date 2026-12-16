@@ -1,5 +1,6 @@
 import { StyleSheet, Text, View } from "react-native";
-import { Colors, Radius, Spacing, Typography } from "@/constants/theme";
+import { Radius, Spacing, Typography } from "@/constants/theme";
+import { useTheme } from "@/providers/theme-provider";
 import type { RoomStatus } from "@/types/domain";
 
 export function roomStatusLabel(status?: RoomStatus): string {
@@ -15,39 +16,36 @@ export function RoomStatusBadge({
   status?: RoomStatus;
   label?: string;
 }) {
+  const { colors } = useTheme();
   const isMaintenance = status === "MAINTENANCE";
   const isDisabled = status === "DISABLED";
+  const palette = isMaintenance
+    ? {
+        bg: colors.warningSurface,
+        border: colors.warningBorder,
+        fg: colors.warning,
+      }
+    : isDisabled
+      ? {
+          bg: colors.dangerSurface,
+          border: colors.dangerBorder,
+          fg: colors.danger,
+        }
+      : {
+          bg: colors.successSurface,
+          border: colors.successBorder,
+          fg: colors.success,
+        };
+
   return (
     <View
       style={[
         styles.badge,
-        isMaintenance
-          ? styles.maintenance
-          : isDisabled
-            ? styles.disabled
-            : styles.active,
+        { backgroundColor: palette.bg, borderColor: palette.border },
       ]}
     >
-      <View
-        style={[
-          styles.dot,
-          isMaintenance
-            ? styles.maintenanceDot
-            : isDisabled
-              ? styles.disabledDot
-              : styles.activeDot,
-        ]}
-      />
-      <Text
-        style={[
-          styles.text,
-          isMaintenance
-            ? styles.maintenanceText
-            : isDisabled
-              ? styles.disabledText
-              : styles.activeText,
-        ]}
-      >
+      <View style={[styles.dot, { backgroundColor: palette.fg }]} />
+      <Text style={[styles.text, { color: palette.fg }]}>
         {label ?? roomStatusLabel(status)}
       </Text>
     </View>
@@ -66,22 +64,4 @@ const styles = StyleSheet.create({
   },
   dot: { width: 6, height: 6, borderRadius: 3 },
   text: { ...Typography.caption },
-  active: {
-    backgroundColor: Colors.successSurface,
-    borderColor: Colors.successBorder,
-  },
-  activeDot: { backgroundColor: Colors.success },
-  activeText: { color: Colors.success },
-  maintenance: {
-    backgroundColor: Colors.warningSurface,
-    borderColor: Colors.warningBorder,
-  },
-  maintenanceDot: { backgroundColor: Colors.warning },
-  maintenanceText: { color: Colors.warning },
-  disabled: {
-    backgroundColor: Colors.dangerSurface,
-    borderColor: Colors.dangerBorder,
-  },
-  disabledDot: { backgroundColor: Colors.danger },
-  disabledText: { color: Colors.danger },
 });

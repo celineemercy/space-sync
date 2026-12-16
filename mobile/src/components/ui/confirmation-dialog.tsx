@@ -1,8 +1,9 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { Modal, Pressable, StyleSheet, Text, View } from "react-native";
-import { Colors, Radius, Spacing, Typography } from "@/constants/theme";
+import { Radius, Spacing, Typography } from "@/constants/theme";
 import { AppButton } from "@/components/ui/app-button";
 import { StatusMessage } from "@/components/ui/status-message";
+import { useTheme } from "@/providers/theme-provider";
 
 type Props = {
   visible: boolean;
@@ -29,6 +30,7 @@ export function ConfirmationDialog({
   onConfirm,
   onClose,
 }: Props) {
+  const { colors } = useTheme();
   const danger = tone === "danger";
 
   return (
@@ -46,22 +48,31 @@ export function ConfirmationDialog({
           onPress={onClose}
           style={StyleSheet.absoluteFill}
         />
-        <View accessibilityViewIsModal style={styles.card}>
+        <View
+          accessibilityViewIsModal
+          style={[styles.card, { backgroundColor: colors.surface }]}
+        >
           <View
             style={[
               styles.iconContainer,
-              danger && styles.dangerIconContainer,
+              {
+                backgroundColor: danger
+                  ? colors.dangerSurface
+                  : colors.successSurface,
+              },
             ]}
           >
             <Ionicons
-              color={danger ? Colors.danger : Colors.primary}
+              color={danger ? colors.danger : colors.primary}
               name={danger ? "alert-circle" : "checkmark-circle"}
               size={30}
             />
           </View>
           <View style={styles.copy}>
-            <Text style={styles.title}>{title}</Text>
-            <Text style={styles.description}>{description}</Text>
+            <Text style={[styles.title, { color: colors.text }]}>{title}</Text>
+            <Text style={[styles.description, { color: colors.textMuted }]}>
+              {description}
+            </Text>
           </View>
           {error ? <StatusMessage error={error} /> : null}
           <View style={styles.actions}>
@@ -99,7 +110,6 @@ const styles = StyleSheet.create({
     maxWidth: 420,
     padding: Spacing.xl,
     borderRadius: 24,
-    backgroundColor: Colors.surface,
     gap: Spacing.lg,
     shadowColor: "#000000",
     shadowOpacity: 0.18,
@@ -113,12 +123,10 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     borderRadius: Radius.lg,
-    backgroundColor: Colors.successSurface,
   },
-  dangerIconContainer: { backgroundColor: Colors.dangerSurface },
   copy: { gap: Spacing.sm },
-  title: { ...Typography.headline, color: Colors.text },
-  description: { ...Typography.body, color: Colors.textMuted },
+  title: { ...Typography.headline },
+  description: { ...Typography.body },
   actions: { flexDirection: "row", gap: Spacing.md },
   action: { flex: 1 },
 });

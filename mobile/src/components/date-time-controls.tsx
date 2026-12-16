@@ -4,8 +4,9 @@ import DateTimePicker, {
 } from "@react-native-community/datetimepicker";
 import { useMemo, useState } from "react";
 import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
-import { Colors, Radius, Spacing, Typography } from "@/constants/theme";
+import { Radius, Spacing, Typography } from "@/constants/theme";
 import { campusTodayStart } from "@/lib/date-time";
+import { useTheme } from "@/providers/theme-provider";
 
 type Picker = "date" | "start" | "end" | null;
 
@@ -18,10 +19,9 @@ function formatReadableDate(value: Date) {
 }
 
 function formatReadableTime(value: Date) {
-  return value.toLocaleTimeString([], {
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+  const hours = String(value.getHours()).padStart(2, "0");
+  const minutes = String(value.getMinutes()).padStart(2, "0");
+  return `${hours}:${minutes} WIB`;
 }
 
 export function DateTimeControls({
@@ -39,6 +39,7 @@ export function DateTimeControls({
   onStartChange: (value: Date) => void;
   onEndChange: (value: Date) => void;
 }) {
+  const { colors } = useTheme();
   const [picker, setPicker] = useState<Picker>(null);
   const minDate = useMemo(() => campusTodayStart(), []);
 
@@ -86,6 +87,7 @@ export function DateTimeControls({
               picker === "date" ? date : picker === "start" ? startsAt : endsAt
             }
             mode={picker === "date" ? "date" : "time"}
+            is24Hour
             display="default"
             minimumDate={picker === "date" ? minDate : undefined}
             onChange={handleChange}
@@ -96,7 +98,9 @@ export function DateTimeControls({
               onPress={() => setPicker(null)}
               style={styles.doneButton}
             >
-              <Text style={styles.doneLabel}>Done</Text>
+              <Text style={[styles.doneLabel, { color: colors.primary }]}>
+                Done
+              </Text>
             </Pressable>
           ) : null}
         </View>
@@ -116,17 +120,29 @@ function PickerButton({
   value: string;
   onPress: () => void;
 }) {
+  const { colors } = useTheme();
   return (
     <View style={styles.field}>
-      <Text style={styles.label}>{label}</Text>
+      <Text style={[styles.label, { color: colors.textSecondary }]}>
+        {label}
+      </Text>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={`${label}, ${value}`}
         onPress={onPress}
-        style={({ pressed }) => [styles.button, pressed && styles.pressed]}
+        style={({ pressed }) => [
+          styles.button,
+          {
+            borderColor: pressed ? colors.primary : colors.borderStrong,
+            backgroundColor: pressed ? colors.primarySurface : colors.surface,
+          },
+        ]}
       >
-        <Ionicons name={icon} size={17} color={Colors.primary} />
-        <Text numberOfLines={1} style={styles.value}>
+        <Ionicons name={icon} size={17} color={colors.primary} />
+        <Text
+          numberOfLines={1}
+          style={[styles.value, { color: colors.text }]}
+        >
           {value}
         </Text>
       </Pressable>
@@ -139,7 +155,7 @@ const styles = StyleSheet.create({
   row: { flexDirection: "row", gap: Spacing.md },
   flex: { flex: 1 },
   field: { gap: 6 },
-  label: { ...Typography.label, color: Colors.textSecondary },
+  label: { ...Typography.label },
   button: {
     flexDirection: "row",
     alignItems: "center",
@@ -147,16 +163,13 @@ const styles = StyleSheet.create({
     minHeight: 46,
     paddingHorizontal: Spacing.md,
     borderWidth: 1,
-    borderColor: Colors.borderStrong,
     borderRadius: Radius.md,
-    backgroundColor: Colors.surface,
   },
-  pressed: { backgroundColor: Colors.primarySurface, borderColor: Colors.primary },
-  value: { ...Typography.bodyStrong, color: Colors.text, flexShrink: 1 },
+  value: { ...Typography.bodyStrong, flexShrink: 1 },
   doneButton: {
     alignSelf: "flex-end",
     paddingHorizontal: Spacing.md,
     paddingVertical: Spacing.sm,
   },
-  doneLabel: { ...Typography.label, color: Colors.primary },
+  doneLabel: { ...Typography.label },
 });

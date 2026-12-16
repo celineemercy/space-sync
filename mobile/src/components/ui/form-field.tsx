@@ -8,7 +8,8 @@ import {
   View,
   type TextInputProps,
 } from "react-native";
-import { Colors, Radius, Spacing, Typography } from "@/constants/theme";
+import { Radius, Spacing, Typography } from "@/constants/theme";
+import { useTheme } from "@/providers/theme-provider";
 
 type Props = TextInputProps & { label: string; error?: string };
 
@@ -20,18 +21,24 @@ export function FormField({
   multiline,
   ...props
 }: Props) {
+  const { colors } = useTheme();
   const errorId = `${useId()}-error`;
   const [hidden, setHidden] = useState(Boolean(secureTextEntry));
   const showToggle = Boolean(secureTextEntry);
 
   return (
     <View style={styles.wrapper}>
-      <Text style={styles.label}>{label}</Text>
+      <Text style={[styles.label, { color: colors.textSecondary }]}>
+        {label}
+      </Text>
       <View
         style={[
           styles.inputWrap,
+          {
+            borderColor: error ? colors.danger : colors.borderStrong,
+            backgroundColor: colors.surface,
+          },
           multiline && styles.multilineWrap,
-          error && styles.inputError,
         ]}
       >
         <TextInput
@@ -40,10 +47,11 @@ export function FormField({
           aria-describedby={error ? errorId : undefined}
           aria-invalid={Boolean(error)}
           multiline={multiline}
-          placeholderTextColor={Colors.textMuted}
+          placeholderTextColor={colors.textMuted}
           secureTextEntry={showToggle ? hidden : false}
           style={[
             styles.input,
+            { color: colors.text },
             multiline && styles.multilineInput,
             style,
           ]}
@@ -59,13 +67,17 @@ export function FormField({
             <Ionicons
               name={hidden ? "eye-outline" : "eye-off-outline"}
               size={20}
-              color={Colors.textMuted}
+              color={colors.textMuted}
             />
           </Pressable>
         ) : null}
       </View>
       {error ? (
-        <Text nativeID={errorId} accessibilityLiveRegion="polite" style={styles.error}>
+        <Text
+          nativeID={errorId}
+          accessibilityLiveRegion="polite"
+          style={[styles.error, { color: colors.danger }]}
+        >
           {error}
         </Text>
       ) : null}
@@ -75,15 +87,13 @@ export function FormField({
 
 const styles = StyleSheet.create({
   wrapper: { gap: 6 },
-  label: { ...Typography.label, color: Colors.textSecondary },
+  label: { ...Typography.label },
   inputWrap: {
     flexDirection: "row",
     alignItems: "center",
     minHeight: 46,
     borderWidth: 1,
-    borderColor: Colors.borderStrong,
     borderRadius: Radius.md,
-    backgroundColor: Colors.surface,
     paddingHorizontal: Spacing.md,
   },
   multilineWrap: {
@@ -93,7 +103,6 @@ const styles = StyleSheet.create({
   },
   input: {
     flex: 1,
-    color: Colors.text,
     paddingVertical: Spacing.sm,
     ...Typography.body,
   },
@@ -107,6 +116,5 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     alignItems: "center",
   },
-  inputError: { borderColor: Colors.danger },
-  error: { ...Typography.caption, color: Colors.danger },
+  error: { ...Typography.caption },
 });

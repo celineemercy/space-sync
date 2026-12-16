@@ -1,13 +1,15 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { Colors, Radius, Spacing, Typography } from "@/constants/theme";
+import { Radius, Spacing, Typography } from "@/constants/theme";
+import { useTheme } from "@/providers/theme-provider";
 
 type Props = {
   title: string;
   description?: string;
   accountLabel?: string;
   actionLabel?: string;
+  actionAccessibilityLabel?: string;
   actionIcon?: keyof typeof Ionicons.glyphMap;
   onAction?: () => void;
 };
@@ -16,18 +18,30 @@ export function AppHeader({
   title,
   description,
   actionLabel,
+  actionAccessibilityLabel,
   actionIcon = "log-out-outline",
   onAction,
 }: Props) {
+  const { colors } = useTheme();
+
   return (
-    <SafeAreaView edges={["top"]} style={styles.safeArea}>
-      <View style={styles.header}>
+    <SafeAreaView
+      edges={["top"]}
+      style={[
+        styles.safeArea,
+        { backgroundColor: colors.surface, borderBottomColor: colors.border },
+      ]}
+    >
+      <View style={[styles.header, { backgroundColor: colors.surface }]}>
         <View style={styles.titleBlock}>
-          <Text numberOfLines={1} style={styles.title}>
+          <Text numberOfLines={1} style={[styles.title, { color: colors.text }]}>
             {title}
           </Text>
           {description ? (
-            <Text numberOfLines={1} style={styles.description}>
+            <Text
+              numberOfLines={1}
+              style={[styles.description, { color: colors.textMuted }]}
+            >
               {description}
             </Text>
           ) : null}
@@ -35,15 +49,21 @@ export function AppHeader({
         {actionLabel && onAction ? (
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={actionLabel}
+            accessibilityLabel={actionAccessibilityLabel ?? actionLabel}
             onPress={onAction}
             style={({ pressed }) => [
               styles.action,
+              {
+                backgroundColor: colors.primarySurface,
+                borderColor: colors.primaryBorder,
+              },
               pressed && styles.actionPressed,
             ]}
           >
-            <Ionicons name={actionIcon} color={Colors.primary} size={17} />
-            <Text style={styles.actionLabel}>{actionLabel}</Text>
+            <Ionicons name={actionIcon} color={colors.primary} size={17} />
+            <Text style={[styles.actionLabel, { color: colors.primary }]}>
+              {actionLabel}
+            </Text>
           </Pressable>
         ) : null}
       </View>
@@ -53,23 +73,23 @@ export function AppHeader({
 
 const styles = StyleSheet.create({
   safeArea: {
-    backgroundColor: Colors.surface,
     borderBottomWidth: 1,
-    borderBottomColor: Colors.border,
   },
   header: {
+    width: "100%",
+    maxWidth: 760,
+    alignSelf: "center",
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    backgroundColor: Colors.surface,
     paddingHorizontal: Spacing.lg,
     paddingTop: Spacing.md,
     paddingBottom: Spacing.md,
     gap: Spacing.md,
   },
   titleBlock: { flex: 1, gap: 2 },
-  title: { ...Typography.headline, color: Colors.text },
-  description: { ...Typography.caption, color: Colors.textMuted },
+  title: { ...Typography.headline },
+  description: { ...Typography.caption },
   action: {
     flexDirection: "row",
     alignItems: "center",
@@ -77,10 +97,8 @@ const styles = StyleSheet.create({
     minHeight: 40,
     paddingHorizontal: Spacing.md,
     borderRadius: Radius.pill,
-    backgroundColor: Colors.primarySurface,
     borderWidth: 1,
-    borderColor: Colors.primaryBorder,
   },
   actionPressed: { opacity: 0.78 },
-  actionLabel: { ...Typography.label, color: Colors.primary },
+  actionLabel: { ...Typography.label },
 });

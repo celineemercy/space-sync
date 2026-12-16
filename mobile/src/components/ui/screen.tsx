@@ -1,6 +1,7 @@
 import {
   KeyboardAvoidingView,
   Platform,
+  RefreshControl,
   ScrollView,
   StyleSheet,
   View,
@@ -8,7 +9,8 @@ import {
   type ViewStyle,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { Colors, Spacing } from "@/constants/theme";
+import { Spacing } from "@/constants/theme";
+import { useTheme } from "@/providers/theme-provider";
 
 type Props = {
   children: React.ReactNode;
@@ -16,6 +18,8 @@ type Props = {
   style?: StyleProp<ViewStyle>;
   contentContainerStyle?: StyleProp<ViewStyle>;
   bottomInset?: boolean;
+  refreshing?: boolean;
+  onRefresh?: () => void;
 };
 
 export function Screen({
@@ -24,18 +28,40 @@ export function Screen({
   style,
   contentContainerStyle,
   bottomInset = true,
+  refreshing = false,
+  onRefresh,
 }: Props) {
+  const { colors } = useTheme();
+
   return (
-    <SafeAreaView edges={bottomInset ? ["bottom"] : []} style={styles.safe}>
+    <SafeAreaView
+      edges={bottomInset ? ["bottom"] : []}
+      style={[styles.safe, { backgroundColor: colors.background }]}
+    >
       <KeyboardAvoidingView
-        behavior={Platform.OS === "ios" ? "padding" : undefined}
+        behavior={Platform.OS === "ios" ? "padding" : "height"}
+        keyboardVerticalOffset={Platform.OS === "ios" ? 0 : 24}
         style={styles.flex}
       >
         {scroll ? (
           <ScrollView
             keyboardDismissMode="on-drag"
             keyboardShouldPersistTaps="handled"
-            contentContainerStyle={[styles.content, style, contentContainerStyle]}
+            refreshControl={
+              onRefresh ? (
+                <RefreshControl
+                  refreshing={refreshing}
+                  onRefresh={onRefresh}
+                  tintColor={colors.primary}
+                  colors={[colors.primary]}
+                />
+              ) : undefined
+            }
+            contentContainerStyle={[
+              styles.content,
+              style,
+              contentContainerStyle,
+            ]}
           >
             {children}
           </ScrollView>
@@ -48,7 +74,7 @@ export function Screen({
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: Colors.background },
+  safe: { flex: 1 },
   content: {
     width: "100%",
     maxWidth: 760,

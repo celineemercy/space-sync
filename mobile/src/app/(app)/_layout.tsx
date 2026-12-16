@@ -2,11 +2,13 @@ import { Redirect, Stack } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { ActivityIndicator, StyleSheet, View } from "react-native";
 import { AuthGateScreen } from "@/components/auth/auth-gate-screen";
-import { Colors, Typography } from "@/constants/theme";
+import { Typography } from "@/constants/theme";
 import { DecisionNotificationNavigation } from "@/features/notifications/decision-notification-navigation";
 import { useAuth } from "@/providers/auth-provider";
+import { useTheme } from "@/providers/theme-provider";
 
 export default function AppLayout() {
+  const { colors, resolvedScheme } = useTheme();
   const {
     isAuthenticated,
     user,
@@ -21,8 +23,8 @@ export default function AppLayout() {
 
   if (isRestoring) {
     return (
-      <View style={styles.center}>
-        <ActivityIndicator color={Colors.primary} size="large" />
+      <View style={[styles.center, { backgroundColor: colors.background }]}>
+        <ActivityIndicator color={colors.primary} size="large" />
       </View>
     );
   }
@@ -55,14 +57,15 @@ export default function AppLayout() {
 
   return (
     <>
-      <StatusBar style="dark" />
+      <StatusBar style={resolvedScheme === "dark" ? "light" : "dark"} />
       <DecisionNotificationNavigation />
       <Stack
         screenOptions={{
-          headerStyle: { backgroundColor: Colors.surface },
-          headerTintColor: Colors.text,
-          headerTitleStyle: { ...Typography.title, color: Colors.text },
+          headerStyle: { backgroundColor: colors.surface },
+          headerTintColor: colors.text,
+          headerTitleStyle: { ...Typography.title, color: colors.text },
           headerShadowVisible: true,
+          contentStyle: { backgroundColor: colors.background },
         }}
       >
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
@@ -108,6 +111,5 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: Colors.background,
   },
 });

@@ -1,19 +1,23 @@
 import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
 import { AppButton } from "@/components/ui/app-button";
 import { StatusMessage } from "@/components/ui/status-message";
-import { Colors, Radius, Spacing, Typography } from "@/constants/theme";
+import { Radius, Spacing, Typography } from "@/constants/theme";
+import { useTheme } from "@/providers/theme-provider";
 
 export function LoadingState({ label = "Loading..." }: { label?: string }) {
+  const { colors } = useTheme();
   return (
     <View
       accessibilityLabel={label}
       accessibilityLiveRegion="polite"
       accessibilityRole="progressbar"
-      style={styles.loading}
+      style={[styles.loading, { backgroundColor: colors.surface }]}
       testID="loading-state"
     >
-      <ActivityIndicator color={Colors.primary} size="large" />
-      <Text style={styles.loadingText}>{label}</Text>
+      <ActivityIndicator color={colors.primary} size="large" />
+      <Text style={[styles.loadingText, { color: colors.textMuted }]}>
+        {label}
+      </Text>
     </View>
   );
 }
@@ -43,11 +47,10 @@ export function ErrorState({
 const styles = StyleSheet.create({
   loading: {
     alignItems: "center",
-    backgroundColor: Colors.surface,
     borderRadius: Radius.lg,
     gap: Spacing.md,
     padding: Spacing.xl,
   },
-  loadingText: { ...Typography.body, color: Colors.textMuted },
+  loadingText: { ...Typography.body },
   error: { gap: Spacing.md },
 });

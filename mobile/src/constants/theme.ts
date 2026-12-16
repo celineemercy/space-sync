@@ -1,4 +1,4 @@
-export const Colors = {
+export const LightColors = {
   background: "#F8FAFC",
   surface: "#FFFFFF",
   surfaceMuted: "#F1F5F9",
@@ -25,6 +25,42 @@ export const Colors = {
   neutral: "#475569",
   neutralSurface: "#F1F5F9",
 } as const;
+
+export const DarkColors = {
+  background: "#0B1120",
+  surface: "#111A2E",
+  surfaceMuted: "#1A253C",
+  primary: "#3B82F6",
+  primaryPressed: "#2563EB",
+  primarySurface: "#172554",
+  primaryBorder: "#1E40AF",
+  accent: "#818CF8",
+  accentSurface: "#1E1B4B",
+  text: "#F8FAFC",
+  textSecondary: "#CBD5E1",
+  textMuted: "#94A3B8",
+  border: "#1E293B",
+  borderStrong: "#334155",
+  success: "#34D399",
+  successSurface: "#064E3B",
+  successBorder: "#065F46",
+  warning: "#FBBF24",
+  warningSurface: "#451A03",
+  warningBorder: "#78350F",
+  danger: "#F87171",
+  dangerSurface: "#450A0A",
+  dangerBorder: "#7F1D1D",
+  neutral: "#CBD5E1",
+  neutralSurface: "#1E293B",
+} as const;
+
+export type ThemeColors = {
+  [K in keyof typeof LightColors]: string;
+};
+
+export type ThemeMode = "system" | "light" | "dark";
+
+export const Colors = LightColors;
 
 export const Shadows = {
   card: {

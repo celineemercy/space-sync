@@ -1,7 +1,8 @@
 import { useMemo, type ChangeEvent, type CSSProperties } from "react";
 import { StyleSheet, Text, View } from "react-native";
-import { Colors, Spacing, Typography } from "@/constants/theme";
+import { Spacing, Typography } from "@/constants/theme";
 import { campusTodayStart } from "@/lib/date-time";
+import { useTheme } from "@/providers/theme-provider";
 
 type Props = {
   date: Date;
@@ -102,9 +103,26 @@ function WebPicker({
   min?: string;
   onChange: (event: ChangeEvent<HTMLInputElement>) => void;
 }) {
+  const { colors, resolvedScheme } = useTheme();
+  const inputStyle: CSSProperties = {
+    height: 48,
+    minHeight: 48,
+    maxHeight: 48,
+    flex: "0 0 48px",
+    boxSizing: "border-box",
+    width: "100%",
+    padding: `0 ${Spacing.md}px`,
+    border: `1px solid ${colors.borderStrong}`,
+    borderRadius: 12,
+    background: colors.surface,
+    color: colors.text,
+    colorScheme: resolvedScheme,
+    ...Typography.body,
+  };
+
   return (
     <View style={styles.field}>
-      <Text style={styles.label}>{label}</Text>
+      <Text style={[styles.label, { color: colors.text }]}>{label}</Text>
       <input
         aria-label={label}
         type={type}
@@ -117,25 +135,10 @@ function WebPicker({
   );
 }
 
-const inputStyle: CSSProperties = {
-  height: 48,
-  minHeight: 48,
-  maxHeight: 48,
-  flex: "0 0 48px",
-  boxSizing: "border-box",
-  width: "100%",
-  padding: `0 ${Spacing.md}px`,
-  border: `1px solid ${Colors.border}`,
-  borderRadius: 12,
-  background: Colors.surface,
-  color: Colors.text,
-  ...Typography.body,
-};
-
 const styles = StyleSheet.create({
   group: { gap: Spacing.md },
   row: { flexDirection: "row", gap: Spacing.md },
   flex: { flex: 1 },
   field: { gap: Spacing.xs },
-  label: { ...Typography.label, color: Colors.text },
+  label: { ...Typography.label },
 });
