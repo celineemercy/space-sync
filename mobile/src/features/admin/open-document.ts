@@ -42,8 +42,9 @@ export async function openPermissionDocument(
   token: string | null | undefined,
   id: string,
   mime: string,
+  privatePath?: string,
 ) {
-  const url = `${getApiBaseUrl()}/reservations/${encodeURIComponent(id)}/document`;
+  const url = `${getApiBaseUrl()}${privatePath ?? `/reservations/${encodeURIComponent(id)}/document`}`;
   if (Platform.OS === "web") {
     if (isWebProtectedBlocked()) {
       throw new Error("Logout belum selesai — coba lagi");
