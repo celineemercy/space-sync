@@ -2,7 +2,6 @@ import { Injectable } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { createReadStream, type ReadStream } from 'node:fs';
 import {
-  chmod,
   mkdir,
   open,
   readdir,
@@ -13,10 +12,13 @@ import {
   writeFile,
 } from 'node:fs/promises';
 import { extname, join, resolve, sep } from 'node:path';
+import sharp from 'sharp';
 import { ApiException } from '../common/api-exception.js';
 import { documentDirectory } from '../reservations/documents.service.js';
 
 export const MAX_ROOM_IMAGE_SIZE = 5 * 1024 * 1024;
+const MAX_ROOM_IMAGE_DIMENSION = 1600;
+const MAX_INPUT_PIXELS = 25_000_000;
 const BLOCKED_IMAGE_EXTENSIONS = new Set([
   '.html',
   '.htm',
@@ -191,34 +193,46 @@ export class RoomImagesService {
   }
 
   async save(file: Express.Multer.File) {
-    const mime = await this.validate(file);
+    await this.validate(file);
+    let sanitized: Buffer;
+    try {
+      const source = file.path ?? file.buffer;
+      sanitized = await sharp(source, {
+        failOn: 'error',
+        limitInputPixels: MAX_INPUT_PIXELS,
+      })
+        .rotate()
+        .resize({
+          width: MAX_ROOM_IMAGE_DIMENSION,
+          height: MAX_ROOM_IMAGE_DIMENSION,
+          fit: 'inside',
+          withoutEnlargement: true,
+        })
+        .webp({ quality: 82 })
+        .toBuffer();
+    } catch {
+      throw new ApiException(
+        400,
+        'INVALID_ROOM_IMAGE',
+        'The attached image is incomplete or cannot be processed.',
+      );
+    }
+
     const key = randomUUID();
     const destination = join(this.directory, key);
+    const tempDestination = `${destination}.tmp-${randomUUID()}`;
     await mkdir(this.directory, { recursive: true, mode: 0o700 });
-    if (file.path) {
-      try {
-        await rename(file.path, destination);
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code === 'EXDEV') {
-          const tempDestination = `${destination}.tmp-${randomUUID()}`;
-          try {
-            const bytes = await readFile(file.path);
-            await writeFile(tempDestination, bytes, { flag: 'wx', mode: 0o600 });
-            await rename(tempDestination, destination);
-            await unlink(file.path).catch(() => undefined);
-          } catch (copyError) {
-            await unlink(tempDestination).catch(() => undefined);
-            throw copyError;
-          }
-        } else {
-          throw error;
-        }
-      }
-      await chmod(destination, 0o600).catch(() => undefined);
-    } else {
-      await writeFile(destination, file.buffer, { flag: 'wx', mode: 0o600 });
+    try {
+      await writeFile(tempDestination, sanitized, { flag: 'wx', mode: 0o600 });
+      await rename(tempDestination, destination);
+    } catch (error) {
+      await unlink(tempDestination).catch(() => undefined);
+      throw error;
     }
-    return { imageKey: key, imageMime: mime, imageUpdatedAt: new Date() };
+    if (file.path) {
+      await unlink(file.path).catch(() => undefined);
+    }
+    return { imageKey: key, imageMime: 'image/webp', imageUpdatedAt: new Date() };
   }
 
   private resolveKeyPath(key: string): string {
