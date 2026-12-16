@@ -215,7 +215,20 @@ export async function initializeDatabase() {
 
 export async function cacheRooms(rooms: Room[]) {
   const local = localStore();
-  safeSetItem(local, ROOMS_KEY, JSON.stringify(rooms));
+  const previous = parseArray<Room>(safeGetItem(local, ROOMS_KEY));
+  const preservedImages = new Map(
+    previous
+      .filter((item) => Array.isArray(item.images) && item.images.length > 0)
+      .map((item) => [item.id, item.images!]),
+  );
+  const merged = rooms.map((room) =>
+    room.images !== undefined
+      ? room
+      : preservedImages.has(room.id)
+        ? { ...room, images: preservedImages.get(room.id) }
+        : room,
+  );
+  safeSetItem(local, ROOMS_KEY, JSON.stringify(merged));
   safeSetItem(local, ROOMS_UPDATED_AT_KEY, new Date().toISOString());
 }
 
@@ -323,6 +336,14 @@ export async function clearAllCachedUserData() {
       local.removeItem(key);
     }
   }
+}
+
+export async function getPreference(key: string): Promise<string | null> {
+  return safeGetItem(localStore(), `space-sync.pref:${key}`);
+}
+
+export async function setPreference(key: string, value: string): Promise<void> {
+  safeSetItem(localStore(), `space-sync.pref:${key}`, value);
 }
 
 const privateTools = new Map<string, { value: unknown; updatedAt: string }>();

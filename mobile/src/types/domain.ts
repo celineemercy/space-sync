@@ -29,6 +29,7 @@ export type Room = {
   status?: RoomStatus;
   statusNote?: string | null;
   previewImageUrl?: string | null;
+  imageCount?: number;
   images?: RoomImage[];
   facilities: Facility[];
 };

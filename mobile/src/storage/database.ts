@@ -14,10 +14,13 @@ import {
   encryptCachePayload,
 } from "@/storage/cache-crypto";
 
-const databasePromise = SQLite.openDatabaseAsync("space-sync.db");
+let databasePromise: Promise<SQLite.SQLiteDatabase> | null = null;
 let transactionQueue: Promise<unknown> = Promise.resolve();
 
 export function getDatabase(): Promise<SQLite.SQLiteDatabase> {
+  if (!databasePromise) {
+    databasePromise = SQLite.openDatabaseAsync("space-sync.db");
+  }
   return databasePromise;
 }
 
@@ -116,7 +119,7 @@ export async function cacheRoomSchedule(
   schedule: RoomSchedule,
   updatedAt = new Date().toISOString(),
 ) {
-  const database = await databasePromise;
+  const database = await getDatabase();
   await pruneExpiredRoomSchedules(database);
   if (date < campusToday()) return;
   await database.runAsync(
@@ -131,7 +134,7 @@ export async function cacheRoomSchedules(
   schedules: RoomSchedule[],
   updatedAt = new Date().toISOString(),
 ) {
-  const database = await databasePromise;
+  const database = await getDatabase();
   const today = campusToday();
   await runSerializedTransaction(database, async (tx) => {
     await tx.runAsync(
@@ -153,7 +156,7 @@ export async function getCachedRoomSchedule(
   roomId: string,
   date: string,
 ): Promise<CachedRoomSchedule | null> {
-  const database = await databasePromise;
+  const database = await getDatabase();
   const key = `room-schedule:${roomId}:${date}`;
   if (date < campusToday()) {
     await database.runAsync("DELETE FROM cache_metadata WHERE key = ?", key);
@@ -177,7 +180,7 @@ export async function getCachedRoomSchedule(
 }
 
 export async function initializeDatabase() {
-  const database = await databasePromise;
+  const database = await getDatabase();
   await database.execAsync(`
     PRAGMA journal_mode = WAL;
     PRAGMA foreign_keys = ON;
@@ -191,6 +194,7 @@ export async function initializeDatabase() {
       status TEXT DEFAULT 'ACTIVE',
       status_note TEXT,
       preview_image_url TEXT,
+      image_count INTEGER DEFAULT 0,
       images_json TEXT,
       updated_at TEXT NOT NULL
     );
@@ -274,6 +278,18 @@ export async function initializeDatabase() {
     await database.execAsync("PRAGMA user_version = 4;");
   }
 
+  if (userVersion < 5) {
+    const roomCols = await database.getAllAsync<{ name: string }>(
+      "PRAGMA table_info(cached_rooms)",
+    );
+    if (!roomCols.some((col) => col.name === "image_count")) {
+      await database.execAsync(
+        "ALTER TABLE cached_rooms ADD COLUMN image_count INTEGER DEFAULT 0;",
+      );
+    }
+    await database.execAsync("PRAGMA user_version = 5;");
+  }
+
   await pruneExpiredRoomSchedules(database);
   await database.runAsync(
     "DELETE FROM cached_reservations WHERE ends_at IS NULL OR ends_at < ?",
@@ -283,8 +299,18 @@ export async function initializeDatabase() {
 }
 
 export async function cacheRooms(rooms: Room[]) {
-  const database = await databasePromise;
+  const database = await getDatabase();
   const updatedAt = new Date().toISOString();
+  const existingRows = await database
+    .getAllAsync<{ id: string; images_json: string | null }>(
+      "SELECT id, images_json FROM cached_rooms",
+    )
+    .catch(() => []);
+  const preservedImages = new Map<string, string>();
+  for (const row of existingRows) {
+    if (row.images_json) preservedImages.set(row.id, row.images_json);
+  }
+
   await runSerializedTransaction(database, async (tx) => {
     await tx.runAsync("DELETE FROM cached_room_facilities");
     await tx.runAsync("DELETE FROM cached_facilities");
@@ -292,9 +318,17 @@ export async function cacheRooms(rooms: Room[]) {
 
     const facilities = new Map<string, Facility>();
     for (const room of rooms) {
+      const serializedImages =
+        room.images !== undefined
+          ? JSON.stringify(room.images)
+          : (preservedImages.get(room.id) ?? null);
+      const imageCount =
+        room.imageCount ??
+        room.images?.length ??
+        (room.previewImageUrl ? 1 : 0);
       await tx.runAsync(
-        `INSERT INTO cached_rooms (id, code, name, location, capacity, description, status, status_note, preview_image_url, images_json, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO cached_rooms (id, code, name, location, capacity, description, status, status_note, preview_image_url, image_count, images_json, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         room.id,
         room.code,
         room.name,
@@ -304,7 +338,8 @@ export async function cacheRooms(rooms: Room[]) {
         room.status ?? "ACTIVE",
         room.statusNote ?? null,
         room.previewImageUrl ?? null,
-        room.images ? JSON.stringify(room.images) : null,
+        imageCount,
+        serializedImages,
         updatedAt,
       );
       for (const facility of room.facilities)
@@ -336,11 +371,12 @@ export async function cacheRooms(rooms: Room[]) {
 
 type CachedRoomRow = Omit<
   Room,
-  "facilities" | "statusNote" | "previewImageUrl" | "images"
+  "facilities" | "statusNote" | "previewImageUrl" | "images" | "imageCount"
 > & {
   status?: Room["status"] | null;
   status_note?: string | null;
   preview_image_url?: string | null;
+  image_count?: number | null;
   images_json?: string | null;
   updated_at: string;
 };
@@ -369,7 +405,7 @@ export async function getCachedRooms(): Promise<{
   rooms: Room[];
   updatedAt: string | null;
 }> {
-  const database = await databasePromise;
+  const database = await getDatabase();
   const [roomRows, facilityRows, metadata] = await Promise.all([
     database.getAllAsync<CachedRoomRow>(
       "SELECT * FROM cached_rooms ORDER BY code",
@@ -403,6 +439,7 @@ export async function getCachedRooms(): Promise<{
       status: row.status ?? "ACTIVE",
       statusNote: row.status_note ?? null,
       previewImageUrl: row.preview_image_url ?? null,
+      imageCount: row.image_count ?? (row.preview_image_url ? 1 : 0),
       images: parseCachedRoomImages(row.images_json),
       facilities: facilitiesByRoom.get(row.id) ?? [],
     })),
@@ -424,7 +461,7 @@ async function writeReservations(
   reservations: Reservation[],
   replace = true,
 ) {
-  const database = await databasePromise;
+  const database = await getDatabase();
   const updatedAt = new Date().toISOString();
   const retained = reservations.filter(retainReservation);
   const encryptedRows = await Promise.all(
@@ -471,7 +508,7 @@ async function reconcileActiveReservationsInner(
   userId: string,
   activeReservations: Reservation[],
 ) {
-  const database = await databasePromise;
+  const database = await getDatabase();
   const updatedAt = new Date().toISOString();
   const retained = activeReservations.filter(retainReservation);
   const activeIds = new Set(retained.map((item) => item.id));
@@ -534,7 +571,7 @@ async function reconcileActiveReservationsInner(
 export async function getCachedReservations(
   userId: string,
 ): Promise<{ reservations: Reservation[]; updatedAt: string | null }> {
-  const database = await databasePromise;
+  const database = await getDatabase();
   await database.runAsync(
     "DELETE FROM cached_reservations WHERE user_id = ? AND (ends_at IS NULL OR ends_at < ?)",
     userId,
@@ -570,7 +607,7 @@ export async function getCachedReservations(
 }
 
 export async function clearCachedReservations(userId: string) {
-  const database = await databasePromise;
+  const database = await getDatabase();
   await runSerializedTransaction(database, async (tx) => {
     await tx.runAsync(
       "DELETE FROM cached_reservations WHERE user_id = ?",
@@ -588,7 +625,7 @@ export async function cacheAvailability(
   key: string,
   value: AvailabilityResponse,
 ) {
-  const database = await databasePromise;
+  const database = await getDatabase();
   const entry: CachedAvailabilityEntry = {
     value,
     updatedAt: new Date().toISOString(),
@@ -607,7 +644,7 @@ export async function getCachedAvailability(
   userId: string,
   key: string,
 ): Promise<{ value: AvailabilityResponse; updatedAt: string } | null> {
-  const database = await databasePromise;
+  const database = await getDatabase();
   const storageKey = `availability:${userId}:${key}`;
   const row = await database.getFirstAsync<{ value: string }>(
     "SELECT value FROM cache_metadata WHERE key = ?",
@@ -633,7 +670,7 @@ export async function getCachedAvailability(
 }
 
 export async function clearCachedAvailability(userId: string) {
-  const database = await databasePromise;
+  const database = await getDatabase();
   await database.runAsync(
     "DELETE FROM cache_metadata WHERE key LIKE ?",
     `availability:${userId}:%`,
@@ -641,7 +678,7 @@ export async function clearCachedAvailability(userId: string) {
 }
 
 export async function clearAllCachedUserData() {
-  const database = await databasePromise;
+  const database = await getDatabase();
   await runSerializedTransaction(database, async (tx) => {
     await tx.runAsync("DELETE FROM cached_reservations");
     await tx.runAsync(
@@ -660,7 +697,7 @@ export async function cachePrivateTools<T>(
   key: string,
   value: T,
 ) {
-  const database = await databasePromise;
+  const database = await getDatabase();
   const payload = await encryptCachePayload(
     JSON.stringify({ value, updatedAt: new Date().toISOString() }),
   );
@@ -674,7 +711,7 @@ export async function readPrivateTools<T>(
   userId: string,
   key: string,
 ): Promise<{ value: T; updatedAt: string } | null> {
-  const database = await databasePromise;
+  const database = await getDatabase();
   const row = await database.getFirstAsync<{ value: string }>(
     "SELECT value FROM cache_metadata WHERE key = ?",
     `private-tools:${userId}:${key}`,
@@ -689,5 +726,31 @@ export async function readPrivateTools<T>(
       : null;
   } catch {
     return null;
+  }
+}
+
+export async function getPreference(key: string): Promise<string | null> {
+  try {
+    const database = await getDatabase();
+    const row = await database.getFirstAsync<{ value: string }>(
+      "SELECT value FROM cache_metadata WHERE key = ?",
+      `pref:${key}`,
+    );
+    return row?.value ?? null;
+  } catch {
+    return null;
+  }
+}
+
+export async function setPreference(key: string, value: string): Promise<void> {
+  try {
+    const database = await getDatabase();
+    await database.runAsync(
+      "INSERT OR REPLACE INTO cache_metadata (key, value) VALUES (?, ?)",
+      `pref:${key}`,
+      value,
+    );
+  } catch {
+    // Ignore preference persistence errors in restricted environments.
   }
 }

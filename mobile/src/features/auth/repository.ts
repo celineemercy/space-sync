@@ -64,8 +64,8 @@ export const authRepository = {
   changePassword(
     input: { currentPassword: string; newPassword: string },
     token?: string | null,
-  ): Promise<{ updated: boolean }> {
-    return apiRequest<{ updated: boolean }>(
+  ): Promise<{ updated: boolean; accessToken?: string }> {
+    return apiRequest<{ updated: boolean; accessToken?: string }>(
       "/auth/password",
       {
         method: "PATCH",

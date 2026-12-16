@@ -63,6 +63,7 @@ type AuthContextValue = {
   signIn: (email: string, password: string) => Promise<User>;
   signUp: (email: string, password: string) => Promise<User>;
   signOut: () => Promise<void>;
+  updateAccessToken: (token: string) => Promise<void>;
   retrySignOut: () => Promise<void>;
   retrySessionRestore: () => Promise<void>;
   decisionPushEnabled: boolean;
@@ -624,6 +625,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     [applyNativeSession, applyWebSession, isWeb],
   );
 
+  const updateAccessToken = useCallback(
+    async (nextToken: string) => {
+      if (isWeb || !nextToken || !user) return;
+      await saveSession(nextToken, user);
+      setAccessToken(nextToken);
+    },
+    [isWeb, user],
+  );
+
   const value = useMemo(
     () => ({
       accessToken,
@@ -639,6 +649,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       signIn,
       signUp,
       signOut,
+      updateAccessToken,
       retrySignOut: executeWebSignOut,
       retrySessionRestore: restoreWebSession,
       decisionPushEnabled,
@@ -659,6 +670,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       signIn,
       signUp,
       signOut,
+      updateAccessToken,
       executeWebSignOut,
       restoreWebSession,
       decisionPushEnabled,

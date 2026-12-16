@@ -22,6 +22,7 @@ export const roomSchema = z.object({
   status: roomStatusSchema.optional(),
   statusNote: z.string().nullable().optional(),
   previewImageUrl: z.string().nullable().optional(),
+  imageCount: z.number().int().min(0).optional(),
   images: z.array(roomImageSchema).optional(),
   facilities: z.array(
     z.object({ id: z.string().min(1), name: z.string().min(1) }),
