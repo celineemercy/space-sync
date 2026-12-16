@@ -84,7 +84,7 @@ export type RoomSchedule = {
   timeZone: string;
   items: {
     id: string;
-    kind: "class" | "reservation";
+    kind: "class" | "reservation" | "pending";
     startsAt: string;
     endsAt: string;
   }[];

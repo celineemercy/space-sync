@@ -83,9 +83,11 @@ export default function SearchScreen() {
     const parsedCapacity = capacity ? Number(capacity) : undefined;
     if (
       parsedCapacity !== undefined &&
-      (!Number.isInteger(parsedCapacity) || parsedCapacity < 1)
+      (!Number.isInteger(parsedCapacity) ||
+        parsedCapacity < 1 ||
+        parsedCapacity > 10_000)
     ) {
-      setValidationError("Capacity must be a positive whole number.");
+      setValidationError("Capacity must be a whole number between 1 and 10,000.");
       return;
     }
     setValidationError(null);
@@ -302,11 +304,7 @@ export default function SearchScreen() {
           <LoadingState label="Searching available rooms..." />
         ) : searchedInput && availability.error ? (
           <ErrorState
-            error={
-              new Error(
-                "Could not search availability. Check your connection and try again.",
-              )
-            }
+            error={availability.error}
             retrying={availability.isPending}
             onRetry={() => availability.mutate(searchedInput)}
           />

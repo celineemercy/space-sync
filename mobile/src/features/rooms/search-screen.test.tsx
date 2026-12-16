@@ -148,7 +148,7 @@ describe("SearchScreen primary states", () => {
     );
     await fireEvent.press(screen.getByLabelText("Search availability"));
     expect(
-      screen.getByText("Capacity must be a positive whole number."),
+      screen.getByText("Capacity must be a whole number between 1 and 10,000."),
     ).toBeTruthy();
     expect(mockAvailability.mutate).not.toHaveBeenCalled();
   });
@@ -197,7 +197,7 @@ describe("SearchScreen primary states", () => {
 
     mockAvailability.error = new Error("Availability could not be loaded.");
     await screen.rerender(<SearchScreen />);
-    expect(screen.getByText("Could not search availability. Check your connection and try again.")).toBeTruthy();
+    expect(screen.getByText("Availability could not be loaded.")).toBeTruthy();
     expect(screen.getAllByTestId("error-state")).toHaveLength(1);
     expect(screen.queryByText("Campus Room")).toBeNull();
     await fireEvent.press(screen.getByLabelText("Try again"));
@@ -211,7 +211,7 @@ describe("SearchScreen primary states", () => {
     await fireEvent.press(screen.getByLabelText("Search availability"));
     mockAvailability.error = new Error("offline");
     await screen.rerender(<SearchScreen />);
-    expect(screen.getByText("Could not search availability. Check your connection and try again.")).toBeTruthy();
+    expect(screen.getByText("offline")).toBeTruthy();
     await fireEvent.press(screen.getByLabelText("Try again"));
     expect(mockAvailability.mutate).toHaveBeenCalledTimes(2);
     expect(mockRefetchRooms).not.toHaveBeenCalled();

@@ -2,9 +2,10 @@ import Ionicons from "@expo/vector-icons/Ionicons";
 import DateTimePicker, {
   type DateTimePickerEvent,
 } from "@react-native-community/datetimepicker";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { Colors, Radius, Spacing, Typography } from "@/constants/theme";
+import { campusTodayStart } from "@/lib/date-time";
 
 type Picker = "date" | "start" | "end" | null;
 
@@ -39,6 +40,7 @@ export function DateTimeControls({
   onEndChange: (value: Date) => void;
 }) {
   const [picker, setPicker] = useState<Picker>(null);
+  const minDate = useMemo(() => campusTodayStart(), []);
 
   const handleChange = (event: DateTimePickerEvent, selected?: Date) => {
     const current = picker;
@@ -85,7 +87,7 @@ export function DateTimeControls({
             }
             mode={picker === "date" ? "date" : "time"}
             display="default"
-            minimumDate={picker === "date" ? new Date() : undefined}
+            minimumDate={picker === "date" ? minDate : undefined}
             onChange={handleChange}
           />
           {Platform.OS === "ios" ? (

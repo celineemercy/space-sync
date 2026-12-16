@@ -1,6 +1,7 @@
-import type { ChangeEvent, CSSProperties } from "react";
+import { useMemo, type ChangeEvent, type CSSProperties } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { Colors, Spacing, Typography } from "@/constants/theme";
+import { campusTodayStart } from "@/lib/date-time";
 
 type Props = {
   date: Date;
@@ -54,13 +55,14 @@ export function DateTimeControls({
   onStartChange,
   onEndChange,
 }: Props) {
+  const minDate = useMemo(() => dateValue(campusTodayStart()), []);
   return (
     <View style={styles.group}>
       <WebPicker
         label="Date"
         type="date"
         value={dateValue(date)}
-        min={dateValue(new Date())}
+        min={minDate}
         onChange={(event) => onDateChange(withDate(date, event.target.value))}
       />
       <View style={styles.row}>

@@ -2,6 +2,7 @@ const CAMPUS_TIME_ZONE = "Asia/Jakarta";
 
 export function toCampusLabel(value: string | Date): string {
   const date = typeof value === "string" ? new Date(value) : value;
+  if (!Number.isFinite(date.getTime())) return "Invalid date";
   return new Intl.DateTimeFormat("en-ID", {
     dateStyle: "medium",
     timeStyle: "short",
@@ -37,8 +38,14 @@ export function fromCampusInstant(instant: Date): Date {
   );
 }
 
-export function defaultSearchRange() {
-  const startsAt = new Date();
+export function campusTodayStart(now = new Date()): Date {
+  const campusNow = fromCampusInstant(now);
+  campusNow.setHours(0, 0, 0, 0);
+  return campusNow;
+}
+
+export function defaultSearchRange(now = new Date()) {
+  const startsAt = campusTodayStart(now);
   startsAt.setDate(startsAt.getDate() + 1);
   startsAt.setHours(9, 0, 0, 0);
   const endsAt = new Date(startsAt);

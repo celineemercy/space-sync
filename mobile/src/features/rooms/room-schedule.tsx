@@ -44,7 +44,7 @@ export function RoomScheduleSection({ roomId }: { roomId: string }) {
       <View style={styles.header}>
         <Text style={styles.title}>Availability calendar</Text>
         <Text style={styles.caption}>
-          Classes and confirmed bookings for the next seven days · Asia/Jakarta
+          Classes, confirmed bookings, and pending holds for the next seven days · Asia/Jakarta
         </Text>
       </View>
 
@@ -99,11 +99,19 @@ export function RoomScheduleSection({ roomId }: { roomId: string }) {
                   <View
                     style={[
                       styles.dot,
-                      item.kind === "class" ? styles.classDot : styles.bookingDot,
+                      item.kind === "class"
+                        ? styles.classDot
+                        : item.kind === "pending"
+                          ? styles.pendingDot
+                          : styles.bookingDot,
                     ]}
                   />
                   <Text style={styles.eventText}>
-                    {item.kind === "class" ? "Class schedule" : "Confirmed reservation"}{" "}
+                    {item.kind === "class"
+                      ? "Class schedule"
+                      : item.kind === "pending"
+                        ? "Pending request"
+                        : "Confirmed reservation"}{" "}
                     · {toCampusLabel(item.startsAt)} – {toCampusLabel(item.endsAt)}
                   </Text>
                 </View>
@@ -168,6 +176,7 @@ const styles = StyleSheet.create({
   dot: { width: 8, height: 8, borderRadius: 4 },
   classDot: { backgroundColor: Colors.accent },
   bookingDot: { backgroundColor: Colors.primary },
+  pendingDot: { backgroundColor: Colors.warning },
   eventText: { flex: 1, ...Typography.caption, color: Colors.textSecondary },
   note: { ...Typography.caption, color: Colors.textMuted },
 });
