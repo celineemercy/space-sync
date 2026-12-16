@@ -1,9 +1,9 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
 import * as DocumentPicker from "expo-document-picker";
 import { Image } from "expo-image";
-import { useLocalSearchParams, useRouter } from "expo-router";
+import { useLocalSearchParams, useNavigation, useRouter } from "expo-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { AppButton } from "@/components/ui/app-button";
 import { ErrorState, LoadingState } from "@/components/ui/async-state";
@@ -11,7 +11,7 @@ import { ConfirmationDialog } from "@/components/ui/confirmation-dialog";
 import { FormField } from "@/components/ui/form-field";
 import { Screen } from "@/components/ui/screen";
 import { StatusMessage } from "@/components/ui/status-message";
-import { Colors, Radius, Shadows, Spacing, Typography } from "@/constants/theme";
+import { Radius, Shadows, Spacing, Typography } from "@/constants/theme";
 import {
   createAdminRoom,
   deleteAdminRoomImage,
@@ -24,6 +24,8 @@ import {
 import { resolvePreviewImageUrl } from "@/features/rooms/model";
 import { useRoom } from "@/features/rooms/queries";
 import { useAuth } from "@/providers/auth-provider";
+import { useTheme } from "@/providers/theme-provider";
+import { useToast } from "@/providers/toast-provider";
 import type { Room, RoomImage, RoomStatus } from "@/types/domain";
 
 const STATUS_OPTIONS: {
@@ -79,13 +81,16 @@ export default function AdminRoomScreen() {
   const roomId = Array.isArray(params.id) ? params.id[0] : params.id;
   const isEditing = Boolean(roomId);
   const { accessToken, isAuthenticated, user } = useAuth();
+  const { colors } = useTheme();
   const authed = isAuthenticated ?? Boolean(accessToken);
   const roomQuery = useRoom(roomId ?? "");
 
   if (user?.role !== "ADMIN") {
     return (
       <Screen>
-        <Text style={styles.denied}>Admin access required.</Text>
+        <Text style={[styles.denied, { color: colors.textSecondary }]}>
+          Admin access required.
+        </Text>
       </Screen>
     );
   }
@@ -132,12 +137,15 @@ function AdminRoomForm({
   accessToken?: string | null;
   authed: boolean;
 }) {
+  const { colors } = useTheme();
+  const { showToast } = useToast();
   const [createdRoomId, setCreatedRoomId] = useState<string | undefined>(
     undefined,
   );
   const effectiveRoomId = roomId ?? createdRoomId;
   const isEditing = Boolean(effectiveRoomId && (loadedRoom || createdRoomId));
   const router = useRouter();
+  const navigation = useNavigation?.();
   const queryClient = useQueryClient();
 
   const facilitiesQuery = useQuery({
@@ -162,9 +170,17 @@ function AdminRoomForm({
   );
   const [customFacility, setCustomFacility] = useState("");
 
-  const [galleryImages, setGalleryImages] = useState<RoomImage[]>(
-    loadedRoom?.images ?? [],
-  );
+  const [galleryOverride, setGalleryOverride] = useState<{
+    base: RoomImage[] | undefined;
+    images: RoomImage[];
+  } | null>(null);
+  const galleryImages =
+    galleryOverride && galleryOverride.base === loadedRoom?.images
+      ? galleryOverride.images
+      : (loadedRoom?.images ?? []);
+  const setGalleryImages = (images: RoomImage[]) => {
+    setGalleryOverride({ base: loadedRoom?.images, images });
+  };
   const [queuedPhotos, setQueuedPhotos] = useState<QueuedPhoto[]>([]);
   const [newPhotoCaption, setNewPhotoCaption] = useState("");
   const [captionDrafts, setCaptionDrafts] = useState<Record<string, string>>(
@@ -172,6 +188,10 @@ function AdminRoomForm({
   );
   const [galleryError, setGalleryError] = useState<string | null>(null);
   const [imageToDelete, setImageToDelete] = useState<RoomImage | null>(null);
+  const [uploadProgress, setUploadProgress] = useState<string | null>(null);
+  const [discardAction, setDiscardAction] = useState<(() => void) | null>(null);
+  const queuedCounterRef = useRef(0);
+  const allowLeaveRef = useRef(false);
 
   const [formError, setFormError] = useState<string | null>(null);
   const [affectedWarning, setAffectedWarning] = useState<number>(0);
@@ -220,6 +240,7 @@ function AdminRoomForm({
       }),
     onSuccess: async (updated) => {
       setNewPhotoCaption("");
+      showToast("Photo added to gallery.");
       await syncUpdatedRoomImages(updated);
     },
   });
@@ -241,6 +262,9 @@ function AdminRoomForm({
           delete next[variables.imageId];
           return next;
         });
+        showToast("Photo caption saved.");
+      } else if (variables.input.isCover) {
+        showToast("Cover photo updated.");
       }
       await syncUpdatedRoomImages(updated);
     },
@@ -255,6 +279,7 @@ function AdminRoomForm({
       imageIds: string[];
     }) => reorderAdminRoomImages(accessToken, targetRoomId, imageIds),
     onSuccess: async (updated) => {
+      showToast("Photo order updated.");
       await syncUpdatedRoomImages(updated);
     },
   });
@@ -269,6 +294,7 @@ function AdminRoomForm({
     }) => deleteAdminRoomImage(accessToken, targetRoomId, imageId),
     onSuccess: async (updated) => {
       setImageToDelete(null);
+      showToast("Photo removed.");
       await syncUpdatedRoomImages(updated);
     },
   });
@@ -278,6 +304,65 @@ function AdminRoomForm({
     updateImageMutation.isPending ||
     reorderImagesMutation.isPending ||
     deleteImageMutation.isPending;
+
+  const dirtyCaptionEntries = galleryImages
+    .map((image) => {
+      const draft = captionDrafts[image.id];
+      if (draft === undefined) return null;
+      const trimmed = draft.trim();
+      if (trimmed === (image.caption ?? "")) return null;
+      return { imageId: image.id, caption: trimmed || null };
+    })
+    .filter(
+      (entry): entry is { imageId: string; caption: string | null } =>
+        entry !== null,
+    );
+
+  const initialFacilitiesKey = (
+    loadedRoom?.facilities.map((item) => item.name) ?? []
+  )
+    .slice()
+    .sort()
+    .join("|");
+  const currentFacilitiesKey = selectedFacilities.slice().sort().join("|");
+
+  const hasUnsavedChanges =
+    dirtyCaptionEntries.length > 0 ||
+    queuedPhotos.length > 0 ||
+    code !== (loadedRoom?.code ?? "") ||
+    name !== (loadedRoom?.name ?? "") ||
+    location !== (loadedRoom?.location ?? "") ||
+    capacity !== (loadedRoom ? String(loadedRoom.capacity) : "") ||
+    description !== (loadedRoom?.description ?? "") ||
+    status !== (loadedRoom?.status ?? "ACTIVE") ||
+    statusNote !== (loadedRoom?.statusNote ?? "") ||
+    currentFacilitiesKey !== initialFacilitiesKey;
+
+  useEffect(() => {
+    const nav = navigation as unknown as
+      | {
+          addListener?: (
+            event: "beforeRemove",
+            callback: (event: {
+              preventDefault: () => void;
+              data: { action: unknown };
+            }) => void,
+          ) => () => void;
+          dispatch?: (action: unknown) => void;
+        }
+      | undefined;
+    if (!nav || typeof nav.addListener !== "function" || !hasUnsavedChanges) {
+      return;
+    }
+    return nav.addListener("beforeRemove", (event) => {
+      if (allowLeaveRef.current) return;
+      event.preventDefault();
+      setDiscardAction(() => () => {
+        allowLeaveRef.current = true;
+        nav.dispatch?.(event.data.action);
+      });
+    });
+  }, [hasUnsavedChanges, navigation]);
 
   const totalPhotoCount = isEditing
     ? galleryImages.length + queuedPhotos.length
@@ -335,11 +420,13 @@ function AdminRoomForm({
           caption: caption || undefined,
         });
       } else {
+        queuedCounterRef.current += 1;
+        const localId = `queued-${queuedCounterRef.current}`;
         setQueuedPhotos((prev) => [
           ...prev,
           {
             ...selected,
-            localId: `${Date.now()}-${prev.length}`,
+            localId,
             caption,
             isCover: prev.length === 0,
           },
@@ -423,6 +510,22 @@ function AdminRoomForm({
       if (isEditing && targetRoomId) {
         const updated = await updateAdminRoom(accessToken, targetRoomId, payload);
         affected = updated.affectedUpcomingReservations ?? 0;
+
+        // Auto-save any edited photo captions that weren't explicitly saved yet.
+        for (const entry of dirtyCaptionEntries) {
+          const updatedGallery = await updateAdminRoomImage(
+            accessToken,
+            targetRoomId,
+            entry.imageId,
+            { caption: entry.caption },
+          );
+          setGalleryImages(updatedGallery.images ?? []);
+          setCaptionDrafts((prev) => {
+            const next = { ...prev };
+            delete next[entry.imageId];
+            return next;
+          });
+        }
       } else {
         const created = await createAdminRoom(accessToken, payload);
         targetRoomId = created.id;
@@ -430,8 +533,11 @@ function AdminRoomForm({
       }
 
       if (targetRoomId && queuedPhotos.length > 0) {
+        const total = queuedPhotos.length;
         const remaining = [...queuedPhotos];
-        for (const photo of queuedPhotos) {
+        for (let i = 0; i < queuedPhotos.length; i++) {
+          const photo = queuedPhotos[i];
+          setUploadProgress(`Uploading photo ${i + 1} of ${total}...`);
           try {
             const updatedRoom = await uploadAdminRoomImage(
               accessToken,
@@ -446,6 +552,7 @@ function AdminRoomForm({
             setGalleryImages(updatedRoom.images ?? []);
             setQueuedPhotos([...remaining]);
           } catch (error) {
+            setUploadProgress(null);
             void Promise.all([
               invalidateRoomQueries(targetRoomId),
               queryClient.invalidateQueries({ queryKey: ["facilities"] }),
@@ -453,15 +560,18 @@ function AdminRoomForm({
             throw error;
           }
         }
+        setUploadProgress(null);
       }
 
       return { affected, targetRoomId };
     },
     onSuccess: async ({ affected, targetRoomId }) => {
+      allowLeaveRef.current = true;
       await Promise.all([
         invalidateRoomQueries(targetRoomId),
         queryClient.invalidateQueries({ queryKey: ["facilities"] }),
       ]);
+      showToast(isEditing ? "Room changes saved." : "Room created.");
       if (affected > 0) {
         setAffectedWarning(affected);
       } else {
@@ -497,47 +607,83 @@ function AdminRoomForm({
   };
 
   return (
-    <View style={styles.page}>
+    <View style={[styles.page, { backgroundColor: colors.background }]}>
       <Screen>
         {affectedWarning > 0 ? (
-          <View style={styles.warningCard}>
-            <Text style={styles.warningTitle}>
+          <View
+            style={[
+              styles.warningCard,
+              {
+                backgroundColor: colors.warningSurface,
+                borderColor: colors.warningBorder,
+              },
+            ]}
+          >
+            <Text style={[styles.warningTitle, { color: colors.warning }]}>
               Room saved with active bookings
             </Text>
-            <Text style={styles.warningBody}>
+            <Text
+              style={[styles.warningBody, { color: colors.textSecondary }]}
+            >
               This room is now marked{" "}
               {status === "MAINTENANCE" ? "under renovation" : "disabled"}.{" "}
               {affectedWarning} upcoming pending or confirmed{" "}
               {affectedWarning === 1 ? "reservation" : "reservations"} still
               exist — review them in the Requests tab.
             </Text>
-            <AppButton label="Done" onPress={() => router.back()} />
+            <AppButton
+              label="Done"
+              onPress={() => {
+                allowLeaveRef.current = true;
+                router.back();
+              }}
+            />
           </View>
         ) : null}
 
-        <View style={[styles.card, Shadows.card]}>
+        <View
+          style={[
+            styles.card,
+            Shadows.card,
+            { backgroundColor: colors.surface, borderColor: colors.border },
+          ]}
+        >
           <View style={styles.galleryHeader}>
-            <Text style={styles.sectionTitle}>Room photo gallery</Text>
-            <View style={styles.countPill}>
-              <Text style={styles.countPillText}>
+            <Text style={[styles.sectionTitle, { color: colors.text }]}>
+              Room photo gallery
+            </Text>
+            <View
+              style={[
+                styles.countPill,
+                { backgroundColor: colors.surfaceMuted },
+              ]}
+            >
+              <Text
+                style={[styles.countPillText, { color: colors.textSecondary }]}
+              >
                 {totalPhotoCount} / {MAX_IMAGES_PER_ROOM}
               </Text>
             </View>
           </View>
-          <Text style={styles.sectionSubtitle}>
+          <Text style={[styles.sectionSubtitle, { color: colors.textMuted }]}>
             Upload up to {MAX_IMAGES_PER_ROOM} photos (JPG, PNG, or WebP, max 5
-            MB each). The Cover photo appears on room cards.
+            MB each). Cover appears on room cards.
           </Text>
 
           {legacyPreviewUri ? (
             <View style={styles.legacyBox}>
               <Image
                 source={{ uri: legacyPreviewUri }}
-                style={styles.galleryThumb}
+                style={[
+                  styles.galleryThumb,
+                  { backgroundColor: colors.surfaceMuted },
+                ]}
                 contentFit="cover"
                 transition={200}
               />
-              <Text style={styles.sectionSubtitle}>
+              <Text
+                style={[styles.sectionSubtitle, { color: colors.textMuted }]}
+              >
                 Legacy cover photo — add photos below to manage captions and
                 order.
               </Text>
@@ -547,13 +693,25 @@ function AdminRoomForm({
           {galleryImages.length === 0 &&
           queuedPhotos.length === 0 &&
           !legacyPreviewUri ? (
-            <View style={styles.previewPlaceholder}>
+            <View
+              style={[
+                styles.previewPlaceholder,
+                {
+                  borderColor: colors.borderStrong,
+                  backgroundColor: colors.surfaceMuted,
+                },
+              ]}
+            >
               <Ionicons
                 name="images-outline"
-                size={32}
-                color={Colors.textMuted}
+                size={30}
+                color={colors.textMuted}
               />
-              <Text style={styles.placeholderText}>No room photos yet</Text>
+              <Text
+                style={[styles.placeholderText, { color: colors.textMuted }]}
+              >
+                No room photos yet
+              </Text>
             </View>
           ) : null}
 
@@ -565,146 +723,350 @@ function AdminRoomForm({
               draftCaption.trim() !== (image.caption ?? "");
 
             return (
-              <View key={image.id} style={styles.photoCard}>
+              <View
+                key={image.id}
+                style={[
+                  styles.photoCard,
+                  {
+                    borderColor: colors.border,
+                    backgroundColor: colors.background,
+                  },
+                ]}
+              >
                 <View style={styles.photoTopRow}>
                   {uri ? (
                     <Image
                       source={{ uri }}
-                      style={styles.galleryThumb}
+                      style={[
+                        styles.galleryThumb,
+                        { backgroundColor: colors.surfaceMuted },
+                      ]}
                       contentFit="cover"
                       transition={200}
                       accessibilityLabel={`Room photo ${index + 1}`}
                     />
                   ) : (
-                    <View style={styles.thumbPlaceholder}>
+                    <View
+                      style={[
+                        styles.thumbPlaceholder,
+                        { backgroundColor: colors.surfaceMuted },
+                      ]}
+                    >
                       <Ionicons
                         name="image-outline"
-                        size={24}
-                        color={Colors.textMuted}
+                        size={22}
+                        color={colors.textMuted}
                       />
                     </View>
                   )}
-                  <View style={styles.photoBadges}>
-                    <Text style={styles.photoIndex}>Photo #{index + 1}</Text>
-                    {image.isCover ? (
-                      <View style={styles.coverPill}>
-                        <Text style={styles.coverPillText}>Cover</Text>
-                      </View>
-                    ) : null}
+                  <View style={styles.photoMeta}>
+                    <View style={styles.photoTitleRow}>
+                      <Text style={[styles.photoIndex, { color: colors.text }]}>
+                        #{index + 1}
+                      </Text>
+                      {image.isCover ? (
+                        <View
+                          style={[
+                            styles.coverPill,
+                            {
+                              backgroundColor: colors.primarySurface,
+                              borderColor: colors.primary,
+                            },
+                          ]}
+                        >
+                          <Text
+                            style={[
+                              styles.coverPillText,
+                              { color: colors.primary },
+                            ]}
+                          >
+                            Cover
+                          </Text>
+                        </View>
+                      ) : null}
+                    </View>
+                    <View style={styles.iconActionRow}>
+                      {!image.isCover && effectiveRoomId ? (
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel={`Set photo ${index + 1} as cover`}
+                          disabled={isGalleryBusy}
+                          onPress={() => {
+                            updateImageMutation.reset();
+                            updateImageMutation.mutate({
+                              targetRoomId: effectiveRoomId,
+                              imageId: image.id,
+                              input: { isCover: true },
+                            });
+                          }}
+                          style={[
+                            styles.iconBtn,
+                            {
+                              backgroundColor: colors.surface,
+                              borderColor: colors.borderStrong,
+                            },
+                            isGalleryBusy && styles.iconBtnDisabled,
+                          ]}
+                        >
+                          <Ionicons
+                            name="star-outline"
+                            size={16}
+                            color={colors.primary}
+                          />
+                        </Pressable>
+                      ) : null}
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={`Move photo ${index + 1} up`}
+                        disabled={isGalleryBusy || index === 0}
+                        onPress={() => moveGalleryImage(index, -1)}
+                        style={[
+                          styles.iconBtn,
+                          {
+                            backgroundColor: colors.surface,
+                            borderColor: colors.borderStrong,
+                          },
+                          (isGalleryBusy || index === 0) &&
+                            styles.iconBtnDisabled,
+                        ]}
+                      >
+                        <Ionicons
+                          name="arrow-up-outline"
+                          size={16}
+                          color={colors.text}
+                        />
+                      </Pressable>
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={`Move photo ${index + 1} down`}
+                        disabled={
+                          isGalleryBusy || index === galleryImages.length - 1
+                        }
+                        onPress={() => moveGalleryImage(index, 1)}
+                        style={[
+                          styles.iconBtn,
+                          {
+                            backgroundColor: colors.surface,
+                            borderColor: colors.borderStrong,
+                          },
+                          (isGalleryBusy ||
+                            index === galleryImages.length - 1) &&
+                            styles.iconBtnDisabled,
+                        ]}
+                      >
+                        <Ionicons
+                          name="arrow-down-outline"
+                          size={16}
+                          color={colors.text}
+                        />
+                      </Pressable>
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={`Remove photo ${index + 1}`}
+                        disabled={isGalleryBusy}
+                        onPress={() => {
+                          deleteImageMutation.reset();
+                          setImageToDelete(image);
+                        }}
+                        style={[
+                          styles.iconBtn,
+                          {
+                            backgroundColor: colors.dangerSurface,
+                            borderColor: colors.dangerBorder,
+                          },
+                          isGalleryBusy && styles.iconBtnDisabled,
+                        ]}
+                      >
+                        <Ionicons
+                          name="trash-outline"
+                          size={16}
+                          color={colors.danger}
+                        />
+                      </Pressable>
+                    </View>
                   </View>
                 </View>
 
-                <FormField
-                  label={`Photo ${index + 1} caption`}
-                  value={draftCaption}
-                  onChangeText={(value) =>
-                    setCaptionDrafts((prev) => ({
-                      ...prev,
-                      [image.id]: value,
-                    }))
-                  }
-                  maxLength={120}
-                  placeholder="Optional caption (e.g. Front projector view)"
-                />
-
-                {captionDirty && effectiveRoomId ? (
-                  <AppButton
-                    label="Save caption"
-                    accessibilityLabel={`Save caption for photo ${index + 1}`}
-                    size="sm"
-                    variant="secondary"
-                    disabled={isGalleryBusy}
-                    loading={
-                      updateImageMutation.isPending &&
-                      updateImageMutation.variables?.imageId === image.id &&
-                      updateImageMutation.variables.input.caption !== undefined
-                    }
-                    onPress={() => {
-                      updateImageMutation.reset();
-                      updateImageMutation.mutate({
-                        targetRoomId: effectiveRoomId,
-                        imageId: image.id,
-                        input: { caption: draftCaption.trim() || null },
-                      });
-                    }}
-                  />
-                ) : null}
-
-                <View style={styles.photoActions}>
-                  {!image.isCover && effectiveRoomId ? (
+                <View style={styles.captionRow}>
+                  <View style={styles.flex}>
+                    <FormField
+                      label={`Photo ${index + 1} caption`}
+                      value={draftCaption}
+                      onChangeText={(value) =>
+                        setCaptionDrafts((prev) => ({
+                          ...prev,
+                          [image.id]: value,
+                        }))
+                      }
+                      maxLength={120}
+                      placeholder="Optional caption"
+                    />
+                  </View>
+                  {captionDirty && effectiveRoomId ? (
                     <AppButton
-                      label="Set cover"
-                      accessibilityLabel={`Set photo ${index + 1} as cover`}
-                      variant="secondary"
+                      label="Save"
+                      accessibilityLabel={`Save caption for photo ${index + 1}`}
                       size="sm"
+                      variant="secondary"
                       disabled={isGalleryBusy}
+                      loading={
+                        updateImageMutation.isPending &&
+                        updateImageMutation.variables?.imageId === image.id &&
+                        updateImageMutation.variables.input.caption !==
+                          undefined
+                      }
                       onPress={() => {
                         updateImageMutation.reset();
                         updateImageMutation.mutate({
                           targetRoomId: effectiveRoomId,
                           imageId: image.id,
-                          input: { isCover: true },
+                          input: { caption: draftCaption.trim() || null },
                         });
                       }}
-                      style={styles.actionItem}
+                      style={styles.addBtn}
                     />
                   ) : null}
-                  <AppButton
-                    label="Move up"
-                    accessibilityLabel={`Move photo ${index + 1} up`}
-                    variant="secondary"
-                    size="sm"
-                    disabled={isGalleryBusy || index === 0}
-                    onPress={() => moveGalleryImage(index, -1)}
-                    style={styles.actionItem}
-                  />
-                  <AppButton
-                    label="Move down"
-                    accessibilityLabel={`Move photo ${index + 1} down`}
-                    variant="secondary"
-                    size="sm"
-                    disabled={
-                      isGalleryBusy || index === galleryImages.length - 1
-                    }
-                    onPress={() => moveGalleryImage(index, 1)}
-                    style={styles.actionItem}
-                  />
-                  <AppButton
-                    label="Remove"
-                    accessibilityLabel={`Remove photo ${index + 1}`}
-                    variant="danger"
-                    size="sm"
-                    disabled={isGalleryBusy}
-                    onPress={() => {
-                      deleteImageMutation.reset();
-                      setImageToDelete(image);
-                    }}
-                    style={styles.actionItem}
-                  />
                 </View>
               </View>
             );
           })}
 
           {queuedPhotos.map((photo, index) => (
-            <View key={photo.localId} style={styles.photoCard}>
+            <View
+              key={photo.localId}
+              style={[
+                styles.photoCard,
+                {
+                  borderColor: colors.border,
+                  backgroundColor: colors.background,
+                },
+              ]}
+            >
               <View style={styles.photoTopRow}>
                 <Image
                   source={{ uri: photo.uri }}
-                  style={styles.galleryThumb}
+                  style={[
+                    styles.galleryThumb,
+                    { backgroundColor: colors.surfaceMuted },
+                  ]}
                   contentFit="cover"
                   transition={200}
                   accessibilityLabel={`Queued photo ${index + 1}`}
                 />
-                <View style={styles.photoBadges}>
-                  <Text style={styles.photoIndex}>
-                    Queued #{index + 1}
-                  </Text>
-                  {photo.isCover ? (
-                    <View style={styles.coverPill}>
-                      <Text style={styles.coverPillText}>Cover</Text>
-                    </View>
-                  ) : null}
+                <View style={styles.photoMeta}>
+                  <View style={styles.photoTitleRow}>
+                    <Text style={[styles.photoIndex, { color: colors.text }]}>
+                      Queued #{index + 1}
+                    </Text>
+                    {photo.isCover ? (
+                      <View
+                        style={[
+                          styles.coverPill,
+                          {
+                            backgroundColor: colors.primarySurface,
+                            borderColor: colors.primary,
+                          },
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.coverPillText,
+                            { color: colors.primary },
+                          ]}
+                        >
+                          Cover
+                        </Text>
+                      </View>
+                    ) : null}
+                  </View>
+                  <View style={styles.iconActionRow}>
+                    {!photo.isCover ? (
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={`Set queued photo ${index + 1} as cover`}
+                        onPress={() =>
+                          setQueuedPhotos((prev) =>
+                            prev.map((item) => ({
+                              ...item,
+                              isCover: item.localId === photo.localId,
+                            })),
+                          )
+                        }
+                        style={[
+                          styles.iconBtn,
+                          {
+                            backgroundColor: colors.surface,
+                            borderColor: colors.borderStrong,
+                          },
+                        ]}
+                      >
+                        <Ionicons
+                          name="star-outline"
+                          size={16}
+                          color={colors.primary}
+                        />
+                      </Pressable>
+                    ) : null}
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={`Move queued photo ${index + 1} up`}
+                      disabled={index === 0}
+                      onPress={() => moveQueuedPhoto(index, -1)}
+                      style={[
+                        styles.iconBtn,
+                        {
+                          backgroundColor: colors.surface,
+                          borderColor: colors.borderStrong,
+                        },
+                        index === 0 && styles.iconBtnDisabled,
+                      ]}
+                    >
+                      <Ionicons
+                        name="arrow-up-outline"
+                        size={16}
+                        color={colors.text}
+                      />
+                    </Pressable>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={`Move queued photo ${index + 1} down`}
+                      disabled={index === queuedPhotos.length - 1}
+                      onPress={() => moveQueuedPhoto(index, 1)}
+                      style={[
+                        styles.iconBtn,
+                        {
+                          backgroundColor: colors.surface,
+                          borderColor: colors.borderStrong,
+                        },
+                        index === queuedPhotos.length - 1 &&
+                          styles.iconBtnDisabled,
+                      ]}
+                    >
+                      <Ionicons
+                        name="arrow-down-outline"
+                        size={16}
+                        color={colors.text}
+                      />
+                    </Pressable>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={`Remove queued photo ${index + 1}`}
+                      onPress={() => removeQueuedPhoto(photo.localId)}
+                      style={[
+                        styles.iconBtn,
+                        {
+                          backgroundColor: colors.dangerSurface,
+                          borderColor: colors.dangerBorder,
+                        },
+                      ]}
+                    >
+                      <Ionicons
+                        name="trash-outline"
+                        size={16}
+                        color={colors.danger}
+                      />
+                    </Pressable>
+                  </View>
                 </View>
               </View>
 
@@ -723,53 +1085,13 @@ function AdminRoomForm({
                 maxLength={120}
                 placeholder="Optional caption"
               />
-
-              <View style={styles.photoActions}>
-                {!photo.isCover ? (
-                  <AppButton
-                    label="Set cover"
-                    variant="secondary"
-                    size="sm"
-                    onPress={() =>
-                      setQueuedPhotos((prev) =>
-                        prev.map((item) => ({
-                          ...item,
-                          isCover: item.localId === photo.localId,
-                        })),
-                      )
-                    }
-                    style={styles.actionItem}
-                  />
-                ) : null}
-                <AppButton
-                  label="Move up"
-                  variant="secondary"
-                  size="sm"
-                  disabled={index === 0}
-                  onPress={() => moveQueuedPhoto(index, -1)}
-                  style={styles.actionItem}
-                />
-                <AppButton
-                  label="Move down"
-                  variant="secondary"
-                  size="sm"
-                  disabled={index === queuedPhotos.length - 1}
-                  onPress={() => moveQueuedPhoto(index, 1)}
-                  style={styles.actionItem}
-                />
-                <AppButton
-                  label="Remove"
-                  variant="danger"
-                  size="sm"
-                  onPress={() => removeQueuedPhoto(photo.localId)}
-                  style={styles.actionItem}
-                />
-              </View>
             </View>
           ))}
 
           {totalPhotoCount < MAX_IMAGES_PER_ROOM ? (
-            <View style={styles.addPhotoBox}>
+            <View
+              style={[styles.addPhotoBox, { borderTopColor: colors.border }]}
+            >
               <FormField
                 label="New photo caption (optional)"
                 value={newPhotoCaption}
@@ -788,7 +1110,7 @@ function AdminRoomForm({
               />
             </View>
           ) : (
-            <Text style={styles.sectionSubtitle}>
+            <Text style={[styles.sectionSubtitle, { color: colors.textMuted }]}>
               Maximum of {MAX_IMAGES_PER_ROOM} photos reached. Remove a photo to
               upload another.
             </Text>
@@ -808,9 +1130,17 @@ function AdminRoomForm({
           ) : null}
         </View>
 
-        <View style={[styles.card, Shadows.card]}>
-          <Text style={styles.sectionTitle}>Availability status</Text>
-          <Text style={styles.sectionSubtitle}>
+        <View
+          style={[
+            styles.card,
+            Shadows.card,
+            { backgroundColor: colors.surface, borderColor: colors.border },
+          ]}
+        >
+          <Text style={[styles.sectionTitle, { color: colors.text }]}>
+            Availability status
+          </Text>
+          <Text style={[styles.sectionSubtitle, { color: colors.textMuted }]}>
             Disable or mark a room under renovation to prevent new student
             bookings.
           </Text>
@@ -825,7 +1155,12 @@ function AdminRoomForm({
                   onPress={() => setStatus(option.value)}
                   style={[
                     styles.statusOption,
-                    active && styles.statusOptionSelected,
+                    {
+                      borderColor: active ? colors.primary : colors.border,
+                      backgroundColor: active
+                        ? colors.primarySurface
+                        : colors.surface,
+                    },
                   ]}
                 >
                   <Ionicons
@@ -833,20 +1168,26 @@ function AdminRoomForm({
                     size={20}
                     color={
                       option.value === "ACTIVE"
-                        ? Colors.success
+                        ? colors.success
                         : option.value === "MAINTENANCE"
-                          ? Colors.warning
-                          : Colors.danger
+                          ? colors.warning
+                          : colors.danger
                     }
                   />
                   <View style={styles.flex}>
-                    <Text style={styles.statusLabel}>{option.label}</Text>
-                    <Text style={styles.statusDesc}>{option.description}</Text>
+                    <Text style={[styles.statusLabel, { color: colors.text }]}>
+                      {option.label}
+                    </Text>
+                    <Text
+                      style={[styles.statusDesc, { color: colors.textMuted }]}
+                    >
+                      {option.description}
+                    </Text>
                   </View>
                   <Ionicons
                     name={active ? "radio-button-on" : "radio-button-off"}
                     size={20}
-                    color={active ? Colors.primary : Colors.borderStrong}
+                    color={active ? colors.primary : colors.borderStrong}
                   />
                 </Pressable>
               );
@@ -863,8 +1204,16 @@ function AdminRoomForm({
           ) : null}
         </View>
 
-        <View style={[styles.card, Shadows.card]}>
-          <Text style={styles.sectionTitle}>Room details</Text>
+        <View
+          style={[
+            styles.card,
+            Shadows.card,
+            { backgroundColor: colors.surface, borderColor: colors.border },
+          ]}
+        >
+          <Text style={[styles.sectionTitle, { color: colors.text }]}>
+            Room details
+          </Text>
           <View style={styles.row}>
             <View style={styles.flex}>
               <FormField
@@ -910,8 +1259,16 @@ function AdminRoomForm({
           />
         </View>
 
-        <View style={[styles.card, Shadows.card]}>
-          <Text style={styles.sectionTitle}>Facilities</Text>
+        <View
+          style={[
+            styles.card,
+            Shadows.card,
+            { backgroundColor: colors.surface, borderColor: colors.border },
+          ]}
+        >
+          <Text style={[styles.sectionTitle, { color: colors.text }]}>
+            Facilities
+          </Text>
           {knownFacilityNames.length ? (
             <View style={styles.chips}>
               {knownFacilityNames.map((facilityName) => {
@@ -935,12 +1292,26 @@ function AdminRoomForm({
                         return [...prev, facilityName];
                       })
                     }
-                    style={[styles.chip, selected && styles.chipSelected]}
+                    style={[
+                      styles.chip,
+                      {
+                        borderColor: selected
+                          ? colors.primary
+                          : colors.borderStrong,
+                        backgroundColor: selected
+                          ? colors.primarySurface
+                          : colors.surface,
+                      },
+                    ]}
                   >
                     <Text
                       style={[
                         styles.chipText,
-                        selected && styles.chipTextSelected,
+                        {
+                          color: selected
+                            ? colors.primary
+                            : colors.textSecondary,
+                        },
                       ]}
                     >
                       {facilityName}
@@ -978,7 +1349,9 @@ function AdminRoomForm({
         <AppButton
           label={isEditing ? "Save room changes" : "Create room"}
           loading={saveMutation.isPending}
-          loadingLabel={isEditing ? "Saving..." : "Creating..."}
+          loadingLabel={
+            uploadProgress ?? (isEditing ? "Saving..." : "Creating...")
+          }
           disabled={isGalleryBusy}
           onPress={handleSave}
         />
@@ -1007,19 +1380,32 @@ function AdminRoomForm({
           }
         }}
       />
+
+      <ConfirmationDialog
+        visible={Boolean(discardAction)}
+        title="Discard unsaved changes?"
+        description="You have unsaved room or photo caption edits. Leaving now will discard them."
+        confirmLabel="Discard changes"
+        cancelLabel="Keep editing"
+        tone="danger"
+        onClose={() => setDiscardAction(null)}
+        onConfirm={() => {
+          const run = discardAction;
+          setDiscardAction(null);
+          run?.();
+        }}
+      />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  page: { flex: 1, backgroundColor: Colors.background },
+  page: { flex: 1 },
   center: { alignItems: "center", justifyContent: "center" },
-  denied: { ...Typography.body, color: Colors.textSecondary },
+  denied: { ...Typography.body },
   card: {
-    backgroundColor: Colors.surface,
     borderRadius: Radius.lg,
     borderWidth: 1,
-    borderColor: Colors.border,
     padding: Spacing.lg,
     gap: Spacing.md,
   },
@@ -1030,34 +1416,29 @@ const styles = StyleSheet.create({
     gap: Spacing.sm,
   },
   countPill: {
-    backgroundColor: Colors.surfaceMuted,
     paddingHorizontal: Spacing.sm,
     paddingVertical: 4,
     borderRadius: Radius.pill,
   },
-  countPillText: { ...Typography.caption, color: Colors.textSecondary },
-  sectionTitle: { ...Typography.title, color: Colors.text },
-  sectionSubtitle: { ...Typography.caption, color: Colors.textMuted },
+  countPillText: { ...Typography.caption },
+  sectionTitle: { ...Typography.title },
+  sectionSubtitle: { ...Typography.caption },
   legacyBox: { gap: Spacing.xs },
   previewPlaceholder: {
-    height: 128,
+    height: 112,
     borderRadius: Radius.md,
     borderWidth: 1,
     borderStyle: "dashed",
-    borderColor: Colors.borderStrong,
-    backgroundColor: Colors.surfaceMuted,
     alignItems: "center",
     justifyContent: "center",
     gap: Spacing.xs,
   },
-  placeholderText: { ...Typography.caption, color: Colors.textMuted },
+  placeholderText: { ...Typography.caption },
   photoCard: {
     borderWidth: 1,
-    borderColor: Colors.border,
     borderRadius: Radius.md,
     padding: Spacing.md,
     gap: Spacing.sm,
-    backgroundColor: Colors.background,
   },
   photoTopRow: {
     flexDirection: "row",
@@ -1065,45 +1446,57 @@ const styles = StyleSheet.create({
     gap: Spacing.md,
   },
   galleryThumb: {
-    width: 96,
-    height: 68,
+    width: 84,
+    height: 60,
     borderRadius: Radius.sm,
-    backgroundColor: Colors.surfaceMuted,
   },
   thumbPlaceholder: {
-    width: 96,
-    height: 68,
+    width: 84,
+    height: 60,
     borderRadius: Radius.sm,
-    backgroundColor: Colors.surfaceMuted,
     alignItems: "center",
     justifyContent: "center",
   },
-  photoBadges: {
+  photoMeta: {
     flex: 1,
-    gap: 6,
-    alignItems: "flex-start",
+    gap: Spacing.xs,
   },
-  photoIndex: { ...Typography.bodyStrong, color: Colors.text },
+  photoTitleRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: Spacing.sm,
+  },
+  photoIndex: { ...Typography.bodyStrong },
   coverPill: {
-    backgroundColor: Colors.primarySurface,
     borderWidth: 1,
-    borderColor: Colors.primary,
     paddingHorizontal: Spacing.sm,
     paddingVertical: 2,
     borderRadius: Radius.pill,
   },
-  coverPillText: { ...Typography.overline, color: Colors.primary },
-  photoActions: {
+  coverPillText: { ...Typography.overline },
+  iconActionRow: {
     flexDirection: "row",
-    flexWrap: "wrap",
+    alignItems: "center",
     gap: Spacing.xs,
   },
-  actionItem: { flexGrow: 1, minWidth: 92 },
+  iconBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: Radius.sm,
+    borderWidth: 1,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  iconBtnDisabled: { opacity: 0.4 },
+  captionRow: {
+    flexDirection: "row",
+    alignItems: "flex-end",
+    gap: Spacing.sm,
+  },
   addPhotoBox: {
     gap: Spacing.sm,
     paddingTop: Spacing.sm,
     borderTopWidth: 1,
-    borderTopColor: Colors.border,
   },
   row: { flexDirection: "row", gap: Spacing.sm },
   flex: { flex: 1 },
@@ -1115,30 +1508,17 @@ const styles = StyleSheet.create({
     padding: Spacing.md,
     borderRadius: Radius.md,
     borderWidth: 1,
-    borderColor: Colors.border,
-    backgroundColor: Colors.surface,
   },
-  statusOptionSelected: {
-    borderColor: Colors.primary,
-    backgroundColor: Colors.primarySurface,
-  },
-  statusLabel: { ...Typography.bodyStrong, color: Colors.text },
-  statusDesc: { ...Typography.caption, color: Colors.textMuted },
+  statusLabel: { ...Typography.bodyStrong },
+  statusDesc: { ...Typography.caption },
   chips: { flexDirection: "row", flexWrap: "wrap", gap: Spacing.sm },
   chip: {
     paddingHorizontal: Spacing.md,
     paddingVertical: Spacing.sm,
     borderRadius: Radius.pill,
     borderWidth: 1,
-    borderColor: Colors.borderStrong,
-    backgroundColor: Colors.surface,
   },
-  chipSelected: {
-    borderColor: Colors.primary,
-    backgroundColor: Colors.primarySurface,
-  },
-  chipText: { ...Typography.caption, color: Colors.textSecondary },
-  chipTextSelected: { color: Colors.primary, fontWeight: "600" },
+  chipText: { ...Typography.caption },
   addFacilityRow: {
     flexDirection: "row",
     alignItems: "flex-end",
@@ -1146,13 +1526,11 @@ const styles = StyleSheet.create({
   },
   addBtn: { minHeight: 46 },
   warningCard: {
-    backgroundColor: Colors.warningSurface,
     borderWidth: 1,
-    borderColor: Colors.warningBorder,
     borderRadius: Radius.lg,
     padding: Spacing.lg,
     gap: Spacing.sm,
   },
-  warningTitle: { ...Typography.title, color: Colors.warning },
-  warningBody: { ...Typography.body, color: Colors.textSecondary },
+  warningTitle: { ...Typography.title },
+  warningBody: { ...Typography.body },
 });

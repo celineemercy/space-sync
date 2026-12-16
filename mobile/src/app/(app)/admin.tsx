@@ -2,7 +2,14 @@ import Ionicons from "@expo/vector-icons/Ionicons";
 import { useRouter } from "expo-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import {
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from "react-native";
 import { RoomCard } from "@/components/room-card";
 import { AppButton } from "@/components/ui/app-button";
 import { AppHeader } from "@/components/ui/app-header";
@@ -11,7 +18,14 @@ import { ConfirmationDialog } from "@/components/ui/confirmation-dialog";
 import { FormField } from "@/components/ui/form-field";
 import { Screen } from "@/components/ui/screen";
 import { StatusMessage } from "@/components/ui/status-message";
-import { Colors, Radius, Shadows, Spacing, Typography } from "@/constants/theme";
+import { ThemeSelector } from "@/components/ui/theme-selector";
+import {
+  Radius,
+  Shadows,
+  Spacing,
+  Typography,
+  type ThemeColors,
+} from "@/constants/theme";
 import {
   decideRequest,
   deleteClassSchedule,
@@ -24,6 +38,8 @@ import {
 import { authRepository } from "@/features/auth/repository";
 import { toCampusLabel } from "@/lib/date-time";
 import { useAuth } from "@/providers/auth-provider";
+import { useTheme } from "@/providers/theme-provider";
+import { useToast } from "@/providers/toast-provider";
 import type { AdminClassSchedule, Room, RoomStatus } from "@/types/domain";
 
 function formatReservationStatus(value: string) {
@@ -31,6 +47,11 @@ function formatReservationStatus(value: string) {
   if (value === "HISTORY") return "History";
   if (value === "NO_SHOW") return "No-show";
   return value.charAt(0) + value.slice(1).toLowerCase();
+}
+
+function campusDateOffset(daysOffset: number): string {
+  const campusMs = Date.now() + 7 * 3_600_000 + daysOffset * 86_400_000;
+  return new Date(campusMs).toISOString().slice(0, 10);
 }
 
 const statuses = [
@@ -44,24 +65,57 @@ const statuses = [
   "ALL",
 ] as const;
 
+const roomStatusFilters = [
+  { id: "ALL", label: "All" },
+  { id: "ACTIVE", label: "Active" },
+  { id: "MAINTENANCE", label: "Renovation" },
+  { id: "DISABLED", label: "Disabled" },
+] as const;
+
 type AdminTab = "requests" | "rooms" | "schedules" | "account";
+type RoomStatusFilter = (typeof roomStatusFilters)[number]["id"];
 type Decision = { id: string; decision: "approve" | "reject"; reason?: string };
 
-function statusBadgeStyle(status: string) {
+function statusBadgeStyle(status: string, colors: ThemeColors) {
   if (status === "CONFIRMED") {
-    return { bg: Colors.successSurface, border: Colors.successBorder, text: Colors.success };
+    return {
+      bg: colors.successSurface,
+      border: colors.successBorder,
+      text: colors.success,
+    };
   }
   if (status === "PENDING") {
-    return { bg: Colors.warningSurface, border: Colors.warningBorder, text: Colors.warning };
+    return {
+      bg: colors.warningSurface,
+      border: colors.warningBorder,
+      text: colors.warning,
+    };
   }
   if (status === "REJECTED") {
-    return { bg: Colors.dangerSurface, border: Colors.dangerBorder, text: Colors.danger };
+    return {
+      bg: colors.dangerSurface,
+      border: colors.dangerBorder,
+      text: colors.danger,
+    };
   }
-  return { bg: Colors.neutralSurface, border: Colors.border, text: Colors.neutral };
+  return {
+    bg: colors.neutralSurface,
+    border: colors.border,
+    text: colors.neutral,
+  };
 }
 
 export default function AdminScreen() {
-  const { accessToken, isAuthenticated, user, signOut, isSigningOut } = useAuth();
+  const {
+    accessToken,
+    isAuthenticated,
+    user,
+    signOut,
+    isSigningOut,
+    updateAccessToken,
+  } = useAuth();
+  const { colors } = useTheme();
+  const { showToast } = useToast();
   const authed = isAuthenticated ?? Boolean(accessToken);
   const router = useRouter();
   const client = useQueryClient();
@@ -74,6 +128,9 @@ export default function AdminScreen() {
   const [dateError, setDateError] = useState("");
   const [rejectingId, setRejectingId] = useState<string | null>(null);
   const [reason, setReason] = useState("");
+  const [roomSearch, setRoomSearch] = useState("");
+  const [roomStatusFilter, setRoomStatusFilter] =
+    useState<RoomStatusFilter>("ALL");
   const [schedulePage, setSchedulePage] = useState(1);
   const [scheduleRoomId, setScheduleRoomId] = useState<string | undefined>(
     undefined,
@@ -83,6 +140,8 @@ export default function AdminScreen() {
   const [roomAffectedNotice, setRoomAffectedNotice] = useState<string | null>(
     null,
   );
+  const [confirmSignOut, setConfirmSignOut] = useState(false);
+
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -121,9 +180,15 @@ export default function AdminScreen() {
   });
 
   const schedulesQuery = useQuery({
-    queryKey: ["admin-schedules", user?.id, scheduleRoomId ?? "all", schedulePage],
+    queryKey: [
+      "admin-schedules",
+      user?.id,
+      scheduleRoomId ?? "all",
+      schedulePage,
+    ],
     enabled: schedulesEnabled,
-    queryFn: () => listClassSchedules(accessToken, scheduleRoomId, schedulePage),
+    queryFn: () =>
+      listClassSchedules(accessToken, scheduleRoomId, schedulePage),
   });
 
   const deleteScheduleMutation = useMutation({
@@ -131,6 +196,7 @@ export default function AdminScreen() {
       deleteClassSchedule(accessToken, scheduleId),
     onSuccess: async () => {
       setScheduleToDelete(null);
+      showToast("Class schedule removed.");
       await Promise.all([
         client.invalidateQueries({ queryKey: ["admin-schedules"] }),
         client.invalidateQueries({ queryKey: ["room-schedule"] }),
@@ -141,9 +207,14 @@ export default function AdminScreen() {
   const decision = useMutation({
     mutationFn: (input: Decision) =>
       decideRequest(accessToken, input.id, input.decision, input.reason),
-    onSuccess: async () => {
+    onSuccess: async (_res, variables) => {
       setRejectingId(null);
       setReason("");
+      showToast(
+        variables.decision === "approve"
+          ? "Request approved."
+          : "Request rejected.",
+      );
       await Promise.all(
         [
           "admin-requests",
@@ -157,7 +228,13 @@ export default function AdminScreen() {
   });
 
   const quickStatusMutation = useMutation({
-    mutationFn: ({ roomId, nextStatus }: { roomId: string; nextStatus: RoomStatus }) =>
+    mutationFn: ({
+      roomId,
+      nextStatus,
+    }: {
+      roomId: string;
+      nextStatus: RoomStatus;
+    }) =>
       updateAdminRoom(accessToken, roomId, {
         status: nextStatus,
         statusNote:
@@ -178,6 +255,11 @@ export default function AdminScreen() {
       } else {
         setRoomAffectedNotice(null);
       }
+      showToast(
+        updated.status === "ACTIVE"
+          ? `${updated.code} re-enabled.`
+          : `${updated.code} marked under renovation.`,
+      );
       await Promise.all([
         client.invalidateQueries({ queryKey: ["admin-rooms"] }),
         client.invalidateQueries({ queryKey: ["rooms"] }),
@@ -192,12 +274,16 @@ export default function AdminScreen() {
         { currentPassword, newPassword },
         accessToken,
       ),
-    onSuccess: () => {
+    onSuccess: async (result) => {
+      if (result.accessToken) {
+        await updateAccessToken?.(result.accessToken);
+      }
       setCurrentPassword("");
       setNewPassword("");
       setConfirmPassword("");
       setPasswordFormError(null);
       setPasswordSuccess("Password updated successfully.");
+      showToast("Password updated successfully.");
     },
   });
 
@@ -209,8 +295,12 @@ export default function AdminScreen() {
       return;
     }
     if (newPassword.length < 12) {
+      setPasswordFormError("Admin password must be at least 12 characters.");
+      return;
+    }
+    if (newPassword === currentPassword) {
       setPasswordFormError(
-        "Admin password must be at least 12 characters.",
+        "New password must be different from your current password.",
       );
       return;
     }
@@ -222,8 +312,8 @@ export default function AdminScreen() {
     changePasswordMutation.mutate();
   };
 
-  const applyDate = () => {
-    const value = draftDate.trim();
+  const applyDate = (explicitValue?: string) => {
+    const value = (explicitValue ?? draftDate).trim();
     const parsed = new Date(`${value}T00:00:00Z`);
     if (
       value &&
@@ -235,6 +325,7 @@ export default function AdminScreen() {
       return;
     }
     setDateError("");
+    setDraftDate(value);
     setDate(value);
     setPage(1);
   };
@@ -242,13 +333,49 @@ export default function AdminScreen() {
   if (user?.role !== "ADMIN") {
     return (
       <Screen>
-        <Text style={styles.empty}>Admin access required.</Text>
+        <Text style={[styles.empty, { color: colors.textMuted }]}>
+          Admin access required.
+        </Text>
       </Screen>
     );
   }
 
+  const todayIso = campusDateOffset(0);
+  const tomorrowIso = campusDateOffset(1);
+
+  const normalizedRoomSearch = roomSearch.trim().toLowerCase();
+  const filteredAdminRooms = (roomsQuery.data ?? []).filter((room) => {
+    const matchesStatus =
+      roomStatusFilter === "ALL" || (room.status ?? "ACTIVE") === roomStatusFilter;
+    const matchesText =
+      !normalizedRoomSearch ||
+      [room.code, room.name, room.location].some((value) =>
+        value.toLowerCase().includes(normalizedRoomSearch),
+      );
+    return matchesStatus && matchesText;
+  });
+
+  const handleRefresh = () => {
+    if (activeTab === "requests") {
+      void Promise.all([query.refetch(), stats.refetch()]);
+    } else if (activeTab === "rooms") {
+      void roomsQuery.refetch();
+    } else if (activeTab === "schedules") {
+      void Promise.all([schedulesQuery.refetch(), roomsQuery.refetch()]);
+    }
+  };
+
+  const isRefreshing =
+    (activeTab === "requests" &&
+      ((query.isFetching && !query.isLoading) ||
+        (stats.isFetching && !stats.isLoading))) ||
+    (activeTab === "rooms" && roomsQuery.isFetching && !roomsQuery.isLoading) ||
+    (activeTab === "schedules" &&
+      schedulesQuery.isFetching &&
+      !schedulesQuery.isLoading);
+
   return (
-    <View style={styles.page}>
+    <View style={[styles.page, { backgroundColor: colors.background }]}>
       <AppHeader
         title={
           activeTab === "requests"
@@ -263,7 +390,7 @@ export default function AdminScreen() {
           activeTab === "requests"
             ? "Campus time · Asia/Jakarta"
             : activeTab === "rooms"
-              ? "Add rooms, update photos, or pause during renovation"
+              ? "Add rooms, update photo galleries, or pause during renovation"
               : activeTab === "schedules"
                 ? "Manage semester lectures and CSV imports"
                 : user.email
@@ -275,6 +402,9 @@ export default function AdminScreen() {
               ? "Add / Import"
               : undefined
         }
+        actionAccessibilityLabel={
+          activeTab === "rooms" ? "Add new room" : undefined
+        }
         actionIcon="add"
         onAction={
           activeTab === "rooms"
@@ -285,8 +415,18 @@ export default function AdminScreen() {
         }
       />
 
-      <View style={styles.segmentWrap}>
-        <View style={styles.segmentBar}>
+      <View
+        style={[
+          styles.segmentWrap,
+          {
+            backgroundColor: colors.surface,
+            borderBottomColor: colors.border,
+          },
+        ]}
+      >
+        <View
+          style={[styles.segmentBar, { backgroundColor: colors.surfaceMuted }]}
+        >
           {(
             [
               { id: "requests", label: "Requests", icon: "clipboard-outline" },
@@ -303,17 +443,24 @@ export default function AdminScreen() {
                 accessibilityLabel={tab.label}
                 accessibilityState={{ selected }}
                 onPress={() => setActiveTab(tab.id)}
-                style={[styles.segmentItem, selected && styles.segmentItemActive]}
+                style={[
+                  styles.segmentItem,
+                  selected && [
+                    styles.segmentItemActive,
+                    { backgroundColor: colors.surface },
+                  ],
+                ]}
               >
                 <Ionicons
                   name={tab.icon}
-                  size={16}
-                  color={selected ? Colors.primary : Colors.textMuted}
+                  size={17}
+                  color={selected ? colors.primary : colors.textMuted}
                 />
                 <Text
+                  numberOfLines={1}
                   style={[
                     styles.segmentLabel,
-                    selected && styles.segmentLabelActive,
+                    { color: selected ? colors.primary : colors.textMuted },
                   ]}
                 >
                   {tab.label}
@@ -324,9 +471,11 @@ export default function AdminScreen() {
         </View>
       </View>
 
-      <Screen contentContainerStyle={styles.content}>
-        <AppButton label="Tinjau perubahan reservasi" variant="secondary" onPress={() => router.push("/(app)/admin-changes")} />
-        <AppButton label="Laporan masalah fasilitas" variant="secondary" onPress={() => router.push("/(app)/facility-issues")} />
+      <Screen
+        contentContainerStyle={styles.content}
+        refreshing={isRefreshing}
+        onRefresh={activeTab !== "account" ? handleRefresh : undefined}
+      >
         {activeTab === "schedules" ? (
           <View style={styles.list}>
             {roomsQuery.data?.length ? (
@@ -344,13 +493,24 @@ export default function AdminScreen() {
                   }}
                   style={[
                     styles.filterPill,
-                    !scheduleRoomId && styles.filterPillActive,
+                    {
+                      backgroundColor: !scheduleRoomId
+                        ? colors.primary
+                        : colors.surface,
+                      borderColor: !scheduleRoomId
+                        ? colors.primary
+                        : colors.borderStrong,
+                    },
                   ]}
                 >
                   <Text
                     style={[
                       styles.filterPillText,
-                      !scheduleRoomId && styles.filterPillTextActive,
+                      {
+                        color: !scheduleRoomId
+                          ? "#FFFFFF"
+                          : colors.textSecondary,
+                      },
                     ]}
                   >
                     All rooms
@@ -369,13 +529,22 @@ export default function AdminScreen() {
                       }}
                       style={[
                         styles.filterPill,
-                        selected && styles.filterPillActive,
+                        {
+                          backgroundColor: selected
+                            ? colors.primary
+                            : colors.surface,
+                          borderColor: selected
+                            ? colors.primary
+                            : colors.borderStrong,
+                        },
                       ]}
                     >
                       <Text
                         style={[
                           styles.filterPillText,
-                          selected && styles.filterPillTextActive,
+                          {
+                            color: selected ? "#FFFFFF" : colors.textSecondary,
+                          },
                         ]}
                       >
                         {room.code}
@@ -396,9 +565,22 @@ export default function AdminScreen() {
                 onRetry={() => void schedulesQuery.refetch()}
               />
             ) : !schedulesQuery.data?.items.length ? (
-              <View style={[styles.card, Shadows.card]}>
-                <Text style={styles.emptyTitle}>No class schedules yet</Text>
-                <Text style={styles.submittedText}>
+              <View
+                style={[
+                  styles.card,
+                  Shadows.card,
+                  {
+                    backgroundColor: colors.surface,
+                    borderColor: colors.border,
+                  },
+                ]}
+              >
+                <Text style={[styles.emptyTitle, { color: colors.text }]}>
+                  No class schedules yet
+                </Text>
+                <Text
+                  style={[styles.submittedText, { color: colors.textMuted }]}
+                >
                   Add a recurring lecture or import a semester CSV timetable.
                 </Text>
                 <AppButton
@@ -408,16 +590,29 @@ export default function AdminScreen() {
               </View>
             ) : (
               <>
-                <Text style={styles.count}>
+                <Text style={[styles.count, { color: colors.textMuted }]}>
                   {schedulesQuery.data.total} scheduled session(s)
                 </Text>
                 {schedulesQuery.data.items.map((item) => (
-                  <View key={item.id} style={[styles.card, Shadows.card]}>
-                    <Text style={styles.requestTitle}>
+                  <View
+                    key={item.id}
+                    style={[
+                      styles.card,
+                      Shadows.card,
+                      {
+                        backgroundColor: colors.surface,
+                        borderColor: colors.border,
+                      },
+                    ]}
+                  >
+                    <Text style={[styles.requestTitle, { color: colors.text }]}>
                       {item.room.code} · {item.title}
                     </Text>
-                    <Text style={styles.submittedText}>
-                      {toCampusLabel(item.startsAt)} – {toCampusLabel(item.endsAt)}
+                    <Text
+                      style={[styles.submittedText, { color: colors.textMuted }]}
+                    >
+                      {toCampusLabel(item.startsAt)} –{" "}
+                      {toCampusLabel(item.endsAt)}
                     </Text>
                     <AppButton
                       label="Remove"
@@ -459,34 +654,79 @@ export default function AdminScreen() {
           </View>
         ) : activeTab === "account" ? (
           <View style={styles.list}>
-            <View style={[styles.card, Shadows.card]}>
-              <View style={styles.avatar}>
-                <Ionicons name="shield-checkmark-outline" size={26} color={Colors.primary} />
+            <View
+              style={[
+                styles.card,
+                Shadows.card,
+                { backgroundColor: colors.surface, borderColor: colors.border },
+              ]}
+            >
+              <View
+                style={[
+                  styles.avatar,
+                  { backgroundColor: colors.primarySurface },
+                ]}
+              >
+                <Ionicons
+                  name="shield-checkmark-outline"
+                  size={26}
+                  color={colors.primary}
+                />
               </View>
-              <Text style={styles.room}>Administrator</Text>
-              <Text style={styles.metaText}>{user.email}</Text>
+              <Text style={[styles.room, { color: colors.text }]}>
+                Administrator
+              </Text>
+              <Text style={[styles.metaText, { color: colors.textSecondary }]}>
+                {user.email}
+              </Text>
               <AppButton
                 label="Manage admin accounts"
                 onPress={() => router.push("/(app)/admin-users")}
               />
               <AppButton
                 label="Sign out"
-                variant="secondary"
+                variant="danger"
                 loading={Boolean(isSigningOut)}
                 loadingLabel="Signing out..."
-                onPress={() => void signOut()}
+                onPress={() => setConfirmSignOut(true)}
               />
             </View>
 
-            <View style={[styles.card, Shadows.card]}>
-              <Text style={styles.room}>Change password</Text>
-              <Text style={styles.submittedText}>
-                Use at least 12 characters. Other active web sessions will be signed out.
+            <ThemeSelector />
+
+            <View
+              style={[
+                styles.card,
+                Shadows.card,
+                { backgroundColor: colors.surface, borderColor: colors.border },
+              ]}
+            >
+              <Text style={[styles.room, { color: colors.text }]}>
+                Change password
+              </Text>
+              <Text style={[styles.submittedText, { color: colors.textMuted }]}>
+                Use at least 12 characters. Other active web and mobile sessions
+                will be signed out.
               </Text>
               {passwordSuccess ? (
-                <View accessibilityRole="alert" style={styles.successBanner}>
-                  <Ionicons name="checkmark-circle-outline" size={16} color={Colors.success} />
-                  <Text style={styles.successText}>{passwordSuccess}</Text>
+                <View
+                  accessibilityRole="alert"
+                  style={[
+                    styles.successBanner,
+                    {
+                      backgroundColor: colors.successSurface,
+                      borderColor: colors.successBorder,
+                    },
+                  ]}
+                >
+                  <Ionicons
+                    name="checkmark-circle-outline"
+                    size={16}
+                    color={colors.success}
+                  />
+                  <Text style={[styles.successText, { color: colors.success }]}>
+                    {passwordSuccess}
+                  </Text>
                 </View>
               ) : null}
               <FormField
@@ -542,14 +782,98 @@ export default function AdminScreen() {
           </View>
         ) : activeTab === "rooms" ? (
           <>
-            <AppButton
-              label="Add new room"
-              onPress={() => router.push("/(app)/admin-room")}
-            />
+            <View
+              style={[
+                styles.searchBar,
+                Shadows.subtle,
+                {
+                  backgroundColor: colors.surface,
+                  borderColor: colors.borderStrong,
+                },
+              ]}
+            >
+              <Ionicons
+                name="search-outline"
+                size={18}
+                color={colors.textMuted}
+              />
+              <TextInput
+                accessibilityLabel="Search admin rooms"
+                placeholder="Search rooms by name, code, or building..."
+                placeholderTextColor={colors.textMuted}
+                value={roomSearch}
+                onChangeText={setRoomSearch}
+                style={[styles.searchInput, { color: colors.text }]}
+              />
+              {roomSearch ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Clear admin room search"
+                  onPress={() => setRoomSearch("")}
+                >
+                  <Ionicons
+                    name="close-circle"
+                    size={18}
+                    color={colors.textMuted}
+                  />
+                </Pressable>
+              ) : null}
+            </View>
+
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.filters}
+            >
+              {roomStatusFilters.map((option) => {
+                const selected = roomStatusFilter === option.id;
+                return (
+                  <Pressable
+                    key={option.id}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Filter rooms ${option.label}`}
+                    accessibilityState={{ selected }}
+                    onPress={() => setRoomStatusFilter(option.id)}
+                    style={[
+                      styles.filterPill,
+                      {
+                        backgroundColor: selected
+                          ? colors.primary
+                          : colors.surface,
+                        borderColor: selected
+                          ? colors.primary
+                          : colors.borderStrong,
+                      },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.filterPillText,
+                        { color: selected ? "#FFFFFF" : colors.textSecondary },
+                      ]}
+                    >
+                      {option.label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </ScrollView>
+
             {roomAffectedNotice ? (
-              <View style={styles.policyAlert}>
-                <Ionicons name="warning-outline" size={16} color={Colors.warning} />
-                <Text style={styles.review}>{roomAffectedNotice}</Text>
+              <View
+                style={[
+                  styles.policyAlert,
+                  { backgroundColor: colors.warningSurface },
+                ]}
+              >
+                <Ionicons
+                  name="warning-outline"
+                  size={16}
+                  color={colors.warning}
+                />
+                <Text style={[styles.review, { color: colors.warning }]}>
+                  {roomAffectedNotice}
+                </Text>
               </View>
             ) : null}
             {quickStatusMutation.error ? (
@@ -562,8 +886,8 @@ export default function AdminScreen() {
                 error={roomsQuery.error}
                 onRetry={() => void roomsQuery.refetch()}
               />
-            ) : roomsQuery.data?.length ? (
-              roomsQuery.data.map((room: Room) => {
+            ) : filteredAdminRooms.length ? (
+              filteredAdminRooms.map((room: Room) => {
                 const roomStatus = room.status ?? "ACTIVE";
                 return (
                   <View key={room.id} style={styles.roomManageWrap}>
@@ -625,8 +949,18 @@ export default function AdminScreen() {
                 );
               })
             ) : (
-              <View style={[styles.card, Shadows.card]}>
-                <Text style={styles.empty}>No rooms added yet. Tap Add new room to get started.</Text>
+              <View
+                style={[
+                  styles.card,
+                  Shadows.card,
+                  { backgroundColor: colors.surface, borderColor: colors.border },
+                ]}
+              >
+                <Text style={[styles.empty, { color: colors.textMuted }]}>
+                  {roomsQuery.data?.length
+                    ? "No rooms match your filter."
+                    : "No rooms added yet. Tap Add room above to get started."}
+                </Text>
               </View>
             )}
           </>
@@ -635,31 +969,89 @@ export default function AdminScreen() {
             {stats.isLoading ? (
               <LoadingState label="Loading statistics..." />
             ) : stats.error ? (
-              <ErrorState error={stats.error} onRetry={() => void stats.refetch()} />
+              <ErrorState
+                error={stats.error}
+                onRetry={() => void stats.refetch()}
+              />
             ) : stats.data ? (
               <View style={styles.kpiSection}>
                 <View style={styles.kpiRow}>
-                  <View style={[styles.kpiCard, Shadows.subtle]}>
-                    <Text style={styles.kpiLabel}>Pending today</Text>
-                    <Text style={styles.kpiValue}>{stats.data.pendingToday}</Text>
+                  <View
+                    style={[
+                      styles.kpiCard,
+                      Shadows.subtle,
+                      {
+                        backgroundColor: colors.surface,
+                        borderColor: colors.border,
+                      },
+                    ]}
+                  >
+                    <Text
+                      style={[styles.kpiLabel, { color: colors.textMuted }]}
+                    >
+                      Pending today
+                    </Text>
+                    <Text style={[styles.kpiValue, { color: colors.text }]}>
+                      {stats.data.pendingToday}
+                    </Text>
                   </View>
-                  <View style={[styles.kpiCard, Shadows.subtle]}>
-                    <Text style={styles.kpiLabel}>Confirmed this week</Text>
-                    <Text style={styles.kpiValue}>{stats.data.confirmedThisWeek}</Text>
+                  <View
+                    style={[
+                      styles.kpiCard,
+                      Shadows.subtle,
+                      {
+                        backgroundColor: colors.surface,
+                        borderColor: colors.border,
+                      },
+                    ]}
+                  >
+                    <Text
+                      style={[styles.kpiLabel, { color: colors.textMuted }]}
+                    >
+                      Confirmed this week
+                    </Text>
+                    <Text style={[styles.kpiValue, { color: colors.text }]}>
+                      {stats.data.confirmedThisWeek}
+                    </Text>
                   </View>
                 </View>
-                <View style={[styles.busiestCard, Shadows.subtle]}>
+                <View
+                  style={[
+                    styles.busiestCard,
+                    Shadows.subtle,
+                    {
+                      backgroundColor: colors.surface,
+                      borderColor: colors.border,
+                    },
+                  ]}
+                >
                   <View style={styles.flex}>
-                    <Text style={styles.kpiLabel}>Busiest room this week</Text>
-                    <Text style={styles.busiestRoom}>
+                    <Text
+                      style={[styles.kpiLabel, { color: colors.textMuted }]}
+                    >
+                      Busiest room this week
+                    </Text>
+                    <Text
+                      style={[styles.busiestRoom, { color: colors.text }]}
+                    >
                       {stats.data.busiestRoom
                         ? `${stats.data.busiestRoom.code} · ${stats.data.busiestRoom.name}`
                         : "No confirmed bookings"}
                     </Text>
                   </View>
                   {stats.data.busiestRoom ? (
-                    <View style={styles.bookingCountPill}>
-                      <Text style={styles.bookingCountText}>
+                    <View
+                      style={[
+                        styles.bookingCountPill,
+                        { backgroundColor: colors.primarySurface },
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.bookingCountText,
+                          { color: colors.primary },
+                        ]}
+                      >
                         {stats.data.busiestRoom.bookings} bookings
                       </Text>
                     </View>
@@ -686,12 +1078,22 @@ export default function AdminScreen() {
                       setStatus(value);
                       setPage(1);
                     }}
-                    style={[styles.filterPill, selected && styles.filterPillActive]}
+                    style={[
+                      styles.filterPill,
+                      {
+                        backgroundColor: selected
+                          ? colors.primary
+                          : colors.surface,
+                        borderColor: selected
+                          ? colors.primary
+                          : colors.borderStrong,
+                      },
+                    ]}
                   >
                     <Text
                       style={[
                         styles.filterPillText,
-                        selected && styles.filterPillTextActive,
+                        { color: selected ? "#FFFFFF" : colors.textSecondary },
                       ]}
                     >
                       {label}
@@ -701,7 +1103,55 @@ export default function AdminScreen() {
               })}
             </ScrollView>
 
-            <View style={[styles.datePanel, Shadows.subtle]}>
+            <View
+              style={[
+                styles.datePanel,
+                Shadows.subtle,
+                { backgroundColor: colors.surface, borderColor: colors.border },
+              ]}
+            >
+              <View style={styles.quickDateRow}>
+                {(
+                  [
+                    { label: "All dates", value: "" },
+                    { label: "Today", value: todayIso },
+                    { label: "Tomorrow", value: tomorrowIso },
+                  ] as const
+                ).map((preset) => {
+                  const selected = date === preset.value;
+                  return (
+                    <Pressable
+                      key={preset.label}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Quick date ${preset.label}`}
+                      accessibilityState={{ selected }}
+                      onPress={() => applyDate(preset.value)}
+                      style={[
+                        styles.filterPill,
+                        {
+                          backgroundColor: selected
+                            ? colors.primary
+                            : colors.surface,
+                          borderColor: selected
+                            ? colors.primary
+                            : colors.borderStrong,
+                        },
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.filterPillText,
+                          {
+                            color: selected ? "#FFFFFF" : colors.textSecondary,
+                          },
+                        ]}
+                      >
+                        {preset.label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
               <FormField
                 label="Reservation date (YYYY-MM-DD)"
                 value={draftDate}
@@ -713,19 +1163,14 @@ export default function AdminScreen() {
                 <AppButton
                   label="Apply date"
                   size="sm"
-                  onPress={applyDate}
+                  onPress={() => applyDate()}
                   style={styles.tab}
                 />
                 <AppButton
                   label="Clear date"
                   variant="secondary"
                   size="sm"
-                  onPress={() => {
-                    setDraftDate("");
-                    setDate("");
-                    setDateError("");
-                    setPage(1);
-                  }}
+                  onPress={() => applyDate("")}
                   style={styles.tab}
                 />
               </View>
@@ -734,43 +1179,84 @@ export default function AdminScreen() {
             {query.isLoading ? (
               <LoadingState label="Loading requests..." />
             ) : query.error ? (
-              <ErrorState error={query.error} onRetry={() => void query.refetch()} />
+              <ErrorState
+                error={query.error}
+                onRetry={() => void query.refetch()}
+              />
             ) : (
               <>
-                <Text style={styles.count}>
+                <Text style={[styles.count, { color: colors.textMuted }]}>
                   {query.data?.total ?? 0}{" "}
                   {status === "PENDING" ? "awaiting review" : "requests"}
                 </Text>
                 {query.data?.items.length ? (
                   query.data.items.map((item) => {
-                    const badge = statusBadgeStyle(item.status);
+                    const badge = statusBadgeStyle(item.status, colors);
                     return (
-                      <View key={item.id} style={[styles.card, Shadows.card]}>
+                      <View
+                        key={item.id}
+                        style={[
+                          styles.card,
+                          Shadows.card,
+                          {
+                            backgroundColor: colors.surface,
+                            borderColor: colors.border,
+                          },
+                        ]}
+                      >
                         <View style={styles.cardHeader}>
                           <View style={styles.flex}>
-                            <Text style={styles.room}>{item.room.name}</Text>
-                            <Text style={styles.metaText}>
+                            <Text style={[styles.room, { color: colors.text }]}>
+                              {item.room.name}
+                            </Text>
+                            <Text
+                              style={[
+                                styles.metaText,
+                                { color: colors.textSecondary },
+                              ]}
+                            >
                               {item.room.code} · {toCampusLabel(item.startsAt)}
                             </Text>
                           </View>
                           <View
                             style={[
                               styles.statusPill,
-                              { backgroundColor: badge.bg, borderColor: badge.border },
+                              {
+                                backgroundColor: badge.bg,
+                                borderColor: badge.border,
+                              },
                             ]}
                           >
-                            <Text style={[styles.statusPillText, { color: badge.text }]}>
+                            <Text
+                              style={[
+                                styles.statusPillText,
+                                { color: badge.text },
+                              ]}
+                            >
                               {formatReservationStatus(item.status)}
                             </Text>
                           </View>
                         </View>
 
-                        <Text style={styles.studentLine}>
-                          {item.student.email} · {formatReservationStatus(item.status)}
+                        <Text
+                          style={[
+                            styles.studentLine,
+                            { color: colors.textSecondary },
+                          ]}
+                        >
+                          {item.student.email} ·{" "}
+                          {formatReservationStatus(item.status)}
                         </Text>
 
-                        {item.purpose || item.organization || item.expectedAttendees != null ? (
-                          <Text style={styles.submittedText}>
+                        {item.purpose ||
+                        item.organization ||
+                        item.expectedAttendees != null ? (
+                          <Text
+                            style={[
+                              styles.submittedText,
+                              { color: colors.textMuted },
+                            ]}
+                          >
                             {[
                               item.purpose,
                               item.organization,
@@ -784,15 +1270,31 @@ export default function AdminScreen() {
                         ) : null}
 
                         {item.policyReviewRequired ? (
-                          <View style={styles.policyAlert}>
-                            <Ionicons name="warning-outline" size={15} color={Colors.warning} />
-                            <Text style={styles.review}>
+                          <View
+                            style={[
+                              styles.policyAlert,
+                              { backgroundColor: colors.warningSurface },
+                            ]}
+                          >
+                            <Ionicons
+                              name="warning-outline"
+                              size={15}
+                              color={colors.warning}
+                            />
+                            <Text
+                              style={[styles.review, { color: colors.warning }]}
+                            >
                               Policy exception · review the time and date
                             </Text>
                           </View>
                         ) : null}
 
-                        <Text style={styles.submittedText}>
+                        <Text
+                          style={[
+                            styles.submittedText,
+                            { color: colors.textMuted },
+                          ]}
+                        >
                           Submitted {toCampusLabel(item.createdAt)}
                         </Text>
 
@@ -846,7 +1348,12 @@ export default function AdminScreen() {
                               />
                             </View>
                             {rejectingId === item.id ? (
-                              <View style={styles.rejectBox}>
+                              <View
+                                style={[
+                                  styles.rejectBox,
+                                  { borderTopColor: colors.border },
+                                ]}
+                              >
                                 <FormField
                                   label={`Rejection reason for ${item.room.code}`}
                                   value={reason}
@@ -867,7 +1374,9 @@ export default function AdminScreen() {
                                   <AppButton
                                     label="Confirm rejection"
                                     size="sm"
-                                    disabled={decision.isPending || !reason.trim()}
+                                    disabled={
+                                      decision.isPending || !reason.trim()
+                                    }
                                     loading={
                                       decision.isPending &&
                                       decision.variables?.id === item.id
@@ -885,7 +1394,8 @@ export default function AdminScreen() {
                                 </View>
                               </View>
                             ) : null}
-                            {decision.error && decision.variables?.id === item.id ? (
+                            {decision.error &&
+                            decision.variables?.id === item.id ? (
                               <StatusMessage error={decision.error} />
                             ) : null}
                           </>
@@ -894,8 +1404,19 @@ export default function AdminScreen() {
                     );
                   })
                 ) : (
-                  <View style={[styles.card, Shadows.subtle]}>
-                    <Text style={styles.empty}>No requests in this section.</Text>
+                  <View
+                    style={[
+                      styles.card,
+                      Shadows.subtle,
+                      {
+                        backgroundColor: colors.surface,
+                        borderColor: colors.border,
+                      },
+                    ]}
+                  >
+                    <Text style={[styles.empty, { color: colors.textMuted }]}>
+                      No requests in this section.
+                    </Text>
                   </View>
                 )}
 
@@ -924,6 +1445,7 @@ export default function AdminScreen() {
           </>
         )}
       </Screen>
+
       <ConfirmationDialog
         visible={Boolean(scheduleToDelete)}
         title="Remove class schedule?"
@@ -944,94 +1466,106 @@ export default function AdminScreen() {
           }
         }}
       />
+
+      <ConfirmationDialog
+        visible={confirmSignOut}
+        title="Sign out of Admin console?"
+        description="You will need to sign in again to review requests and manage rooms."
+        confirmLabel="Sign out"
+        cancelLabel="Stay signed in"
+        tone="danger"
+        loading={Boolean(isSigningOut)}
+        onClose={() => setConfirmSignOut(false)}
+        onConfirm={() => {
+          setConfirmSignOut(false);
+          void signOut();
+        }}
+      />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  page: { flex: 1, backgroundColor: Colors.background },
+  page: { flex: 1 },
   content: { paddingTop: Spacing.md },
   segmentWrap: {
-    backgroundColor: Colors.surface,
     paddingHorizontal: Spacing.lg,
     paddingVertical: Spacing.sm,
     borderBottomWidth: 1,
-    borderBottomColor: Colors.border,
   },
   segmentBar: {
+    width: "100%",
+    maxWidth: 760,
+    alignSelf: "center",
     flexDirection: "row",
-    backgroundColor: Colors.surfaceMuted,
     borderRadius: Radius.md,
     padding: 4,
     gap: 4,
   },
   segmentItem: {
     flex: 1,
-    flexDirection: "row",
+    flexDirection: "column",
     alignItems: "center",
     justifyContent: "center",
-    gap: 6,
-    minHeight: 38,
+    gap: 3,
+    minHeight: 48,
+    paddingVertical: 4,
+    paddingHorizontal: 2,
     borderRadius: Radius.sm,
   },
   segmentItemActive: {
-    backgroundColor: Colors.surface,
     ...Shadows.subtle,
   },
-  segmentLabel: { ...Typography.label, color: Colors.textMuted },
-  segmentLabelActive: { color: Colors.primary },
+  segmentLabel: { ...Typography.caption, fontSize: 11 },
+  searchBar: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: Spacing.sm,
+    borderWidth: 1,
+    borderRadius: Radius.md,
+    paddingHorizontal: Spacing.md,
+    minHeight: 46,
+  },
+  searchInput: { flex: 1, ...Typography.body },
   kpiSection: { gap: Spacing.sm },
   kpiRow: { flexDirection: "row", gap: Spacing.sm },
   kpiCard: {
     flex: 1,
-    backgroundColor: Colors.surface,
     borderRadius: Radius.md,
     borderWidth: 1,
-    borderColor: Colors.border,
     padding: Spacing.md,
     gap: 4,
   },
-  kpiLabel: { ...Typography.caption, color: Colors.textMuted },
-  kpiValue: { ...Typography.display, color: Colors.text },
+  kpiLabel: { ...Typography.caption },
+  kpiValue: { ...Typography.display },
   busiestCard: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
     gap: Spacing.md,
-    backgroundColor: Colors.surface,
     borderRadius: Radius.md,
     borderWidth: 1,
-    borderColor: Colors.border,
     padding: Spacing.md,
   },
-  busiestRoom: { ...Typography.bodyStrong, color: Colors.text, marginTop: 2 },
+  busiestRoom: { ...Typography.bodyStrong, marginTop: 2 },
   bookingCountPill: {
-    backgroundColor: Colors.primarySurface,
     paddingHorizontal: Spacing.sm,
     paddingVertical: 4,
     borderRadius: Radius.pill,
   },
-  bookingCountText: { ...Typography.caption, color: Colors.primary },
+  bookingCountText: { ...Typography.caption },
   filters: { flexDirection: "row", gap: Spacing.sm, paddingVertical: 2 },
+  quickDateRow: { flexDirection: "row", flexWrap: "wrap", gap: Spacing.sm },
   filterPill: {
     paddingHorizontal: Spacing.md,
     paddingVertical: 8,
     borderRadius: Radius.pill,
     borderWidth: 1,
-    borderColor: Colors.borderStrong,
-    backgroundColor: Colors.surface,
   },
-  filterPillActive: {
-    backgroundColor: Colors.primary,
-    borderColor: Colors.primary,
-  },
-  filterPillText: { ...Typography.label, color: Colors.textSecondary },
-  filterPillTextActive: { color: "#FFFFFF" },
+  filterPillText: { ...Typography.label },
   datePanel: {
-    backgroundColor: Colors.surface,
     borderRadius: Radius.md,
     borderWidth: 1,
-    borderColor: Colors.border,
     padding: Spacing.md,
     gap: Spacing.sm,
   },
@@ -1039,12 +1573,10 @@ const styles = StyleSheet.create({
   tab: { flex: 1 },
   flex: { flex: 1 },
   card: {
-    backgroundColor: Colors.surface,
     padding: Spacing.lg,
     gap: Spacing.sm,
     borderRadius: Radius.lg,
     borderWidth: 1,
-    borderColor: Colors.border,
   },
   cardHeader: {
     flexDirection: "row",
@@ -1052,10 +1584,10 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     gap: Spacing.sm,
   },
-  room: { ...Typography.title, color: Colors.text },
-  metaText: { ...Typography.body, color: Colors.textSecondary },
-  studentLine: { ...Typography.label, color: Colors.textSecondary },
-  submittedText: { ...Typography.caption, color: Colors.textMuted },
+  room: { ...Typography.title },
+  metaText: { ...Typography.body },
+  studentLine: { ...Typography.label },
+  submittedText: { ...Typography.caption },
   statusPill: {
     paddingHorizontal: Spacing.sm,
     paddingVertical: 4,
@@ -1067,24 +1599,21 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
-    backgroundColor: Colors.warningSurface,
     borderRadius: Radius.sm,
     padding: Spacing.sm,
   },
-  review: { flex: 1, ...Typography.caption, color: Colors.warning },
+  review: { flex: 1, ...Typography.caption },
   rejectBox: {
     gap: Spacing.sm,
     paddingTop: Spacing.sm,
     borderTopWidth: 1,
-    borderTopColor: Colors.border,
   },
-  count: { ...Typography.label, color: Colors.textMuted },
-  empty: { ...Typography.body, color: Colors.textMuted, textAlign: "center" },
+  count: { ...Typography.label },
+  empty: { ...Typography.body, textAlign: "center" },
   avatar: {
     width: 52,
     height: 52,
     borderRadius: 26,
-    backgroundColor: Colors.primarySurface,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -1095,13 +1624,11 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: Spacing.sm,
-    backgroundColor: Colors.successSurface,
     borderWidth: 1,
-    borderColor: Colors.successBorder,
     borderRadius: Radius.sm,
     padding: Spacing.sm,
   },
-  successText: { flex: 1, ...Typography.caption, color: Colors.success },
-  emptyTitle: { ...Typography.title, color: Colors.text },
-  requestTitle: { ...Typography.title, color: Colors.text },
+  successText: { flex: 1, ...Typography.caption },
+  emptyTitle: { ...Typography.title },
+  requestTitle: { ...Typography.title },
 });

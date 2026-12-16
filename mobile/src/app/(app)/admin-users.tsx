@@ -8,7 +8,7 @@ import { ConfirmationDialog } from "@/components/ui/confirmation-dialog";
 import { FormField } from "@/components/ui/form-field";
 import { Screen } from "@/components/ui/screen";
 import { StatusMessage } from "@/components/ui/status-message";
-import { Colors, Radius, Shadows, Spacing, Typography } from "@/constants/theme";
+import { Radius, Shadows, Spacing, Typography } from "@/constants/theme";
 import {
   createAdminUser,
   listAdminUsers,
@@ -16,6 +16,8 @@ import {
   updateAdminUserRole,
 } from "@/features/admin/repository";
 import { useAuth } from "@/providers/auth-provider";
+import { useTheme } from "@/providers/theme-provider";
+import { useToast } from "@/providers/toast-provider";
 import type { AdminUser } from "@/types/domain";
 
 const MIN_ADMIN_PASSWORD_LENGTH = 12;
@@ -29,6 +31,8 @@ type PendingRoleAction = {
 
 export default function AdminUsersScreen() {
   const { accessToken, isAuthenticated, user } = useAuth();
+  const { colors } = useTheme();
+  const { showToast } = useToast();
   const authed = isAuthenticated ?? Boolean(accessToken);
   const queryClient = useQueryClient();
 
@@ -72,7 +76,9 @@ export default function AdminUsersScreen() {
       setNewEmail("");
       setNewPassword("");
       setCreateError(null);
-      setSuccessNotice(`Admin account created for ${created.email}.`);
+      const message = `Admin account created for ${created.email}.`;
+      setSuccessNotice(message);
+      showToast(message);
       await queryClient.invalidateQueries({ queryKey: ["admin-users"] });
     },
   });
@@ -82,30 +88,34 @@ export default function AdminUsersScreen() {
       updateAdminUserRole(accessToken, target.id, nextRole),
     onSuccess: async (updated) => {
       setPendingRoleAction(null);
-      setSuccessNotice(
+      const message =
         updated.role === "ADMIN"
           ? `${updated.email} promoted to Admin.`
-          : `${updated.email} demoted to Student.`,
-      );
+          : `${updated.email} demoted to Student.`;
+      setSuccessNotice(message);
+      showToast(message);
       await queryClient.invalidateQueries({ queryKey: ["admin-users"] });
     },
   });
 
   const resetPasswordMutation = useMutation({
-    mutationFn: ({ userId, password }: { userId: string; password: string }) =>
-      resetAdminUserPassword(accessToken, userId, password),
-    onSuccess: async () => {
-      const targetEmail = usersQuery.data?.items.find(
-        (item) => item.id === resetTargetId,
-      )?.email;
-      setResetTargetId(null);
+    mutationFn: ({
+      userId,
+      password,
+    }: {
+      userId: string;
+      email: string;
+      password: string;
+    }) => resetAdminUserPassword(accessToken, userId, password),
+    onSuccess: async (_result, variables) => {
+      setResetTargetId((current) =>
+        current === variables.userId ? null : current,
+      );
       setResetPasswordValue("");
       setResetError(null);
-      setSuccessNotice(
-        targetEmail
-          ? `Password updated for ${targetEmail}.`
-          : "User password updated.",
-      );
+      const message = `Password updated for ${variables.email}.`;
+      setSuccessNotice(message);
+      showToast(message);
       await queryClient.invalidateQueries({ queryKey: ["admin-users"] });
     },
   });
@@ -113,7 +123,9 @@ export default function AdminUsersScreen() {
   if (user?.role !== "ADMIN") {
     return (
       <Screen>
-        <Text style={styles.denied}>Admin access required.</Text>
+        <Text style={[styles.denied, { color: colors.textSecondary }]}>
+          Admin access required.
+        </Text>
       </Screen>
     );
   }
@@ -147,27 +159,50 @@ export default function AdminUsersScreen() {
     resetPasswordMutation.reset();
     resetPasswordMutation.mutate({
       userId: target.id,
+      email: target.email,
       password: resetPasswordValue,
     });
   };
 
   return (
-    <View style={styles.page}>
-      <Screen>
+    <View style={[styles.page, { backgroundColor: colors.background }]}>
+      <Screen
+        refreshing={usersQuery.isFetching && !usersQuery.isLoading}
+        onRefresh={() => void usersQuery.refetch()}
+      >
         {successNotice ? (
-          <View accessibilityRole="alert" style={styles.successBanner}>
+          <View
+            accessibilityRole="alert"
+            style={[
+              styles.successBanner,
+              {
+                backgroundColor: colors.successSurface,
+                borderColor: colors.successBorder,
+              },
+            ]}
+          >
             <Ionicons
               name="checkmark-circle-outline"
               size={18}
-              color={Colors.success}
+              color={colors.success}
             />
-            <Text style={styles.successText}>{successNotice}</Text>
+            <Text style={[styles.successText, { color: colors.success }]}>
+              {successNotice}
+            </Text>
           </View>
         ) : null}
 
-        <View style={[styles.card, Shadows.card]}>
-          <Text style={styles.sectionTitle}>Add new admin</Text>
-          <Text style={styles.sectionSubtitle}>
+        <View
+          style={[
+            styles.card,
+            Shadows.card,
+            { backgroundColor: colors.surface, borderColor: colors.border },
+          ]}
+        >
+          <Text style={[styles.sectionTitle, { color: colors.text }]}>
+            Add new admin
+          </Text>
+          <Text style={[styles.sectionSubtitle, { color: colors.textMuted }]}>
             Create an administrator account with a strong password (minimum 12
             characters).
           </Text>
@@ -207,8 +242,16 @@ export default function AdminUsersScreen() {
           />
         </View>
 
-        <View style={[styles.card, Shadows.card]}>
-          <Text style={styles.sectionTitle}>User directory</Text>
+        <View
+          style={[
+            styles.card,
+            Shadows.card,
+            { backgroundColor: colors.surface, borderColor: colors.border },
+          ]}
+        >
+          <Text style={[styles.sectionTitle, { color: colors.text }]}>
+            User directory
+          </Text>
           <View style={styles.filterRow}>
             {(
               [
@@ -228,13 +271,20 @@ export default function AdminUsersScreen() {
                   }}
                   style={[
                     styles.filterPill,
-                    selected && styles.filterPillActive,
+                    {
+                      backgroundColor: selected
+                        ? colors.primary
+                        : colors.surface,
+                      borderColor: selected
+                        ? colors.primary
+                        : colors.borderStrong,
+                    },
                   ]}
                 >
                   <Text
                     style={[
                       styles.filterPillText,
-                      selected && styles.filterPillTextActive,
+                      { color: selected ? "#FFFFFF" : colors.textSecondary },
                     ]}
                   >
                     {option.label}
@@ -290,12 +340,20 @@ export default function AdminUsersScreen() {
             onRetry={() => void usersQuery.refetch()}
           />
         ) : !usersQuery.data?.items.length ? (
-          <View style={[styles.card, Shadows.subtle]}>
-            <Text style={styles.empty}>No matching accounts found.</Text>
+          <View
+            style={[
+              styles.card,
+              Shadows.subtle,
+              { backgroundColor: colors.surface, borderColor: colors.border },
+            ]}
+          >
+            <Text style={[styles.empty, { color: colors.textMuted }]}>
+              No matching accounts found.
+            </Text>
           </View>
         ) : (
           <>
-            <Text style={styles.count}>
+            <Text style={[styles.count, { color: colors.textMuted }]}>
               {usersQuery.data.total} account(s)
             </Text>
             {usersQuery.data.items.map((account) => {
@@ -303,14 +361,26 @@ export default function AdminUsersScreen() {
               const isAccountAdmin = account.role === "ADMIN";
               const isResetting = resetTargetId === account.id;
               return (
-                <View key={account.id} style={[styles.card, Shadows.card]}>
+                <View
+                  key={account.id}
+                  style={[
+                    styles.card,
+                    Shadows.card,
+                    {
+                      backgroundColor: colors.surface,
+                      borderColor: colors.border,
+                    },
+                  ]}
+                >
                   <View style={styles.userHeader}>
                     <View style={styles.flex}>
-                      <Text style={styles.emailText}>
+                      <Text style={[styles.emailText, { color: colors.text }]}>
                         {account.email}
                         {isSelf ? " (You)" : ""}
                       </Text>
-                      <Text style={styles.metaText}>
+                      <Text
+                        style={[styles.metaText, { color: colors.textMuted }]}
+                      >
                         Created{" "}
                         {new Date(account.createdAt).toLocaleDateString()}
                       </Text>
@@ -319,16 +389,24 @@ export default function AdminUsersScreen() {
                       style={[
                         styles.rolePill,
                         isAccountAdmin
-                          ? styles.rolePillAdmin
-                          : styles.rolePillStudent,
+                          ? {
+                              backgroundColor: colors.primarySurface,
+                              borderColor: colors.primary,
+                            }
+                          : {
+                              backgroundColor: colors.neutralSurface,
+                              borderColor: colors.border,
+                            },
                       ]}
                     >
                       <Text
                         style={[
                           styles.rolePillText,
-                          isAccountAdmin
-                            ? styles.rolePillTextAdmin
-                            : styles.rolePillTextStudent,
+                          {
+                            color: isAccountAdmin
+                              ? colors.primary
+                              : colors.neutral,
+                          },
                         ]}
                       >
                         {account.role}
@@ -337,7 +415,9 @@ export default function AdminUsersScreen() {
                   </View>
 
                   {isSelf ? (
-                    <Text style={styles.selfHint}>
+                    <Text
+                      style={[styles.selfHint, { color: colors.textMuted }]}
+                    >
                       Use the Account tab to change your own password.
                     </Text>
                   ) : (
@@ -396,7 +476,12 @@ export default function AdminUsersScreen() {
                       </View>
 
                       {isResetting ? (
-                        <View style={styles.resetBox}>
+                        <View
+                          style={[
+                            styles.resetBox,
+                            { borderTopColor: colors.border },
+                          ]}
+                        >
                           <FormField
                             label={`New password for ${account.email}`}
                             value={resetPasswordValue}
@@ -506,78 +591,56 @@ export default function AdminUsersScreen() {
 }
 
 const styles = StyleSheet.create({
-  page: { flex: 1, backgroundColor: Colors.background },
-  denied: { ...Typography.body, color: Colors.textSecondary },
+  page: { flex: 1 },
+  denied: { ...Typography.body },
   card: {
-    backgroundColor: Colors.surface,
     borderRadius: Radius.lg,
     borderWidth: 1,
-    borderColor: Colors.border,
     padding: Spacing.lg,
     gap: Spacing.sm,
   },
-  sectionTitle: { ...Typography.title, color: Colors.text },
-  sectionSubtitle: { ...Typography.caption, color: Colors.textMuted },
+  sectionTitle: { ...Typography.title },
+  sectionSubtitle: { ...Typography.caption },
   successBanner: {
     flexDirection: "row",
     alignItems: "center",
     gap: Spacing.sm,
-    backgroundColor: Colors.successSurface,
     borderWidth: 1,
-    borderColor: Colors.successBorder,
     borderRadius: Radius.md,
     padding: Spacing.md,
   },
-  successText: { flex: 1, ...Typography.label, color: Colors.success },
+  successText: { flex: 1, ...Typography.label },
   filterRow: { flexDirection: "row", gap: Spacing.sm },
   filterPill: {
     paddingHorizontal: Spacing.md,
     paddingVertical: 8,
     borderRadius: Radius.pill,
     borderWidth: 1,
-    borderColor: Colors.borderStrong,
-    backgroundColor: Colors.surface,
   },
-  filterPillActive: {
-    backgroundColor: Colors.primary,
-    borderColor: Colors.primary,
-  },
-  filterPillText: { ...Typography.label, color: Colors.textSecondary },
-  filterPillTextActive: { color: "#FFFFFF" },
+  filterPillText: { ...Typography.label },
   row: { flexDirection: "row", gap: Spacing.sm },
   flex: { flex: 1 },
-  count: { ...Typography.label, color: Colors.textMuted },
-  empty: { ...Typography.body, color: Colors.textMuted, textAlign: "center" },
+  count: { ...Typography.label },
+  empty: { ...Typography.body, textAlign: "center" },
   userHeader: {
     flexDirection: "row",
     alignItems: "flex-start",
     justifyContent: "space-between",
     gap: Spacing.sm,
   },
-  emailText: { ...Typography.bodyStrong, color: Colors.text },
-  metaText: { ...Typography.caption, color: Colors.textMuted, marginTop: 2 },
-  selfHint: { ...Typography.caption, color: Colors.textMuted },
+  emailText: { ...Typography.bodyStrong },
+  metaText: { ...Typography.caption, marginTop: 2 },
+  selfHint: { ...Typography.caption },
   rolePill: {
     paddingHorizontal: Spacing.sm,
     paddingVertical: 4,
     borderRadius: Radius.pill,
     borderWidth: 1,
   },
-  rolePillAdmin: {
-    backgroundColor: Colors.primarySurface,
-    borderColor: Colors.primary,
-  },
-  rolePillStudent: {
-    backgroundColor: Colors.neutralSurface,
-    borderColor: Colors.border,
-  },
   rolePillText: { ...Typography.overline },
-  rolePillTextAdmin: { color: Colors.primary },
-  rolePillTextStudent: { color: Colors.neutral },
   resetBox: {
     gap: Spacing.sm,
     paddingTop: Spacing.sm,
     borderTopWidth: 1,
-    borderTopColor: Colors.border,
   },
 });
