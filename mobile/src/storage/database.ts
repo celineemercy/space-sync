@@ -5,6 +5,7 @@ import type {
   Facility,
   Reservation,
   Room,
+  RoomImage,
   RoomSchedule,
 } from "@/types/domain";
 import {
@@ -190,6 +191,7 @@ export async function initializeDatabase() {
       status TEXT DEFAULT 'ACTIVE',
       status_note TEXT,
       preview_image_url TEXT,
+      images_json TEXT,
       updated_at TEXT NOT NULL
     );
     CREATE TABLE IF NOT EXISTS cached_facilities (
@@ -260,6 +262,18 @@ export async function initializeDatabase() {
     await database.execAsync("PRAGMA user_version = 3;");
   }
 
+  if (userVersion < 4) {
+    const roomCols = await database.getAllAsync<{ name: string }>(
+      "PRAGMA table_info(cached_rooms)",
+    );
+    if (!roomCols.some((col) => col.name === "images_json")) {
+      await database.execAsync(
+        "ALTER TABLE cached_rooms ADD COLUMN images_json TEXT;",
+      );
+    }
+    await database.execAsync("PRAGMA user_version = 4;");
+  }
+
   await pruneExpiredRoomSchedules(database);
   await database.runAsync(
     "DELETE FROM cached_reservations WHERE ends_at IS NULL OR ends_at < ?",
@@ -279,8 +293,8 @@ export async function cacheRooms(rooms: Room[]) {
     const facilities = new Map<string, Facility>();
     for (const room of rooms) {
       await tx.runAsync(
-        `INSERT INTO cached_rooms (id, code, name, location, capacity, description, status, status_note, preview_image_url, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO cached_rooms (id, code, name, location, capacity, description, status, status_note, preview_image_url, images_json, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         room.id,
         room.code,
         room.name,
@@ -290,6 +304,7 @@ export async function cacheRooms(rooms: Room[]) {
         room.status ?? "ACTIVE",
         room.statusNote ?? null,
         room.previewImageUrl ?? null,
+        room.images ? JSON.stringify(room.images) : null,
         updatedAt,
       );
       for (const facility of room.facilities)
@@ -319,13 +334,36 @@ export async function cacheRooms(rooms: Room[]) {
   });
 }
 
-type CachedRoomRow = Omit<Room, "facilities" | "statusNote" | "previewImageUrl"> & {
+type CachedRoomRow = Omit<
+  Room,
+  "facilities" | "statusNote" | "previewImageUrl" | "images"
+> & {
   status?: Room["status"] | null;
   status_note?: string | null;
   preview_image_url?: string | null;
+  images_json?: string | null;
   updated_at: string;
 };
 type CachedFacilityRow = Facility & { room_id: string };
+
+function parseCachedRoomImages(raw?: string | null): RoomImage[] {
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (item): item is RoomImage =>
+        typeof item === "object" &&
+        item !== null &&
+        typeof (item as RoomImage).id === "string" &&
+        typeof (item as RoomImage).url === "string" &&
+        typeof (item as RoomImage).sortOrder === "number" &&
+        typeof (item as RoomImage).isCover === "boolean",
+    );
+  } catch {
+    return [];
+  }
+}
 
 export async function getCachedRooms(): Promise<{
   rooms: Room[];
@@ -365,6 +403,7 @@ export async function getCachedRooms(): Promise<{
       status: row.status ?? "ACTIVE",
       statusNote: row.status_note ?? null,
       previewImageUrl: row.preview_image_url ?? null,
+      images: parseCachedRoomImages(row.images_json),
       facilities: facilitiesByRoom.get(row.id) ?? [],
     })),
     updatedAt: metadata?.value ?? null,

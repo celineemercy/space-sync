@@ -61,4 +61,17 @@ export const authRepository = {
       allowDuringPendingLogout: true,
     });
   },
+  changePassword(
+    input: { currentPassword: string; newPassword: string },
+    token?: string | null,
+  ): Promise<{ updated: boolean }> {
+    return apiRequest<{ updated: boolean }>(
+      "/auth/password",
+      {
+        method: "PATCH",
+        body: JSON.stringify(input),
+      },
+      token,
+    );
+  },
 };

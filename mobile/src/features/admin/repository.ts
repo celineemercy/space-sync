@@ -3,6 +3,7 @@ import { parseRoom, parseRooms } from "@/features/rooms/model";
 import type {
   AdminClassSchedule,
   AdminReservation,
+  AdminUser,
   Facility,
   Reservation,
   Room,
@@ -155,6 +156,140 @@ export async function deleteAdminRoomPreview(
       { method: "DELETE" },
       token,
     ),
+  );
+}
+
+export async function uploadAdminRoomImage(
+  token: string | null | undefined,
+  roomId: string,
+  image: { uri: string; name: string; mimeType: string; file?: File },
+  options?: { caption?: string; isCover?: boolean },
+): Promise<Room> {
+  const body = new FormData();
+  body.append(
+    "image",
+    image.file ??
+      ({
+        uri: image.uri,
+        name: image.name,
+        type: image.mimeType,
+      } as unknown as Blob),
+  );
+  if (options?.caption?.trim()) {
+    body.append("caption", options.caption.trim());
+  }
+  if (typeof options?.isCover === "boolean") {
+    body.append("isCover", String(options.isCover));
+  }
+  return parseRoom(
+    await apiRequest<unknown>(
+      `/rooms/${encodeURIComponent(roomId)}/images`,
+      { method: "POST", body },
+      token,
+    ),
+  );
+}
+
+export async function updateAdminRoomImage(
+  token: string | null | undefined,
+  roomId: string,
+  imageId: string,
+  input: { caption?: string | null; isCover?: boolean },
+): Promise<Room> {
+  return parseRoom(
+    await apiRequest<unknown>(
+      `/rooms/${encodeURIComponent(roomId)}/images/${encodeURIComponent(imageId)}`,
+      { method: "PATCH", body: JSON.stringify(input) },
+      token,
+    ),
+  );
+}
+
+export async function reorderAdminRoomImages(
+  token: string | null | undefined,
+  roomId: string,
+  imageIds: string[],
+): Promise<Room> {
+  return parseRoom(
+    await apiRequest<unknown>(
+      `/rooms/${encodeURIComponent(roomId)}/images/reorder`,
+      { method: "PUT", body: JSON.stringify({ imageIds }) },
+      token,
+    ),
+  );
+}
+
+export async function deleteAdminRoomImage(
+  token: string | null | undefined,
+  roomId: string,
+  imageId: string,
+): Promise<Room> {
+  return parseRoom(
+    await apiRequest<unknown>(
+      `/rooms/${encodeURIComponent(roomId)}/images/${encodeURIComponent(imageId)}`,
+      { method: "DELETE" },
+      token,
+    ),
+  );
+}
+
+export type AdminUserListResponse = {
+  items: AdminUser[];
+  total: number;
+  page: number;
+  limit: number;
+  hasMore: boolean;
+};
+
+export function listAdminUsers(
+  token: string | null | undefined,
+  params?: { role?: "ADMIN" | "STUDENT"; search?: string; page?: number; limit?: number },
+): Promise<AdminUserListResponse> {
+  const query = new URLSearchParams({
+    page: String(params?.page ?? 1),
+    limit: String(params?.limit ?? 20),
+    ...(params?.role ? { role: params.role } : {}),
+    ...(params?.search?.trim() ? { search: params.search.trim() } : {}),
+  });
+  return apiRequest<AdminUserListResponse>(
+    `/admin/users?${query.toString()}`,
+    {},
+    token,
+  );
+}
+
+export function createAdminUser(
+  token: string | null | undefined,
+  input: { email: string; password: string },
+): Promise<AdminUser> {
+  return apiRequest<AdminUser>(
+    "/admin/users",
+    { method: "POST", body: JSON.stringify(input) },
+    token,
+  );
+}
+
+export function updateAdminUserRole(
+  token: string | null | undefined,
+  userId: string,
+  role: "ADMIN" | "STUDENT",
+): Promise<AdminUser> {
+  return apiRequest<AdminUser>(
+    `/admin/users/${encodeURIComponent(userId)}/role`,
+    { method: "PATCH", body: JSON.stringify({ role }) },
+    token,
+  );
+}
+
+export function resetAdminUserPassword(
+  token: string | null | undefined,
+  userId: string,
+  password: string,
+): Promise<{ updated: boolean; id: string }> {
+  return apiRequest<{ updated: boolean; id: string }>(
+    `/admin/users/${encodeURIComponent(userId)}/password`,
+    { method: "PATCH", body: JSON.stringify({ password }) },
+    token,
   );
 }
 

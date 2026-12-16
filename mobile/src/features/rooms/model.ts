@@ -4,6 +4,14 @@ import type { AvailabilityResponse, Room } from "@/types/domain";
 
 export const roomStatusSchema = z.enum(["ACTIVE", "MAINTENANCE", "DISABLED"]);
 
+export const roomImageSchema = z.object({
+  id: z.string().min(1),
+  url: z.string().min(1),
+  caption: z.string().nullable(),
+  sortOrder: z.number().int().min(0),
+  isCover: z.boolean(),
+});
+
 export const roomSchema = z.object({
   id: z.string().min(1),
   code: z.string().min(1),
@@ -14,6 +22,7 @@ export const roomSchema = z.object({
   status: roomStatusSchema.optional(),
   statusNote: z.string().nullable().optional(),
   previewImageUrl: z.string().nullable().optional(),
+  images: z.array(roomImageSchema).optional(),
   facilities: z.array(
     z.object({ id: z.string().min(1), name: z.string().min(1) }),
   ),

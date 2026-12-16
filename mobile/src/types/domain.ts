@@ -11,6 +11,14 @@ export type Facility = {
 
 export type RoomStatus = "ACTIVE" | "MAINTENANCE" | "DISABLED";
 
+export type RoomImage = {
+  id: string;
+  url: string;
+  caption: string | null;
+  sortOrder: number;
+  isCover: boolean;
+};
+
 export type Room = {
   id: string;
   code: string;
@@ -21,7 +29,15 @@ export type Room = {
   status?: RoomStatus;
   statusNote?: string | null;
   previewImageUrl?: string | null;
+  images?: RoomImage[];
   facilities: Facility[];
+};
+
+export type AdminUser = {
+  id: string;
+  email: string;
+  role: "STUDENT" | "ADMIN";
+  createdAt: string;
 };
 
 export type ReservationStatus =
