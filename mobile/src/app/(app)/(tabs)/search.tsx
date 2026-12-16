@@ -1,3 +1,4 @@
+import { Alternatives } from "@/features/booking-tools/alternatives";
 import { useRouter } from "expo-router";
 import { useMemo, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
@@ -9,7 +10,8 @@ import { ErrorState, LoadingState } from "@/components/ui/async-state";
 import { FormField } from "@/components/ui/form-field";
 import { Screen } from "@/components/ui/screen";
 import { OfflineBanner, StatusMessage } from "@/components/ui/status-message";
-import { Colors, Radius, Shadows, Spacing, Typography } from "@/constants/theme";
+import { Colors, Radius, Shadows, Spacing, Typography,
+} from "@/constants/theme";
 import { useAvailabilitySearch, useRooms } from "@/features/rooms/queries";
 import {
   combineDateAndTime,
@@ -30,7 +32,8 @@ export default function SearchScreen() {
   const [selectedFacilities, setSelectedFacilities] = useState<string[]>([]);
   const [showFilters, setShowFilters] = useState(false);
   const [validationError, setValidationError] = useState<string | null>(null);
-  const [searchedInput, setSearchedInput] = useState<AvailabilityInput | null>(null);
+  const [searchedInput, setSearchedInput] = useState<AvailabilityInput | null>(null,
+  );
   const roomsQuery = useRooms();
   const availability = useAvailabilitySearch();
 
@@ -87,7 +90,8 @@ export default function SearchScreen() {
         parsedCapacity < 1 ||
         parsedCapacity > 10_000)
     ) {
-      setValidationError("Capacity must be a whole number between 1 and 10,000.");
+      setValidationError("Capacity must be a whole number between 1 and 10,000.",
+      );
       return;
     }
     setValidationError(null);
@@ -106,6 +110,8 @@ export default function SearchScreen() {
     if (searchedInput && availability.data && !availability.data.stale) {
       params.startsAt = searchedInput.startsAt;
       params.endsAt = searchedInput.endsAt;
+      params.minCapacity = String(searchedInput.minCapacity ?? 1);
+      params.facilityIds = (searchedInput.facilityIds ?? []).join(",");
     }
     router.push({ pathname: "/(app)/room/[id]", params });
   };
@@ -311,6 +317,24 @@ export default function SearchScreen() {
         ) : visibleRooms.length === 0 ? (
           <View style={[styles.empty, Shadows.subtle]}>
             <Text style={styles.emptyTitle}>No rooms found</Text>
+            {searchedInput && !searchResult?.stale ? (
+              <Alternatives
+                key={JSON.stringify(searchedInput)}
+                input={searchedInput}
+                onSelect={(s) =>
+                  router.push({
+                    pathname: "/(app)/room/[id]",
+                    params: {
+                      id: s.room.id,
+                      startsAt: s.startsAt,
+                      endsAt: s.endsAt,
+                      minCapacity: String(searchedInput.minCapacity ?? 1),
+                      facilityIds: (searchedInput.facilityIds ?? []).join(","),
+                    },
+                  })
+                }
+              />
+            ) : null}
             <Text style={styles.emptyText}>
               Try another time, a smaller capacity, or fewer facilities.
             </Text>

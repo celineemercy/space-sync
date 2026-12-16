@@ -1,3 +1,4 @@
+import { Alternatives } from "@/features/booking-tools/alternatives";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import * as DocumentPicker from "expo-document-picker";
 import { Image } from "expo-image";
@@ -21,7 +22,8 @@ import { ConfirmationDialog } from "@/components/ui/confirmation-dialog";
 import { FormField } from "@/components/ui/form-field";
 import { Screen } from "@/components/ui/screen";
 import { OfflineBanner, StatusMessage } from "@/components/ui/status-message";
-import { Colors, Radius, Shadows, Spacing, Typography } from "@/constants/theme";
+import { Colors, Radius, Shadows, Spacing, Typography,
+} from "@/constants/theme";
 import { reservationDocumentMime } from "@/features/reservations/document";
 import { useCreateReservation } from "@/features/reservations/queries";
 import { resolvePreviewImageUrl } from "@/features/rooms/model";
@@ -29,8 +31,7 @@ import { useRoom } from "@/features/rooms/queries";
 import { RoomScheduleSection } from "@/features/rooms/room-schedule";
 import {
   useSavedRooms,
-  useSaveRoom,
-} from "@/features/saved-rooms/queries";
+  useSaveRoom } from "@/features/saved-rooms/queries";
 import {
   combineDateAndTime,
   defaultSearchRange,
@@ -72,6 +73,8 @@ export default function RoomDetailScreen() {
     id: string;
     startsAt?: string;
     endsAt?: string;
+    minCapacity?: string;
+    facilityIds?: string;
   }>();
   const router = useRouter();
   const { user } = useAuth();
@@ -112,7 +115,9 @@ export default function RoomDetailScreen() {
   const [documentError, setDocumentError] = useState<string | null>(null);
   const [purpose, setPurpose] = useState("");
   const [organization, setOrganization] = useState("");
-  const [expectedAttendees, setExpectedAttendees] = useState("");
+  const [expectedAttendees, setExpectedAttendees] = useState(
+    first(params.minCapacity),
+  );
   const [detailsError, setDetailsError] = useState<string | null>(null);
   const [carouselWidth, setCarouselWidth] = useState(340);
   const [activePhotoIndex, setActivePhotoIndex] = useState(0);
@@ -291,8 +296,7 @@ export default function RoomDetailScreen() {
     if (width <= 0) return;
     const index = Math.round(event.nativeEvent.contentOffset.x / width);
     setActivePhotoIndex(
-      Math.max(0, Math.min(galleryPhotos.length - 1, index)),
-    );
+      Math.max(0, Math.min(galleryPhotos.length - 1, index)));
   };
 
   const jumpToPhoto = (index: number) => {
@@ -535,7 +539,9 @@ export default function RoomDetailScreen() {
                 setExpectedAttendees(value.replace(/[^0-9]/g, ""));
               }}
             />
-            {detailsError ? <StatusMessage error={new Error(detailsError)} /> : null}
+            {detailsError ? (
+              <StatusMessage error={new Error(detailsError)} />
+            ) : null}
 
             <Text style={styles.stepLabel}>3 · Permission document (required)</Text>
             <AppButton
@@ -559,7 +565,39 @@ export default function RoomDetailScreen() {
               <StatusMessage error={new Error(documentError)} />
             ) : null}
             {reservation.error ? (
-              <StatusMessage error={reservation.error} />
+              <>
+                <StatusMessage error={reservation.error} />
+                <Alternatives
+                  key={`${roomId}:${startsAtIso}:${endsAtIso}`}
+                  input={{
+                    roomId,
+                    startsAt: startsAtIso,
+                    endsAt: endsAtIso,
+                    minCapacity: Number(expectedAttendees) || 1,
+                    facilityIds: first(params.facilityIds)
+                      .split(",")
+                      .filter(Boolean),
+                  }}
+                  onSelect={(s) => {
+                    if (s.room.id === roomId) {
+                      const value = fromCampusInstant(new Date(s.startsAt));
+                      setDate(value);
+                      setStartTime(value);
+                      setEndTime(fromCampusInstant(new Date(s.endsAt)));
+                      setEditingTime(true);
+                      reservation.reset();
+                    } else {
+                      router.setParams({ id: s.room.id });
+                      const value = fromCampusInstant(new Date(s.startsAt));
+                      setDate(value);
+                      setStartTime(value);
+                      setEndTime(fromCampusInstant(new Date(s.endsAt)));
+                      setEditingTime(true);
+                      reservation.reset();
+                    }
+                  }}
+                />
+              </>
             ) : null}
 
             <AppButton
@@ -609,7 +647,9 @@ export default function RoomDetailScreen() {
             )}
           </View>
           <View style={styles.saveRow}>
-            {savedRooms.error ? <StatusMessage error={savedRooms.error} /> : null}
+            {savedRooms.error ? (
+              <StatusMessage error={savedRooms.error} />
+            ) : null}
             {saveRoom.error ? <StatusMessage error={saveRoom.error} /> : null}
             <AppButton
               disabled={savedRooms.isLoading}
@@ -839,7 +879,8 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.dangerSurface,
     borderColor: Colors.dangerBorder,
   },
-  unavailableHeader: { flexDirection: "row", alignItems: "center", gap: Spacing.sm },
+  unavailableHeader: { flexDirection: "row", alignItems: "center", gap: Spacing.sm,
+  },
   unavailableTitle: { ...Typography.title, color: Colors.warning },
   disabledTitle: { color: Colors.danger },
   unavailableBody: { ...Typography.body, color: Colors.textSecondary },
@@ -886,7 +927,8 @@ const styles = StyleSheet.create({
     gap: Spacing.sm,
   },
   sectionTitle: { ...Typography.title, color: Colors.text },
-  label: { color: Colors.textMuted, ...Typography.label, marginTop: Spacing.xs },
+  label: { color: Colors.textMuted, ...Typography.label, marginTop: Spacing.xs,
+  },
   description: { ...Typography.body, color: Colors.textSecondary },
   chips: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
   chip: {
