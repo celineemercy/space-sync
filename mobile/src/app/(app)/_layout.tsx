@@ -82,6 +82,10 @@ export default function AppLayout() {
           options={{ title: "Class schedules" }}
         />
         <Stack.Screen
+          name="admin-users"
+          options={{ title: "Admin accounts" }}
+        />
+        <Stack.Screen
           name="admin-request/[id]"
           options={{ title: "Review request" }}
         />

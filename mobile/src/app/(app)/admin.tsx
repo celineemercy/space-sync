@@ -21,6 +21,7 @@ import {
   listClassSchedules,
   updateAdminRoom,
 } from "@/features/admin/repository";
+import { authRepository } from "@/features/auth/repository";
 import { toCampusLabel } from "@/lib/date-time";
 import { useAuth } from "@/providers/auth-provider";
 import type { AdminClassSchedule, Room, RoomStatus } from "@/types/domain";
@@ -82,6 +83,13 @@ export default function AdminScreen() {
   const [roomAffectedNotice, setRoomAffectedNotice] = useState<string | null>(
     null,
   );
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [passwordFormError, setPasswordFormError] = useState<string | null>(
+    null,
+  );
+  const [passwordSuccess, setPasswordSuccess] = useState<string | null>(null);
 
   const isAdmin = user?.role === "ADMIN" && authed;
   const requestsEnabled = isAdmin && activeTab === "requests";
@@ -177,6 +185,42 @@ export default function AdminScreen() {
       ]);
     },
   });
+
+  const changePasswordMutation = useMutation({
+    mutationFn: () =>
+      authRepository.changePassword(
+        { currentPassword, newPassword },
+        accessToken,
+      ),
+    onSuccess: () => {
+      setCurrentPassword("");
+      setNewPassword("");
+      setConfirmPassword("");
+      setPasswordFormError(null);
+      setPasswordSuccess("Password updated successfully.");
+    },
+  });
+
+  const handleChangePassword = () => {
+    setPasswordFormError(null);
+    setPasswordSuccess(null);
+    if (!currentPassword) {
+      setPasswordFormError("Enter your current password.");
+      return;
+    }
+    if (newPassword.length < 12) {
+      setPasswordFormError(
+        "Admin password must be at least 12 characters.",
+      );
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setPasswordFormError("New passwords do not match.");
+      return;
+    }
+    changePasswordMutation.reset();
+    changePasswordMutation.mutate();
+  };
 
   const applyDate = () => {
     const value = draftDate.trim();
@@ -412,19 +456,87 @@ export default function AdminScreen() {
             )}
           </View>
         ) : activeTab === "account" ? (
-          <View style={[styles.card, Shadows.card]}>
-            <View style={styles.avatar}>
-              <Ionicons name="shield-checkmark-outline" size={26} color={Colors.primary} />
+          <View style={styles.list}>
+            <View style={[styles.card, Shadows.card]}>
+              <View style={styles.avatar}>
+                <Ionicons name="shield-checkmark-outline" size={26} color={Colors.primary} />
+              </View>
+              <Text style={styles.room}>Administrator</Text>
+              <Text style={styles.metaText}>{user.email}</Text>
+              <AppButton
+                label="Manage admin accounts"
+                onPress={() => router.push("/(app)/admin-users")}
+              />
+              <AppButton
+                label="Sign out"
+                variant="secondary"
+                loading={Boolean(isSigningOut)}
+                loadingLabel="Signing out..."
+                onPress={() => void signOut()}
+              />
             </View>
-            <Text style={styles.room}>Administrator</Text>
-            <Text style={styles.metaText}>{user.email}</Text>
-            <AppButton
-              label="Sign out"
-              variant="secondary"
-              loading={Boolean(isSigningOut)}
-              loadingLabel="Signing out..."
-              onPress={() => void signOut()}
-            />
+
+            <View style={[styles.card, Shadows.card]}>
+              <Text style={styles.room}>Change password</Text>
+              <Text style={styles.submittedText}>
+                Use at least 12 characters. Other active web sessions will be signed out.
+              </Text>
+              {passwordSuccess ? (
+                <View accessibilityRole="alert" style={styles.successBanner}>
+                  <Ionicons name="checkmark-circle-outline" size={16} color={Colors.success} />
+                  <Text style={styles.successText}>{passwordSuccess}</Text>
+                </View>
+              ) : null}
+              <FormField
+                label="Current password"
+                value={currentPassword}
+                onChangeText={(value) => {
+                  setPasswordFormError(null);
+                  setPasswordSuccess(null);
+                  setCurrentPassword(value);
+                }}
+                secureTextEntry
+                autoCapitalize="none"
+                autoCorrect={false}
+              />
+              <FormField
+                label="New password"
+                value={newPassword}
+                onChangeText={(value) => {
+                  setPasswordFormError(null);
+                  setPasswordSuccess(null);
+                  setNewPassword(value);
+                }}
+                secureTextEntry
+                autoCapitalize="none"
+                autoCorrect={false}
+                placeholder="At least 12 characters"
+              />
+              <FormField
+                label="Confirm new password"
+                value={confirmPassword}
+                onChangeText={(value) => {
+                  setPasswordFormError(null);
+                  setPasswordSuccess(null);
+                  setConfirmPassword(value);
+                }}
+                secureTextEntry
+                autoCapitalize="none"
+                autoCorrect={false}
+              />
+              {passwordFormError ? (
+                <StatusMessage error={new Error(passwordFormError)} />
+              ) : null}
+              {changePasswordMutation.error ? (
+                <StatusMessage error={changePasswordMutation.error} />
+              ) : null}
+              <AppButton
+                label="Update password"
+                loading={changePasswordMutation.isPending}
+                loadingLabel="Updating..."
+                onPress={handleChangePassword}
+              />
+            </View>
           </View>
         ) : activeTab === "rooms" ? (
           <>
@@ -977,6 +1089,17 @@ const styles = StyleSheet.create({
   roomManageWrap: { gap: Spacing.sm },
   roomActions: { flexDirection: "row", gap: Spacing.sm },
   list: { gap: Spacing.md },
+  successBanner: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: Spacing.sm,
+    backgroundColor: Colors.successSurface,
+    borderWidth: 1,
+    borderColor: Colors.successBorder,
+    borderRadius: Radius.sm,
+    padding: Spacing.sm,
+  },
+  successText: { flex: 1, ...Typography.caption, color: Colors.success },
   emptyTitle: { ...Typography.title, color: Colors.text },
   requestTitle: { ...Typography.title, color: Colors.text },
 });
