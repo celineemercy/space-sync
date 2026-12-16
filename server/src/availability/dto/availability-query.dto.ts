@@ -58,3 +58,8 @@ export class AvailabilityPagedQueryDto extends AvailabilityQueryDto {
   @Max(50)
   limit?: number;
 }
+
+export class AlternativeQueryDto extends AvailabilityQueryDto {
+  @IsOptional() @IsString() roomId?: string;
+  @IsOptional() @IsString() reservationId?: string;
+}
