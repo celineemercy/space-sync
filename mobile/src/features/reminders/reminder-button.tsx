@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Platform, StyleSheet, Text, View } from "react-native";
 import { AppButton } from "@/components/ui/app-button";
 import { StatusMessage } from "@/components/ui/status-message";
@@ -10,30 +10,38 @@ export function ReminderButton({ reservation }: { reservation: Reservation }) {
   const [scheduled, setScheduled] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<Error | null>(null);
+  const mounted = useRef(true);
 
   useEffect(() => {
+    mounted.current = true;
     let active = true;
     void isReminderScheduled(reservation.id).then((value) => {
       if (active) setScheduled(value);
     }).catch((reason) => {
       if (active) setError(reason instanceof Error ? reason : new Error("Unable to check reminder."));
     });
-    return () => { active = false; };
+    return () => {
+      active = false;
+      mounted.current = false;
+    };
   }, [reservation.id]);
 
   if (Platform.OS === "web" || (!scheduled && !reminderDate(reservation.startsAt))) return null;
 
   const toggle = async () => {
+    if (busy) return;
     setBusy(true);
     setError(null);
     try {
       if (scheduled) await cancelReminder(reservation.id);
       else await scheduleReminder(reservation);
-      setScheduled(!scheduled);
+      if (mounted.current) setScheduled(!scheduled);
     } catch (reason) {
-      setError(reason instanceof Error ? reason : new Error("Unable to update reminder."));
+      if (mounted.current) {
+        setError(reason instanceof Error ? reason : new Error("Unable to update reminder."));
+      }
     } finally {
-      setBusy(false);
+      if (mounted.current) setBusy(false);
     }
   };
 

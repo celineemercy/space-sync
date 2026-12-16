@@ -16,10 +16,21 @@ export function DecisionNotificationNavigation() {
     const notification = response.notification;
     const id = notification.request.content.data?.reservationId;
     const status = notification.request.content.data?.status;
+    const kind = notification.request.content.data?.kind;
     if (handled.current === notification.request.identifier) return;
     handled.current = notification.request.identifier;
     void Notifications.clearLastNotificationResponseAsync();
-    if (user.role === "ADMIN" || response.actionIdentifier !== Notifications.DEFAULT_ACTION_IDENTIFIER || typeof id !== "string" || !/^[A-Za-z0-9_-]{1,64}$/.test(id) || !["CONFIRMED", "REJECTED"].includes(String(status))) return;
+    const isAllowedNotification =
+      ["CONFIRMED", "REJECTED"].includes(String(status)) || kind === "reminder";
+    if (
+      user.role === "ADMIN" ||
+      response.actionIdentifier !== Notifications.DEFAULT_ACTION_IDENTIFIER ||
+      typeof id !== "string" ||
+      !/^[A-Za-z0-9_-]{1,64}$/.test(id) ||
+      !isAllowedNotification
+    ) {
+      return;
+    }
     void queryClient.invalidateQueries({ queryKey: ["reservations", user.id] });
     router.push({ pathname: "/(app)/reservation/[id]", params: { id } });
   }, [response, isRestoring, isAuthenticated, accessToken, user, queryClient, router]);

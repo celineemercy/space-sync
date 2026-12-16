@@ -1,12 +1,15 @@
 import { CameraView, useCameraPermissions } from "expo-camera";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useRef, useState } from "react";
-import { Linking, StyleSheet, Text, View } from "react-native";
+import { Linking, Pressable, StyleSheet, Text, View } from "react-native";
 import { AppButton } from "@/components/ui/app-button";
 import { ErrorState, LoadingState } from "@/components/ui/async-state";
 import { Screen } from "@/components/ui/screen";
 import { Colors, Radius, Spacing, Typography } from "@/constants/theme";
-import { useCheckInReservation } from "@/features/reservations/queries";
+import {
+  useCheckInByRoom,
+  useCheckInReservation,
+} from "@/features/reservations/queries";
 import { useRooms } from "@/features/rooms/queries";
 import { resolveScannedRoom } from "@/features/rooms/scan-code";
 
@@ -18,6 +21,11 @@ export default function ScanRoomScreen() {
   const router = useRouter();
   const rooms = useRooms();
   const checkIn = useCheckInReservation();
+  const checkInByRoom = useCheckInByRoom();
+  const [scanMode, setScanMode] = useState<"room" | "check-in">(
+    reservationId ? "check-in" : "room",
+  );
+  const isCheckInMode = Boolean(reservationId) || scanMode === "check-in";
   const [permission, requestPermission] = useCameraPermissions();
   const [scanError, setScanError] = useState<string | null>(null);
   const [cameraError, setCameraError] = useState<string | null>(null);
@@ -57,6 +65,25 @@ export default function ScanRoomScreen() {
         }
         return;
       }
+      if (scanMode === "check-in") {
+        try {
+          const checkedIn = await checkInByRoom.mutateAsync(room.code);
+          if (!active.current) return;
+          router.replace({
+            pathname: "/(app)/reservation/[id]",
+            params: { id: checkedIn.id },
+          });
+        } catch (error) {
+          if (active.current) {
+            setScanError(
+              error instanceof Error
+                ? error.message
+                : "No confirmed booking is open for check-in in this room right now.",
+            );
+          }
+        }
+        return;
+      }
       router.replace({ pathname: "/(app)/room/[id]", params: { id: room.id } });
       return;
     }
@@ -75,15 +102,45 @@ export default function ScanRoomScreen() {
 
   return (
     <Screen contentContainerStyle={styles.content}>
-      <Text style={styles.eyebrow}>{reservationId ? "CHECK-IN" : "QUICK ACCESS"}</Text>
+      <Text style={styles.eyebrow}>{isCheckInMode ? "CHECK-IN" : "QUICK ACCESS"}</Text>
       <Text style={styles.title}>
-        {reservationId ? "Scan room QR to check in" : "Scan a room QR code"}
+        {isCheckInMode ? "Scan room QR to check in" : "Scan a room QR code"}
       </Text>
       <Text style={styles.help}>
-        {reservationId
+        {isCheckInMode
           ? "Scan the room label QR code within 15 minutes of your start time to confirm arrival."
           : "Scan a space-sync room label to open its details. You can still search rooms without camera access."}
       </Text>
+      {!reservationId ? (
+        <View style={styles.modeRow}>
+          {(
+            [
+              { id: "room", label: "Open room" },
+              { id: "check-in", label: "Quick check-in" },
+            ] as const
+          ).map((option) => {
+            const selected = scanMode === option.id;
+            return (
+              <Pressable
+                key={option.id}
+                accessibilityRole="tab"
+                accessibilityState={{ selected }}
+                onPress={() => {
+                  setScanMode(option.id);
+                  retry();
+                }}
+                style={[styles.modePill, selected && styles.modePillActive]}
+              >
+                <Text
+                  style={[styles.modeText, selected && styles.modeTextActive]}
+                >
+                  {option.label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+      ) : null}
       {rooms.isLoading || !permission ? (
         <LoadingState label="Preparing room scanner..." />
       ) : rooms.error && !rooms.data ? (
@@ -133,4 +190,20 @@ const styles = StyleSheet.create({
   cameraFrame: { height: 360, width: "100%", borderRadius: Radius.lg, overflow: "hidden" },
   camera: { flex: 1 },
   message: { gap: Spacing.md },
+  modeRow: { flexDirection: "row", gap: Spacing.sm },
+  modePill: {
+    flex: 1,
+    paddingVertical: 10,
+    borderRadius: Radius.md,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    backgroundColor: Colors.surface,
+    alignItems: "center",
+  },
+  modePillActive: {
+    borderColor: Colors.primary,
+    backgroundColor: Colors.primarySurface,
+  },
+  modeText: { ...Typography.label, color: Colors.textSecondary },
+  modeTextActive: { color: Colors.primary },
 });

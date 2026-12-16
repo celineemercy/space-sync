@@ -177,6 +177,7 @@ export default function ReservationsScreen() {
                 title="Upcoming"
                 reservations={confirmed}
                 now={now}
+                stale={Boolean(reservationsQuery.data?.stale)}
                 empty="You do not have an active reservation yet."
                 onCancel={confirmCancellation}
                 cancellingId={
@@ -229,6 +230,7 @@ function ReservationSection({
   title,
   reservations,
   now,
+  stale = false,
   empty,
   onCancel,
   cancellingId,
@@ -236,6 +238,7 @@ function ReservationSection({
   title: string;
   reservations: Reservation[];
   now: number;
+  stale?: boolean;
   empty: string;
   onCancel?: (reservation: Reservation) => void;
   cancellingId?: string;
@@ -247,44 +250,57 @@ function ReservationSection({
       {!reservations.length ? <Text style={styles.empty}>{empty}</Text> : null}
       {reservations.map((reservation) => {
         const pill = statusPillStyle(reservation, now);
+        const startMs = Date.parse(reservation.startsAt);
+        const endMs = Date.parse(reservation.endsAt);
+        const graceEnd = Math.min(startMs + 15 * 60_000, endMs);
+        const needsUpcomingCheckIn =
+          Boolean(onCancel) &&
+          reservation.status === "CONFIRMED" &&
+          !reservation.checkedInAt &&
+          endMs > now &&
+          now <= graceEnd;
+        const canCheckInNow =
+          needsUpcomingCheckIn && !stale && now >= startMs - 15 * 60_000;
         return (
           <View key={reservation.id} style={[styles.card, Shadows.card]}>
-            <View style={styles.row}>
-              <View style={styles.flex}>
-                <Text importantForAccessibility="no" style={styles.code}>
-                  {reservation.room.code}
-                </Text>
-                <Text importantForAccessibility="no" style={styles.title}>
-                  {reservation.room.name}
-                </Text>
-              </View>
-              <View
-                style={[
-                  styles.statusWrap,
-                  { backgroundColor: pill.bg, borderColor: pill.border },
-                ]}
-              >
-                <Text
-                  accessibilityLabel={`Room ${reservation.room.code}, ${reservation.room.name}, ${toCampusLabel(reservation.startsAt)} to ${toCampusLabel(reservation.endsAt)}, ${statusLabel(reservation, now)}`}
-                  style={[styles.status, { color: pill.text }]}
+            <View
+              accessible
+              accessibilityLabel={`Room ${reservation.room.code}, ${reservation.room.name}, ${toCampusLabel(reservation.startsAt)} to ${toCampusLabel(reservation.endsAt)}, ${statusLabel(reservation, now)}`}
+            >
+              <View style={styles.row}>
+                <View style={styles.flex}>
+                  <Text importantForAccessibility="no" style={styles.code}>
+                    {reservation.room.code}
+                  </Text>
+                  <Text importantForAccessibility="no" style={styles.title}>
+                    {reservation.room.name}
+                  </Text>
+                </View>
+                <View
+                  style={[
+                    styles.statusWrap,
+                    { backgroundColor: pill.bg, borderColor: pill.border },
+                  ]}
                 >
-                  {statusLabel(reservation, now)}
-                </Text>
+                  <Text style={[styles.status, { color: pill.text }]}>
+                    {statusLabel(reservation, now)}
+                  </Text>
+                </View>
               </View>
+              {onCancel ? (
+                <Text importantForAccessibility="no" style={styles.location}>
+                  {reservation.room.location}
+                </Text>
+              ) : null}
+              <Text importantForAccessibility="no" style={styles.time}>
+                {toCampusLabel(reservation.startsAt)}
+              </Text>
+              {onCancel ? (
+                <Text importantForAccessibility="no" style={styles.timeEnd}>
+                  Until {toCampusLabel(reservation.endsAt)}
+                </Text>
+              ) : null}
             </View>
-            {onCancel ? (
-              <Text importantForAccessibility="no" style={styles.location}>
-                {reservation.room.location}
-              </Text>
-            ) : null}
-            <Text importantForAccessibility="no" style={styles.time}>
-              {toCampusLabel(reservation.startsAt)}
-            </Text>
-            {onCancel ? (
-              <Text importantForAccessibility="no" style={styles.timeEnd}>
-                Until {toCampusLabel(reservation.endsAt)}
-              </Text>
-            ) : null}
             {reservation.status === "REJECTED" ? (
               <View style={styles.reasonBox}>
                 <Text
@@ -297,10 +313,10 @@ function ReservationSection({
             ) : null}
             <AppButton label="View booking" variant="secondary" size="sm"
               onPress={() => router.push({ pathname: "/(app)/reservation/[id]", params: { id: reservation.id } })} />
-            {reservation.status === "CONFIRMED" && !reservation.checkedInAt ? (
+            {needsUpcomingCheckIn ? (
               <>
                 <Text style={styles.timeEnd}>Check in within 15 minutes of the start time to keep your booking.</Text>
-                {now >= Date.parse(reservation.startsAt) - 15 * 60_000 && now <= Date.parse(reservation.startsAt) + 15 * 60_000 ? (
+                {canCheckInNow ? (
                   <AppButton label="Check in" size="sm" onPress={() => router.push({
                     pathname: "/(app)/reservation/[id]", params: { id: reservation.id },
                   })} />

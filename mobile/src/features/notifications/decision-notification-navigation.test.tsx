@@ -48,3 +48,22 @@ it("ignores malformed decision data and admin sessions", async () => {
   await render(<DecisionNotificationNavigation />);
   expect(mockPush).not.toHaveBeenCalled();
 });
+
+it("navigates to reservation detail when tapping a local reminder notification", async () => {
+  mockResponse = {
+    actionIdentifier: "default",
+    notification: {
+      request: {
+        identifier: "reminder-1",
+        content: { data: { reservationId: "reservation-2", kind: "reminder" } },
+      },
+    },
+  };
+  await render(<DecisionNotificationNavigation />);
+  await waitFor(() =>
+    expect(mockPush).toHaveBeenCalledWith({
+      pathname: "/(app)/reservation/[id]",
+      params: { id: "reservation-2" },
+    }),
+  );
+});

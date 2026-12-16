@@ -14,6 +14,7 @@ import type { Room } from "@/types/domain";
 const mockPush = jest.fn();
 const mockReplace = jest.fn();
 let mockParams: Record<string, string> = { id: "room-1" };
+let mockUserRole: "STUDENT" | "ADMIN" = "STUDENT";
 let mockRoomData: { room: Room; stale: boolean; updatedAt: string | null };
 
 jest.mock("expo-router", () => ({
@@ -24,7 +25,7 @@ jest.mock("@/providers/auth-provider", () => ({
   useAuth: () => ({
     accessToken: "token",
     isAuthenticated: true,
-    user: { id: "admin-1", email: "admin@space-sync.test", role: "ADMIN" },
+    user: { id: "user-1", email: "user@space-sync.test", role: mockUserRole },
     signOut: jest.fn(),
   }),
 }));
@@ -88,6 +89,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   process.env.EXPO_PUBLIC_API_URL = "https://api.example.test/api/v1";
   mockParams = { id: "room-1" };
+  mockUserRole = "STUDENT";
   mockRoomData = { room: activeRoom, stale: false, updatedAt: null };
   jest.mocked(listAdminRequests).mockResolvedValue({ items: [], total: 0, page: 1 });
   jest.mocked(getAdminStats).mockResolvedValue({
@@ -128,7 +130,16 @@ describe("v1.3 Room preview, renovation mode, inline booking, and admin rooms ta
     expect(maintenanceScreen.queryByText("Request this room")).toBeNull();
   });
 
+  it("hides student booking form for admins and handles malformed preset params safely", async () => {
+    mockUserRole = "ADMIN";
+    mockParams = { id: "room-1", startsAt: "not-a-date", endsAt: "also-bad" };
+    const screen = await render(<RoomDetailScreen />);
+    expect(screen.getByText("Admin preview")).toBeTruthy();
+    expect(screen.queryByText("Request this room")).toBeNull();
+  });
+
   it("lets admins switch to the Rooms tab, add rooms, and toggle renovation status", async () => {
+    mockUserRole = "ADMIN";
     const client = new QueryClient({
       defaultOptions: {
         queries: { retry: false, gcTime: Infinity },

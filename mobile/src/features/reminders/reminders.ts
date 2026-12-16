@@ -52,7 +52,7 @@ export async function scheduleReminder(reservation: Reservation): Promise<void> 
     content: {
       title: "Room reservation in 30 minutes",
       body: `${reservation.room.name} (${reservation.room.code}) at ${reservation.room.location}`,
-      data: { reservationId: reservation.id },
+      data: { reservationId: reservation.id, kind: "reminder" },
     },
     trigger: {
       type: Notifications.SchedulableTriggerInputTypes.DATE,

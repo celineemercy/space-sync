@@ -4,6 +4,7 @@ import ScanRoomScreen from "@/app/(app)/scan";
 const mockReplace = jest.fn();
 const mockRefetch = jest.fn();
 const mockCheckIn = jest.fn();
+const mockCheckInByRoom = jest.fn();
 const mockRequestPermission = jest.fn();
 let mockReservationId: string | undefined;
 let mockPermission = { granted: true, canAskAgain: true };
@@ -13,6 +14,7 @@ jest.mock("expo-router", () => ({
 }));
 jest.mock("@/features/reservations/queries", () => ({
   useCheckInReservation: () => ({ mutateAsync: mockCheckIn }),
+  useCheckInByRoom: () => ({ mutateAsync: mockCheckInByRoom }),
 }));
 jest.mock("@/features/rooms/queries", () => ({ useRooms: () => ({ data: { rooms: [] }, refetch: mockRefetch }) }));
 jest.mock("expo-camera", () => {
@@ -25,6 +27,16 @@ beforeEach(() => {
   mockReservationId = undefined;
   mockPermission = { granted: true, canAskAgain: true };
   mockCheckIn.mockReset().mockResolvedValue({ checkedInAt: new Date().toISOString() });
+  mockCheckInByRoom.mockReset().mockResolvedValue({ id: "booking-quick", checkedInAt: new Date().toISOString() });
+});
+
+it("supports quick check-in by room code when toggled from general scan mode", async () => {
+  mockRefetch.mockResolvedValue({ data: { rooms: [{ id: "room", code: "A1" }], stale: false } });
+  const screen = await render(<ScanRoomScreen />);
+  await fireEvent.press(screen.getByText("Quick check-in"));
+  await fireEvent(screen.getByTestId("camera"), "barcodeScanned", { data: "space-sync:room:A1" });
+  await waitFor(() => expect(mockCheckInByRoom).toHaveBeenCalledWith("A1"));
+  expect(mockReplace).toHaveBeenCalledWith({ pathname: "/(app)/reservation/[id]", params: { id: "booking-quick" } });
 });
 
 it("checks in the selected booking and returns to its details", async () => {

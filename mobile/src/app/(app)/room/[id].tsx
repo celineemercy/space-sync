@@ -32,6 +32,7 @@ import {
   toCampusLabel,
 } from "@/lib/date-time";
 import { logRuntime } from "@/lib/runtime-log";
+import { useAuth } from "@/providers/auth-provider";
 
 function first(value: string | string[] | undefined): string {
   return Array.isArray(value) ? (value[0] ?? "") : (value ?? "");
@@ -47,6 +48,9 @@ function getBookingWindowError(start: Date, end: Date): string | null {
   if (start.getTime() > Date.now() + 30 * 86_400_000) {
     return "Choose a date within the next 30 days.";
   }
+  if (end.getTime() - start.getTime() < 15 * 60_000) {
+    return "A reservation must last at least 15 minutes.";
+  }
   if (end.getTime() - start.getTime() > 8 * 3_600_000) {
     return "A reservation can last up to eight hours.";
   }
@@ -60,30 +64,32 @@ export default function RoomDetailScreen() {
     endsAt?: string;
   }>();
   const router = useRouter();
+  const { user } = useAuth();
+  const isAdmin = user?.role === "ADMIN";
   const roomId = first(params.id);
   const paramStartsAt = first(params.startsAt);
   const paramEndsAt = first(params.endsAt);
-  const hasPresetWindow = Boolean(paramStartsAt && paramEndsAt);
+  const parsedPresetStart = paramStartsAt ? new Date(paramStartsAt) : null;
+  const parsedPresetEnd = paramEndsAt ? new Date(paramEndsAt) : null;
+  const hasValidPresetWindow = Boolean(
+    parsedPresetStart &&
+      parsedPresetEnd &&
+      Number.isFinite(parsedPresetStart.getTime()) &&
+      Number.isFinite(parsedPresetEnd.getTime()),
+  );
 
   const [initial] = useState(() => {
-    if (hasPresetWindow) {
-      const parsedStart = new Date(paramStartsAt);
-      const parsedEnd = new Date(paramEndsAt);
-      if (
-        Number.isFinite(parsedStart.getTime()) &&
-        Number.isFinite(parsedEnd.getTime())
-      ) {
-        const wallStart = fromCampusInstant(parsedStart);
-        const wallEnd = fromCampusInstant(parsedEnd);
-        return { date: wallStart, startsAt: wallStart, endsAt: wallEnd };
-      }
+    if (hasValidPresetWindow && parsedPresetStart && parsedPresetEnd) {
+      const wallStart = fromCampusInstant(parsedPresetStart);
+      const wallEnd = fromCampusInstant(parsedPresetEnd);
+      return { date: wallStart, startsAt: wallStart, endsAt: wallEnd };
     }
     return defaultSearchRange();
   });
   const [date, setDate] = useState(initial.date);
   const [startTime, setStartTime] = useState(initial.startsAt);
   const [endTime, setEndTime] = useState(initial.endsAt);
-  const [editingTime, setEditingTime] = useState(!hasPresetWindow);
+  const [editingTime, setEditingTime] = useState(!hasValidPresetWindow);
   const [timeError, setTimeError] = useState<string | null>(null);
 
   const roomQuery = useRoom(roomId);
@@ -200,6 +206,12 @@ export default function RoomDetailScreen() {
           file: document.file,
         },
       });
+      setDocument(null);
+      setPurpose("");
+      setOrganization("");
+      setExpectedAttendees("");
+      setDocumentError(null);
+      setDetailsError(null);
       setDialog("success");
     } catch {
       logRuntime("warn", "booking_failed");
@@ -283,7 +295,25 @@ export default function RoomDetailScreen() {
           </View>
         </View>
 
-        {isUnavailable ? (
+        {isAdmin ? (
+          <View style={[styles.card, Shadows.card]}>
+            <Text style={styles.sectionTitle}>Admin preview</Text>
+            <Text style={styles.description}>
+              Administrators manage rooms and requests from the Admin console.
+            </Text>
+            <AppButton
+              label="Edit room settings"
+              variant="secondary"
+              size="sm"
+              onPress={() =>
+                router.push({
+                  pathname: "/(app)/admin-room",
+                  params: { id: room.id },
+                })
+              }
+            />
+          </View>
+        ) : isUnavailable ? (
           <View
             style={[
               styles.unavailableCard,
@@ -316,7 +346,7 @@ export default function RoomDetailScreen() {
           <View style={[styles.bookingCard, Shadows.card]}>
             <View style={styles.bookingHeader}>
               <Text style={styles.bookingTitle}>Request this room</Text>
-              {hasPresetWindow && !editingTime ? (
+              {hasValidPresetWindow && !editingTime ? (
                 <AppButton
                   label="Change time"
                   variant="secondary"
@@ -487,10 +517,16 @@ export default function RoomDetailScreen() {
         cancelLabel={dialog === "success" ? "Stay here" : "Review details"}
         loading={reservation.isPending}
         error={dialog === "success" ? null : reservation.error}
-        onClose={() => setDialog(null)}
+        onClose={() => {
+          setDialog(null);
+          reservation.reset();
+        }}
         onConfirm={
           dialog === "success"
-            ? () => router.replace("/(app)/(tabs)/reservations")
+            ? () => {
+                setDialog(null);
+                router.replace("/(app)/(tabs)/reservations");
+              }
             : reserve
         }
       />

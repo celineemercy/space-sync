@@ -10,7 +10,8 @@ import { useReservation } from "@/features/reservations/queries";
 import { toCampusLabel } from "@/lib/date-time";
 
 export default function ReservationDetailScreen() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const params = useLocalSearchParams<{ id?: string | string[] }>();
+  const id = Array.isArray(params.id) ? (params.id[0] ?? "") : (params.id ?? "");
   const router = useRouter();
   const query = useReservation(id);
   const reservation = query.data?.reservation;
@@ -20,14 +21,23 @@ export default function ReservationDetailScreen() {
     return () => clearInterval(timer);
   }, []);
   const startMs = reservation ? Date.parse(reservation.startsAt) : NaN;
-  const canCheckIn = Boolean(
+  const endMs = reservation ? Date.parse(reservation.endsAt) : NaN;
+  const graceEndMs = Number.isFinite(endMs)
+    ? Math.min(startMs + 15 * 60_000, endMs)
+    : startMs + 15 * 60_000;
+  const showCheckInReminder = Boolean(
     reservation &&
       reservation.status === "CONFIRMED" &&
       !reservation.checkedInAt &&
-      !query.data?.stale &&
       Number.isFinite(startMs) &&
+      (!Number.isFinite(endMs) || endMs > nowMs) &&
+      nowMs <= graceEndMs,
+  );
+  const canCheckIn = Boolean(
+    showCheckInReminder &&
+      !query.data?.stale &&
       nowMs >= startMs - 15 * 60_000 &&
-      nowMs <= startMs + 15 * 60_000,
+      nowMs <= graceEndMs,
   );
 
   return (
@@ -48,7 +58,7 @@ export default function ReservationDetailScreen() {
             {reservation.checkedInAt ? (
               <Text style={styles.text}>Checked in: {toCampusLabel(reservation.checkedInAt)}</Text>
             ) : null}
-            {reservation.status === "CONFIRMED" && !reservation.checkedInAt ? (
+            {showCheckInReminder ? (
               <Text style={styles.text}>Check in from 15 minutes before until 15 minutes after the start time to keep this booking.</Text>
             ) : null}
             {canCheckIn ? (
