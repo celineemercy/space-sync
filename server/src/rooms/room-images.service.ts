@@ -3,20 +3,37 @@ import { randomUUID } from 'node:crypto';
 import { createReadStream, type ReadStream } from 'node:fs';
 import {
   chmod,
-  copyFile,
   mkdir,
   open,
+  readdir,
   readFile,
   rename,
   stat,
   unlink,
   writeFile,
 } from 'node:fs/promises';
-import { join, resolve, sep } from 'node:path';
+import { extname, join, resolve, sep } from 'node:path';
 import { ApiException } from '../common/api-exception.js';
 import { documentDirectory } from '../reservations/documents.service.js';
 
 export const MAX_ROOM_IMAGE_SIZE = 5 * 1024 * 1024;
+const BLOCKED_IMAGE_EXTENSIONS = new Set([
+  '.html',
+  '.htm',
+  '.svg',
+  '.xhtml',
+  '.xml',
+  '.js',
+  '.mjs',
+  '.cjs',
+  '.sh',
+  '.bat',
+  '.cmd',
+  '.exe',
+  '.php',
+  '.jsp',
+]);
+const WEBP_CHUNK_TAGS = new Set(['VP8 ', 'VP8L', 'VP8X']);
 
 export const roomImagesDirectory = () => join(documentDirectory(), 'room-previews');
 
@@ -45,6 +62,17 @@ export class RoomImagesService {
         'INVALID_ROOM_IMAGE',
         'Attach one JPG, PNG, or WebP photo up to 5 MB.',
       );
+    }
+
+    if (file.originalname) {
+      const ext = extname(file.originalname).toLowerCase();
+      if (BLOCKED_IMAGE_EXTENSIONS.has(ext)) {
+        throw new ApiException(
+          400,
+          'INVALID_ROOM_IMAGE',
+          'Use a JPG, PNG, or WebP photo.',
+        );
+      }
     }
 
     let actualSize = file.size;
@@ -119,23 +147,42 @@ export class RoomImagesService {
       );
     }
 
-    if (actualSize > 32) {
-      if (mime === 'image/jpeg' && !tail.includes(Buffer.from([0xff, 0xd9]))) {
-        throw new ApiException(
-          400,
-          'INVALID_ROOM_IMAGE',
-          'The attached JPEG image is incomplete or invalid.',
-        );
-      }
+    if (
+      mime === 'image/jpeg' &&
+      (actualSize < 4 || !tail.includes(Buffer.from([0xff, 0xd9])))
+    ) {
+      throw new ApiException(
+        400,
+        'INVALID_ROOM_IMAGE',
+        'The attached JPEG image is incomplete or invalid.',
+      );
+    }
+    if (
+      mime === 'image/png' &&
+      (actualSize < 24 ||
+        header.subarray(12, 16).toString('latin1') !== 'IHDR' ||
+        !tail.includes(Buffer.from('IEND')))
+    ) {
+      throw new ApiException(
+        400,
+        'INVALID_ROOM_IMAGE',
+        'The attached PNG image is incomplete or invalid.',
+      );
+    }
+    if (mime === 'image/webp') {
+      const riffSize = header.length >= 8 ? header.readUInt32LE(4) : 0;
+      const chunkTag =
+        header.length >= 16 ? header.subarray(12, 16).toString('latin1') : '';
       if (
-        mime === 'image/png' &&
-        (header.subarray(12, 16).toString('latin1') !== 'IHDR' ||
-          !tail.includes(Buffer.from('IEND')))
+        actualSize < 20 ||
+        !WEBP_CHUNK_TAGS.has(chunkTag) ||
+        riffSize < 12 ||
+        riffSize + 8 > actualSize
       ) {
         throw new ApiException(
           400,
           'INVALID_ROOM_IMAGE',
-          'The attached PNG image is incomplete or invalid.',
+          'The attached WebP image is incomplete or invalid.',
         );
       }
     }
@@ -153,8 +200,16 @@ export class RoomImagesService {
         await rename(file.path, destination);
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code === 'EXDEV') {
-          await copyFile(file.path, destination);
-          await unlink(file.path).catch(() => undefined);
+          const tempDestination = `${destination}.tmp-${randomUUID()}`;
+          try {
+            const bytes = await readFile(file.path);
+            await writeFile(tempDestination, bytes, { flag: 'wx', mode: 0o600 });
+            await rename(tempDestination, destination);
+            await unlink(file.path).catch(() => undefined);
+          } catch (copyError) {
+            await unlink(tempDestination).catch(() => undefined);
+            throw copyError;
+          }
         } else {
           throw error;
         }
@@ -202,5 +257,36 @@ export class RoomImagesService {
     await unlink(fullPath).catch((error: NodeJS.ErrnoException) => {
       if (error.code !== 'ENOENT') throw error;
     });
+  }
+
+  async cleanupOrphanedFiles(
+    referencedKeys: Set<string>,
+    maxAgeMs = 60 * 60 * 1000,
+  ): Promise<number> {
+    let entries: string[];
+    try {
+      entries = await readdir(this.directory);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return 0;
+      throw error;
+    }
+    const cutoff = Date.now() - maxAgeMs;
+    const uuidPattern =
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    let removed = 0;
+    for (const entry of entries) {
+      if (!uuidPattern.test(entry) || referencedKeys.has(entry)) continue;
+      const fullPath = join(this.directory, entry);
+      try {
+        const info = await stat(fullPath);
+        if (info.isFile() && info.mtimeMs < cutoff) {
+          await unlink(fullPath);
+          removed += 1;
+        }
+      } catch {
+        /* Ignore files concurrently removed. */
+      }
+    }
+    return removed;
   }
 }

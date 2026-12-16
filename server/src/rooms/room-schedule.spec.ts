@@ -1,15 +1,30 @@
 import { vi } from 'vitest';
 import { RoomsService } from './rooms.service.js';
 
-it('combines classes and confirmed reservations by campus day without exposing borrower data', async () => {
-  const reservationQuery = vi.fn().mockResolvedValue([{ id: 'r', startsAt: new Date('2026-11-20T02:00:00Z'), endsAt: new Date('2026-11-20T03:00:00Z'), userId: 'private', rejectionReason: 'private' }]);
+it('combines classes, confirmed reservations, and pending holds by campus day without exposing borrower data', async () => {
+  const reservationQuery = vi.fn().mockResolvedValue([
+    { id: 'r', status: 'CONFIRMED', startsAt: new Date('2026-11-20T02:00:00Z'), endsAt: new Date('2026-11-20T03:00:00Z'), userId: 'private', rejectionReason: 'private' },
+    { id: 'p', status: 'PENDING', startsAt: new Date('2026-11-20T04:00:00Z'), endsAt: new Date('2026-11-20T05:00:00Z'), userId: 'private-2' },
+  ]);
   const service = new RoomsService({ room: { findUnique: vi.fn().mockResolvedValue({ id: 'room' }) }, classSchedule: { findMany: vi.fn().mockResolvedValue([{ id: 'c', startsAt: new Date('2026-11-19T16:00:00Z'), endsAt: new Date('2026-11-19T18:00:00Z'), title: 'Private lecture' }]) }, reservation: { findMany: reservationQuery } } as never);
   const result = await service.schedule('room', '2026-11-20');
-  expect(result.items.map((item) => item.kind)).toEqual(['class', 'reservation']);
+  expect(result.items.map((item) => item.kind)).toEqual(['class', 'reservation', 'pending']);
   expect(result.items[0]).toEqual({ id: 'c', kind: 'class', startsAt: '2026-11-19T16:00:00.000Z', endsAt: '2026-11-19T18:00:00.000Z' });
+  expect(result.items[2]).toEqual({ id: 'p', kind: 'pending', startsAt: '2026-11-20T04:00:00.000Z', endsAt: '2026-11-20T05:00:00.000Z' });
   expect(JSON.stringify(result)).not.toContain('private');
   expect(JSON.stringify(result)).not.toContain('Private lecture');
-  expect(reservationQuery).toHaveBeenCalledWith({ where: { roomId: 'room', status: 'CONFIRMED', startsAt: { lt: new Date('2026-11-20T17:00:00Z') }, endsAt: { gt: new Date('2026-11-19T17:00:00Z') } }, select: { id: true, startsAt: true, endsAt: true } });
+  expect(reservationQuery).toHaveBeenCalledWith({
+    where: {
+      roomId: 'room',
+      startsAt: { lt: new Date('2026-11-20T17:00:00Z') },
+      endsAt: { gt: new Date('2026-11-19T17:00:00Z') },
+      OR: [
+        { status: 'CONFIRMED' },
+        { status: 'PENDING', endsAt: { gt: expect.any(Date) }, pendingExpiresAt: { gt: expect.any(Date) } },
+      ],
+    },
+    select: { id: true, startsAt: true, endsAt: true, status: true },
+  });
 });
 it('returns every overlapping entry beyond the former query cap for day and week', async () => {
   const entries = Array.from({ length: 501 }, (_, index) => ({

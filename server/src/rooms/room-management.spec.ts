@@ -21,12 +21,17 @@ const VALID_JPG = Buffer.concat([
   Buffer.alloc(32),
   Buffer.from([0xff, 0xd9]),
 ]);
-const VALID_WEBP = Buffer.concat([
-  Buffer.from('RIFF'),
-  Buffer.alloc(4),
-  Buffer.from('WEBP'),
-  Buffer.alloc(24),
-]);
+const VALID_WEBP = (() => {
+  const payload = Buffer.concat([
+    Buffer.from('WEBP'),
+    Buffer.from('VP8 '),
+    Buffer.alloc(16),
+  ]);
+  const header = Buffer.alloc(8);
+  header.write('RIFF', 0, 'latin1');
+  header.writeUInt32LE(payload.length, 4);
+  return Buffer.concat([header, payload]);
+})();
 
 describe('Admin room CRUD, status enforcement, and preview images', () => {
   it('allows admins to create rooms, blocks students, and rejects duplicate room codes', async () => {
@@ -164,6 +169,15 @@ describe('Admin room CRUD, status enforcement, and preview images', () => {
 
     await expect(
       service.validate({ buffer: VALID_PNG, size: MAX_ROOM_IMAGE_SIZE + 1, mimetype: 'image/png' } as Express.Multer.File),
+    ).rejects.toMatchObject({ response: { code: 'INVALID_ROOM_IMAGE' } });
+
+    // Reject truncated header-only images <= 32 bytes and blocked extensions
+    await expect(
+      service.validate({ buffer: Buffer.from([0xff, 0xd8, 0xff, 0xe0]), size: 4, mimetype: 'image/jpeg' } as Express.Multer.File),
+    ).rejects.toMatchObject({ response: { code: 'INVALID_ROOM_IMAGE' } });
+
+    await expect(
+      service.validate({ buffer: VALID_PNG, size: VALID_PNG.length, mimetype: 'image/png', originalname: 'bad.svg' } as Express.Multer.File),
     ).rejects.toMatchObject({ response: { code: 'INVALID_ROOM_IMAGE' } });
   });
 

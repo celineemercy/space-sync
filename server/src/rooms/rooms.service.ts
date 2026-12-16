@@ -188,11 +188,16 @@ export class RoomsService {
     const status = (input.status ?? 'ACTIVE') as RoomStatus;
     const statusNote =
       status === RoomStatus.ACTIVE ? null : (input.statusNote?.trim() || null);
+    const preResolvedFacilities =
+      facilityNames.length && this.prisma.facility
+        ? await this.resolveFacilities(this.prisma, facilityNames)
+        : undefined;
 
     let created;
     try {
       created = await this.prisma.$transaction(async (tx) => {
-        const facilityRecords = await this.resolveFacilities(tx, facilityNames);
+        const facilityRecords =
+          preResolvedFacilities ?? (await this.resolveFacilities(tx, facilityNames));
 
         return tx.room.create({
           data: {
@@ -265,14 +270,28 @@ export class RoomsService {
           ? input.statusNote?.trim() || null
           : undefined;
 
+    const preResolvedUpdateFacilityIds =
+      input.facilityNames !== undefined && this.prisma.facility
+        ? (
+            await this.resolveFacilities(
+              this.prisma,
+              normalizeFacilityNames(input.facilityNames),
+            )
+          ).map((record) => record.id)
+        : undefined;
+
     let updated;
     try {
       updated = await this.prisma.$transaction(async (tx) => {
         let facilityIds: string[] | undefined;
         if (input.facilityNames !== undefined) {
-          const names = normalizeFacilityNames(input.facilityNames);
-          const records = await this.resolveFacilities(tx, names);
-          facilityIds = records.map((record) => record.id);
+          if (preResolvedUpdateFacilityIds !== undefined) {
+            facilityIds = preResolvedUpdateFacilityIds;
+          } else {
+            const names = normalizeFacilityNames(input.facilityNames);
+            const records = await this.resolveFacilities(tx, names);
+            facilityIds = records.map((record) => record.id);
+          }
           await tx.roomFacility.deleteMany({ where: { roomId } });
         }
 
@@ -394,7 +413,11 @@ export class RoomsService {
     } finally {
       if (file?.path) {
         await unlink(file.path).catch((error: NodeJS.ErrnoException) => {
-          if (error.code !== 'ENOENT') throw error;
+          if (error.code !== 'ENOENT') {
+            this.logger.warn(
+              JSON.stringify({ event: 'preview_staging_unlink_failed', code: error.code }),
+            );
+          }
         });
       }
     }
@@ -427,7 +450,7 @@ export class RoomsService {
     return toRoomDto(updated);
   }
 
-  async preview(roomId: string) {
+  async previewMetadata(roomId: string) {
     if (!this.images) {
       throw new ApiException(404, 'PREVIEW_NOT_FOUND', 'Room preview not found.');
     }
@@ -438,31 +461,82 @@ export class RoomsService {
     if (!room?.imageKey || !room.imageMime) {
       throw new ApiException(404, 'PREVIEW_NOT_FOUND', 'Room preview not found.');
     }
-    const etag = `"${room.imageKey}"`;
-    const version = room.imageUpdatedAt ? String(room.imageUpdatedAt.getTime()) : null;
+    return {
+      imageKey: room.imageKey,
+      mime: room.imageMime,
+      etag: `"${room.imageKey}"`,
+      version: room.imageUpdatedAt ? String(room.imageUpdatedAt.getTime()) : null,
+    };
+  }
+
+  async openPreviewContent(meta: {
+    imageKey: string;
+    mime: string;
+    etag: string;
+    version: string | null;
+  }) {
+    if (!this.images) {
+      throw new ApiException(404, 'PREVIEW_NOT_FOUND', 'Room preview not found.');
+    }
     try {
       if (typeof this.images.openStream === 'function') {
-        const { stream, size } = await this.images.openStream(room.imageKey);
-        return { mime: room.imageMime, etag, version, stream, size };
+        const { stream, size } = await this.images.openStream(meta.imageKey);
+        return {
+          mime: meta.mime,
+          etag: meta.etag,
+          version: meta.version,
+          stream,
+          size,
+        };
       }
-      const bytes = await this.images.read(room.imageKey);
-      return { mime: room.imageMime, etag, version, bytes, size: bytes.length };
+      const bytes = await this.images.read(meta.imageKey);
+      return {
+        mime: meta.mime,
+        etag: meta.etag,
+        version: meta.version,
+        bytes,
+        size: bytes.length,
+      };
     } catch {
       throw new ApiException(404, 'PREVIEW_NOT_FOUND', 'Room preview not found.');
     }
   }
 
+  async preview(roomId: string) {
+    const meta = await this.previewMetadata(roomId);
+    return this.openPreviewContent(meta);
+  }
+
   async schedule(roomId: string, date?: string) {
     const day = campusDay(date);
+    const now = new Date();
     const overlap = { roomId, startsAt: { lt: day.endsAt }, endsAt: { gt: day.startsAt } };
-    const select = { id: true, startsAt: true, endsAt: true } as const;
     const [room, classes, reservations] = await Promise.all([
       this.prisma.room.findUnique({ where: { id: roomId }, select: { id: true } }),
-      this.prisma.classSchedule.findMany({ where: overlap, select }),
-      this.prisma.reservation.findMany({ where: { ...overlap, status: 'CONFIRMED' }, select }),
+      this.prisma.classSchedule.findMany({
+        where: overlap,
+        select: { id: true, startsAt: true, endsAt: true },
+      }),
+      this.prisma.reservation.findMany({
+        where: {
+          ...overlap,
+          OR: [
+            { status: ReservationStatus.CONFIRMED },
+            {
+              status: ReservationStatus.PENDING,
+              endsAt: { gt: now },
+              pendingExpiresAt: { gt: now },
+            },
+          ],
+        },
+        select: { id: true, startsAt: true, endsAt: true, status: true },
+      }),
     ]);
     if (!room) throw new ApiException(404, 'ROOM_NOT_FOUND', 'The requested room does not exist.');
-    const entry = (item: { id: string; startsAt: Date; endsAt: Date }, kind: 'class' | 'reservation') => ({
+    const entry = (
+      item: { id: string; startsAt: Date; endsAt: Date },
+      kind: 'class' | 'reservation' | 'pending',
+    ) => ({
       id: item.id,
       kind,
       startsAt: item.startsAt.toISOString(),
@@ -473,41 +547,76 @@ export class RoomsService {
       timeZone: campusTimeZone(),
       items: [
         ...classes.map((item) => entry(item, 'class')),
-        ...reservations.map((item) => entry(item, 'reservation')),
+        ...reservations.map((item) =>
+          entry(
+            item,
+            item.status === ReservationStatus.PENDING ? 'pending' : 'reservation',
+          ),
+        ),
       ].sort((a, b) => a.startsAt.localeCompare(b.startsAt) || a.id.localeCompare(b.id)),
     };
   }
 
   async scheduleWeek(roomId: string, start?: string) {
     const first = campusDay(start);
-    const end = new Date(first.startsAt.getTime() + 7 * 86_400_000);
+    const now = new Date();
+    const dates = Array.from({ length: 7 }, (_, offset) =>
+      new Date(Date.parse(`${first.date}T00:00:00Z`) + offset * 86_400_000)
+        .toISOString()
+        .slice(0, 10),
+    );
+    const days = dates.map((date) => campusDay(date));
+    const end = days[days.length - 1].endsAt;
     const overlap = { roomId, startsAt: { lt: end }, endsAt: { gt: first.startsAt } };
-    const select = { id: true, startsAt: true, endsAt: true } as const;
     const [room, classes, reservations] = await Promise.all([
       this.prisma.room.findUnique({ where: { id: roomId }, select: { id: true } }),
-      this.prisma.classSchedule.findMany({ where: overlap, select }),
-      this.prisma.reservation.findMany({ where: { ...overlap, status: 'CONFIRMED' }, select }),
+      this.prisma.classSchedule.findMany({
+        where: overlap,
+        select: { id: true, startsAt: true, endsAt: true },
+      }),
+      this.prisma.reservation.findMany({
+        where: {
+          ...overlap,
+          OR: [
+            { status: ReservationStatus.CONFIRMED },
+            {
+              status: ReservationStatus.PENDING,
+              endsAt: { gt: now },
+              pendingExpiresAt: { gt: now },
+            },
+          ],
+        },
+        select: { id: true, startsAt: true, endsAt: true, status: true },
+      }),
     ]);
     if (!room) throw new ApiException(404, 'ROOM_NOT_FOUND', 'The requested room does not exist.');
-    return Array.from({ length: 7 }, (_, offset) => {
-      const date = new Date(Date.parse(`${first.date}T00:00:00Z`) + offset * 86_400_000)
-        .toISOString()
-        .slice(0, 10);
-      const day = campusDay(date);
+    return days.map((day) => {
       const inDay = (item: { startsAt: Date; endsAt: Date }) =>
         item.startsAt < day.endsAt && item.endsAt > day.startsAt;
-      const entry = (item: { id: string; startsAt: Date; endsAt: Date }, kind: 'class' | 'reservation') => ({
+      const entry = (
+        item: { id: string; startsAt: Date; endsAt: Date },
+        kind: 'class' | 'reservation' | 'pending',
+      ) => ({
         id: item.id,
         kind,
         startsAt: item.startsAt.toISOString(),
         endsAt: item.endsAt.toISOString(),
       });
       return {
-        date,
+        date: day.date,
         timeZone: campusTimeZone(),
         items: [
           ...classes.filter(inDay).map((item) => entry(item, 'class')),
-          ...reservations.filter(inDay).map((item) => entry(item, 'reservation')),
+          ...reservations
+            .filter(inDay)
+            .map((item) =>
+              entry(
+                item,
+                item.status === ReservationStatus.PENDING
+                  ? 'pending'
+                  : 'reservation',
+              ),
+            ),
         ].sort((a, b) => a.startsAt.localeCompare(b.startsAt) || a.id.localeCompare(b.id)),
       };
     });

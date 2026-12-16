@@ -43,6 +43,20 @@ const ALLOWED_IMAGE_UPLOAD_MIMES = new Set([
   'application/octet-stream',
 ]);
 
+function matchesIfNoneMatch(
+  header: string | string[] | undefined,
+  etag: string,
+): boolean {
+  if (!header) return false;
+  const raw = Array.isArray(header) ? header.join(',') : header;
+  const normalize = (tag: string) => tag.trim().replace(/^W\//i, '');
+  const target = normalize(etag);
+  return raw.split(',').some((part) => {
+    const trimmed = part.trim();
+    return trimmed === '*' || normalize(trimmed) === target;
+  });
+}
+
 @Controller('rooms')
 export class RoomsController {
   constructor(private readonly rooms: RoomsService) {}
@@ -153,30 +167,30 @@ export class RoomsController {
   }
 
   @Get(':roomId/preview')
-  @Throttle({ default: { ttl: 60_000, limit: 30 } })
+  @Throttle({ default: { ttl: 60_000, limit: 180 } })
   async preview(
     @Param('roomId') roomId: string,
     @Query('v') version: string | undefined,
     @Req() request: Request,
     @Res() response: Response,
   ) {
-    const result = await this.rooms.preview(roomId);
-    response.setHeader('ETag', result.etag);
+    const meta = await this.rooms.previewMetadata(roomId);
+    response.setHeader('ETag', meta.etag);
     response.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
     response.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
     response.setHeader('X-Content-Type-Options', 'nosniff');
-    const isImmutable = Boolean(version && result.version && version === result.version);
+    const isImmutable = Boolean(version && meta.version && version === meta.version);
     response.setHeader(
       'Cache-Control',
       isImmutable
         ? 'public, max-age=31536000, immutable'
         : 'public, max-age=300, must-revalidate',
     );
-    if (request.headers['if-none-match'] === result.etag) {
-      if ('stream' in result && result.stream) result.stream.destroy();
+    if (matchesIfNoneMatch(request.headers['if-none-match'], meta.etag)) {
       response.status(304).end();
       return;
     }
+    const result = await this.rooms.openPreviewContent(meta);
     response.setHeader('Content-Type', result.mime);
     response.setHeader('Content-Length', String(result.size));
     if ('stream' in result && result.stream) {
@@ -185,8 +199,15 @@ export class RoomsController {
         if (!stream.destroyed) stream.destroy();
       });
       stream.on('error', () => {
-        if (!response.headersSent) response.status(404).end();
-        else response.end();
+        if (!response.headersSent) {
+          response.removeHeader('Content-Length');
+          response.removeHeader('Content-Type');
+          response.removeHeader('ETag');
+          response.setHeader('Cache-Control', 'no-store');
+          response.status(404).end();
+        } else {
+          response.end();
+        }
       });
       stream.pipe(response);
       return;
