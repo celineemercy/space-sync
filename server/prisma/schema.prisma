@@ -39,6 +39,8 @@ model User {
   reservations Reservation[]
   decisions    Reservation[] @relation("ReservationDecision")
   webSessions  WebSession[]
+  facilityIssues FacilityIssue[]
+  issueUpdates FacilityIssueUpdate[]
 }
 
 model WebSession {
@@ -69,6 +71,8 @@ model Room {
   updatedAt      DateTime        @updatedAt
   roomFacilities RoomFacility[]
   images         RoomImage[]
+  changeRequests ReservationChangeRequest[]
+  facilityIssues FacilityIssue[]
   classSchedules ClassSchedule[]
   reservations   Reservation[]
 
@@ -150,10 +154,81 @@ model Reservation {
   room        Room              @relation(fields: [roomId], references: [id], onDelete: Restrict)
 
   @@index([roomId, startsAt, endsAt, status])
+  changes ReservationChangeRequest[]
+
   @@index([userId, startsAt])
   @@index([userId, status, pendingExpiresAt])
   @@index([status, startsAt])
   @@index([status, pendingExpiresAt])
   @@index([status, createdAt(sort: Desc)])
   @@index([createdAt(sort: Desc)])
+}
+
+enum ChangeRequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  WITHDRAWN
+  EXPIRED
+}
+enum FacilityIssueStatus {
+  NEW
+  IN_PROGRESS
+  RESOLVED
+  REJECTED
+}
+model ReservationChangeRequest {
+  id String @id @default(cuid())
+  reservationId String
+  roomId String
+  startsAt DateTime
+  endsAt DateTime
+  facilityIds String[] @default([])
+  originalRoomCode String
+  originalRoomId String
+  originalStartsAt DateTime
+  originalEndsAt DateTime
+  status ChangeRequestStatus @default(PENDING)
+  documentKey String
+  documentName String
+  documentMime String
+  documentSize Int
+  rejectionReason String?
+  decidedById String?
+  decidedAt DateTime?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  reservation Reservation @relation(fields: [reservationId], references: [id], onDelete: Restrict)
+  room Room @relation(fields: [roomId], references: [id], onDelete: Restrict)
+  @@index([status, createdAt])
+  @@index([reservationId, createdAt])
+}
+model FacilityIssue {
+  id String @id @default(cuid())
+  roomId String
+  reporterId String
+  description String
+  status FacilityIssueStatus @default(NEW)
+  photoKey String?
+  photoName String?
+  photoMime String?
+  photoSize Int?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  room Room @relation(fields: [roomId], references: [id], onDelete: Restrict)
+  reporter User @relation(fields: [reporterId], references: [id], onDelete: Restrict)
+  updates FacilityIssueUpdate[]
+  @@index([reporterId, createdAt])
+  @@index([status, createdAt])
+}
+model FacilityIssueUpdate {
+  id String @id @default(cuid())
+  issueId String
+  actorId String
+  status FacilityIssueStatus
+  note String?
+  createdAt DateTime @default(now())
+  issue FacilityIssue @relation(fields: [issueId], references: [id], onDelete: Cascade)
+  actor User @relation(fields: [actorId], references: [id], onDelete: Restrict)
+  @@index([issueId, createdAt])
 }
