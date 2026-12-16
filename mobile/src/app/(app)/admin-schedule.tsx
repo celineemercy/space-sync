@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { DateTimeControls } from "@/components/date-time-controls";
 import { AppButton } from "@/components/ui/app-button";
-import { LoadingState } from "@/components/ui/async-state";
+import { ErrorState, LoadingState } from "@/components/ui/async-state";
 import { FormField } from "@/components/ui/form-field";
 import { Screen } from "@/components/ui/screen";
 import { StatusMessage } from "@/components/ui/status-message";
@@ -105,6 +105,18 @@ export default function AdminScheduleScreen() {
     );
   }
 
+  if (roomsQuery.error) {
+    return (
+      <Screen>
+        <ErrorState
+          error={roomsQuery.error}
+          retrying={roomsQuery.isFetching}
+          onRetry={() => void roomsQuery.refetch()}
+        />
+      </Screen>
+    );
+  }
+
   const rooms = roomsQuery.data ?? [];
   const selectedRoomId = roomId || rooms[0]?.id || "";
 
@@ -191,6 +203,9 @@ export default function AdminScheduleScreen() {
               return (
                 <Pressable
                   key={room.id}
+                  accessibilityRole="radio"
+                  accessibilityLabel={`Room ${room.code}`}
+                  accessibilityState={{ checked: active }}
                   onPress={() => setRoomId(room.id)}
                   style={[styles.chip, active && styles.chipActive]}
                 >

@@ -7,6 +7,7 @@ import { RoomCard } from "@/components/room-card";
 import { AppButton } from "@/components/ui/app-button";
 import { AppHeader } from "@/components/ui/app-header";
 import { ErrorState, LoadingState } from "@/components/ui/async-state";
+import { ConfirmationDialog } from "@/components/ui/confirmation-dialog";
 import { FormField } from "@/components/ui/form-field";
 import { Screen } from "@/components/ui/screen";
 import { StatusMessage } from "@/components/ui/status-message";
@@ -22,7 +23,14 @@ import {
 } from "@/features/admin/repository";
 import { toCampusLabel } from "@/lib/date-time";
 import { useAuth } from "@/providers/auth-provider";
-import type { Room, RoomStatus } from "@/types/domain";
+import type { AdminClassSchedule, Room, RoomStatus } from "@/types/domain";
+
+function formatReservationStatus(value: string) {
+  if (value === "ALL") return "All statuses";
+  if (value === "HISTORY") return "History";
+  if (value === "NO_SHOW") return "No-show";
+  return value.charAt(0) + value.slice(1).toLowerCase();
+}
 
 const statuses = [
   "PENDING",
@@ -65,6 +73,15 @@ export default function AdminScreen() {
   const [dateError, setDateError] = useState("");
   const [rejectingId, setRejectingId] = useState<string | null>(null);
   const [reason, setReason] = useState("");
+  const [schedulePage, setSchedulePage] = useState(1);
+  const [scheduleRoomId, setScheduleRoomId] = useState<string | undefined>(
+    undefined,
+  );
+  const [scheduleToDelete, setScheduleToDelete] =
+    useState<AdminClassSchedule | null>(null);
+  const [roomAffectedNotice, setRoomAffectedNotice] = useState<string | null>(
+    null,
+  );
 
   const isAdmin = user?.role === "ADMIN" && authed;
   const requestsEnabled = isAdmin && activeTab === "requests";
@@ -96,15 +113,16 @@ export default function AdminScreen() {
   });
 
   const schedulesQuery = useQuery({
-    queryKey: ["admin-schedules", user?.id],
+    queryKey: ["admin-schedules", user?.id, scheduleRoomId ?? "all", schedulePage],
     enabled: schedulesEnabled,
-    queryFn: () => listClassSchedules(accessToken),
+    queryFn: () => listClassSchedules(accessToken, scheduleRoomId, schedulePage),
   });
 
   const deleteScheduleMutation = useMutation({
     mutationFn: (scheduleId: string) =>
       deleteClassSchedule(accessToken, scheduleId),
     onSuccess: async () => {
+      setScheduleToDelete(null);
       await Promise.all([
         client.invalidateQueries({ queryKey: ["admin-schedules"] }),
         client.invalidateQueries({ queryKey: ["room-schedule"] }),
@@ -141,7 +159,17 @@ export default function AdminScreen() {
               ? "Temporarily disabled by administrator."
               : null,
       }),
-    onSuccess: async () => {
+    onSuccess: async (updated) => {
+      if (
+        updated.affectedUpcomingReservations &&
+        updated.affectedUpcomingReservations > 0
+      ) {
+        setRoomAffectedNotice(
+          `${updated.code} updated. ${updated.affectedUpcomingReservations} upcoming student booking(s) still exist — review them in Requests.`,
+        );
+      } else {
+        setRoomAffectedNotice(null);
+      }
       await Promise.all([
         client.invalidateQueries({ queryKey: ["admin-rooms"] }),
         client.invalidateQueries({ queryKey: ["rooms"] }),
@@ -255,6 +283,62 @@ export default function AdminScreen() {
       <Screen contentContainerStyle={styles.content}>
         {activeTab === "schedules" ? (
           <View style={styles.list}>
+            {roomsQuery.data?.length ? (
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.filters}
+              >
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: !scheduleRoomId }}
+                  onPress={() => {
+                    setScheduleRoomId(undefined);
+                    setSchedulePage(1);
+                  }}
+                  style={[
+                    styles.filterPill,
+                    !scheduleRoomId && styles.filterPillActive,
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.filterPillText,
+                      !scheduleRoomId && styles.filterPillTextActive,
+                    ]}
+                  >
+                    All rooms
+                  </Text>
+                </Pressable>
+                {roomsQuery.data.map((room) => {
+                  const selected = scheduleRoomId === room.id;
+                  return (
+                    <Pressable
+                      key={room.id}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected }}
+                      onPress={() => {
+                        setScheduleRoomId(room.id);
+                        setSchedulePage(1);
+                      }}
+                      style={[
+                        styles.filterPill,
+                        selected && styles.filterPillActive,
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.filterPillText,
+                          selected && styles.filterPillTextActive,
+                        ]}
+                      >
+                        {room.code}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </ScrollView>
+            ) : null}
             {deleteScheduleMutation.error ? (
               <StatusMessage error={deleteScheduleMutation.error} />
             ) : null}
@@ -277,26 +361,54 @@ export default function AdminScreen() {
                 />
               </View>
             ) : (
-              schedulesQuery.data.items.map((item) => (
-                <View key={item.id} style={[styles.card, Shadows.card]}>
-                  <Text style={styles.requestTitle}>
-                    {item.room.code} · {item.title}
-                  </Text>
-                  <Text style={styles.submittedText}>
-                    {toCampusLabel(item.startsAt)} – {toCampusLabel(item.endsAt)}
-                  </Text>
-                  <AppButton
-                    label="Remove"
-                    variant="danger"
-                    size="sm"
-                    loading={
-                      deleteScheduleMutation.isPending &&
-                      deleteScheduleMutation.variables === item.id
-                    }
-                    onPress={() => deleteScheduleMutation.mutate(item.id)}
-                  />
+              <>
+                <Text style={styles.count}>
+                  {schedulesQuery.data.total} scheduled session(s)
+                </Text>
+                {schedulesQuery.data.items.map((item) => (
+                  <View key={item.id} style={[styles.card, Shadows.card]}>
+                    <Text style={styles.requestTitle}>
+                      {item.room.code} · {item.title}
+                    </Text>
+                    <Text style={styles.submittedText}>
+                      {toCampusLabel(item.startsAt)} – {toCampusLabel(item.endsAt)}
+                    </Text>
+                    <AppButton
+                      label="Remove"
+                      variant="danger"
+                      size="sm"
+                      loading={
+                        deleteScheduleMutation.isPending &&
+                        deleteScheduleMutation.variables === item.id
+                      }
+                      onPress={() => {
+                        deleteScheduleMutation.reset();
+                        setScheduleToDelete(item);
+                      }}
+                    />
+                  </View>
+                ))}
+                <View style={styles.tabs}>
+                  {schedulePage > 1 ? (
+                    <AppButton
+                      label="Previous"
+                      variant="secondary"
+                      size="sm"
+                      onPress={() => setSchedulePage((value) => value - 1)}
+                      style={styles.tab}
+                    />
+                  ) : null}
+                  {schedulesQuery.data.hasMore ? (
+                    <AppButton
+                      label="Next"
+                      variant="secondary"
+                      size="sm"
+                      onPress={() => setSchedulePage((value) => value + 1)}
+                      style={styles.tab}
+                    />
+                  ) : null}
                 </View>
-              ))
+              </>
             )}
           </View>
         ) : activeTab === "account" ? (
@@ -320,6 +432,12 @@ export default function AdminScreen() {
               label="Add new room"
               onPress={() => router.push("/(app)/admin-room")}
             />
+            {roomAffectedNotice ? (
+              <View style={styles.policyAlert}>
+                <Ionicons name="warning-outline" size={16} color={Colors.warning} />
+                <Text style={styles.review}>{roomAffectedNotice}</Text>
+              </View>
+            ) : null}
             {quickStatusMutation.error ? (
               <StatusMessage error={quickStatusMutation.error} />
             ) : null}
@@ -442,12 +560,7 @@ export default function AdminScreen() {
               contentContainerStyle={styles.filters}
             >
               {statuses.map((value) => {
-                const label =
-                  value === "ALL"
-                    ? "All statuses"
-                    : value === "HISTORY"
-                      ? "History"
-                      : value.charAt(0) + value.slice(1).toLowerCase();
+                const label = formatReservationStatus(value);
                 const selected = status === value;
                 return (
                   <Pressable
@@ -533,13 +646,13 @@ export default function AdminScreen() {
                             ]}
                           >
                             <Text style={[styles.statusPillText, { color: badge.text }]}>
-                              {item.status}
+                              {formatReservationStatus(item.status)}
                             </Text>
                           </View>
                         </View>
 
                         <Text style={styles.studentLine}>
-                          {item.student.email} · {item.status}
+                          {item.student.email} · {formatReservationStatus(item.status)}
                         </Text>
 
                         {item.purpose || item.organization || item.expectedAttendees != null ? (
@@ -697,6 +810,26 @@ export default function AdminScreen() {
           </>
         )}
       </Screen>
+      <ConfirmationDialog
+        visible={Boolean(scheduleToDelete)}
+        title="Remove class schedule?"
+        description={
+          scheduleToDelete
+            ? `${scheduleToDelete.room.code} · ${scheduleToDelete.title} (${toCampusLabel(scheduleToDelete.startsAt)}) will be removed.`
+            : ""
+        }
+        confirmLabel="Remove schedule"
+        cancelLabel="Keep schedule"
+        tone="danger"
+        loading={deleteScheduleMutation.isPending}
+        error={deleteScheduleMutation.error}
+        onClose={() => setScheduleToDelete(null)}
+        onConfirm={() => {
+          if (scheduleToDelete) {
+            deleteScheduleMutation.mutate(scheduleToDelete.id);
+          }
+        }}
+      />
     </View>
   );
 }

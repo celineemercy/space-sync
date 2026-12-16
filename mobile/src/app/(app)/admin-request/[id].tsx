@@ -17,7 +17,8 @@ import { logRuntime } from "@/lib/runtime-log";
 import { useAuth } from "@/providers/auth-provider";
 
 export default function AdminRequestScreen() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const params = useLocalSearchParams<{ id?: string | string[] }>();
+  const id = Array.isArray(params.id) ? (params.id[0] ?? "") : (params.id ?? "");
   const { accessToken, isAuthenticated, user } = useAuth();
   const authed = isAuthenticated ?? Boolean(accessToken);
   const router = useRouter();
@@ -32,13 +33,20 @@ export default function AdminRequestScreen() {
   });
   const mutation = useMutation({
     mutationFn: (value: "approve" | "reject") =>
-      decideRequest(accessToken, id, value, reason),
+      decideRequest(
+        accessToken,
+        id,
+        value,
+        value === "reject" ? reason.trim() : undefined,
+      ),
     onSuccess: async () => {
       setDecision(null);
       await Promise.all([
         client.invalidateQueries({ queryKey: ["admin-requests"] }),
         client.invalidateQueries({ queryKey: ["admin-request", id] }),
         client.invalidateQueries({ queryKey: ["admin-stats"] }),
+        client.invalidateQueries({ queryKey: ["reservations"] }),
+        client.invalidateQueries({ queryKey: ["room-schedule"] }),
       ]);
       router.back();
     },

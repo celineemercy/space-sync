@@ -31,7 +31,7 @@ async function renderAdmin() {
 
 it("shows dashboard statistics and preserves the detailed review link", async () => {
   const screen = await renderAdmin();
-  await waitFor(() => expect(screen.getByText("student@example.test · PENDING")).toBeTruthy());
+  await waitFor(() => expect(screen.getByText("student@example.test · Pending")).toBeTruthy());
   expect(screen.getByText("Pending today")).toBeTruthy();
   expect(screen.getByText("Confirmed this week")).toBeTruthy();
   expect(screen.getByText("A1 · Study Room")).toBeTruthy();

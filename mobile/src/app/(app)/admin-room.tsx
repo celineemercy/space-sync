@@ -175,7 +175,13 @@ function AdminRoomForm({
       }
       const ext = asset.name.split(".").pop()?.toLowerCase();
       const guessedMime =
-        ext === "png" ? "image/png" : ext === "webp" ? "image/webp" : "image/jpeg";
+        ext === "png"
+          ? "image/png"
+          : ext === "webp"
+            ? "image/webp"
+            : ext === "jpg" || ext === "jpeg"
+              ? "image/jpeg"
+              : "";
       const mimeType = asset.mimeType?.split(";")[0].trim().toLowerCase() || guessedMime;
       if (!ALLOWED_IMAGE_MIMES.has(mimeType)) {
         setFormError("Choose a JPG, PNG, or WebP photo up to 5 MB.");
@@ -198,6 +204,10 @@ function AdminRoomForm({
     const trimmed = customFacility.trim();
     if (!trimmed) return;
     if (!selectedFacilities.some((item) => item.toLowerCase() === trimmed.toLowerCase())) {
+      if (selectedFacilities.length >= 20) {
+        setFormError("A room can have at most 20 facilities.");
+        return;
+      }
       setSelectedFacilities((prev) => [...prev, trimmed]);
     }
     setCustomFacility("");
@@ -355,7 +365,7 @@ function AdminRoomForm({
               <Pressable
                 key={option.value}
                 accessibilityRole="radio"
-                accessibilityState={{ selected: active }}
+                accessibilityState={{ checked: active }}
                 onPress={() => setStatus(option.value)}
                 style={[
                   styles.statusOption,
@@ -456,11 +466,16 @@ function AdminRoomForm({
                   accessibilityRole="checkbox"
                   accessibilityState={{ checked: selected }}
                   onPress={() =>
-                    setSelectedFacilities((prev) =>
-                      selected
-                        ? prev.filter((item) => item !== facilityName)
-                        : [...prev, facilityName],
-                    )
+                    setSelectedFacilities((prev) => {
+                      if (selected) {
+                        return prev.filter((item) => item !== facilityName);
+                      }
+                      if (prev.length >= 20) {
+                        setFormError("A room can have at most 20 facilities.");
+                        return prev;
+                      }
+                      return [...prev, facilityName];
+                    })
                   }
                   style={[styles.chip, selected && styles.chipSelected]}
                 >
