@@ -115,7 +115,7 @@ export class NotificationsService implements OnModuleDestroy {
     }
   }
 
-  async decision(reservationId: string) {
+  async decision(reservationId: string, changeTitle?: string) {
     const reservation = await this.prisma.reservation.findUnique({ where: { id: reservationId }, select: {
       userId: true, startsAt: true, endsAt: true, status: true,
       room: { select: { code: true, name: true } }, user: { select: { pushToken: true, pushTokenExpiresAt: true } },
@@ -127,7 +127,7 @@ export class NotificationsService implements OnModuleDestroy {
     const tzLabel = timeZone === 'Asia/Jakarta' ? 'WIB' : timeZone;
     const payload = {
       to: registration.token, sound: 'default', channelId: 'reservation-decisions',
-      title: `${reservation.status === 'CONFIRMED' ? 'Approved' : 'Rejected'}: ${reservation.room.code}`,
+      title: `${changeTitle ?? (reservation.status === 'CONFIRMED' ? 'Approved' : 'Rejected')}: ${reservation.room.code}`,
       body: `${reservation.room.name.slice(0, 160)} · ${format.format(reservation.startsAt)}–${format.format(reservation.endsAt)} ${tzLabel} · ${reservation.status}`,
       data: { reservationId, status: reservation.status },
     };

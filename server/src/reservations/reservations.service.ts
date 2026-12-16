@@ -16,6 +16,7 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import type { CreateReservationDto } from './dto/create-reservation.dto.js';
 import type { ListReservationsPagedDto } from './dto/list-reservations-paged.dto.js';
 import type { AuthUser } from '../auth/auth-user.js';
+import { ChangesService } from './changes.service.js';
 import { DocumentsService } from './documents.service.js';
 import { reservationWithRoom, toReservationDto } from './reservation.mapper.js';
 import { campusDay, campusWeek, CAMPUS_TIME_ZONE } from '../common/campus-date.js';
@@ -30,6 +31,7 @@ export class ReservationsService implements OnModuleInit, OnModuleDestroy {
     private readonly prisma: PrismaService,
     private readonly documents: DocumentsService,
     @Optional() private readonly notifications?: NotificationsService,
+    @Optional() private readonly changes?: ChangesService,
   ) {}
 
   onModuleInit() {
@@ -48,6 +50,7 @@ export class ReservationsService implements OnModuleInit, OnModuleDestroy {
     if (this.maintenanceRunning) return;
     this.maintenanceRunning = true;
     try {
+      await this.changes?.expire();
       const expiredPending = await this.expirePending();
       const releasedNoShows = await this.releaseNoShows();
       const cutoff = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
@@ -102,6 +105,14 @@ export class ReservationsService implements OnModuleInit, OnModuleDestroy {
             .map((row) => row.documentKey)
             .filter((key): key is string => Boolean(key)),
         );
+        if (this.prisma.reservationChangeRequest && this.prisma.facilityIssue) {
+          const [changes, issues] = await Promise.all([
+            this.prisma.reservationChangeRequest.findMany({ select: { documentKey: true } }),
+            this.prisma.facilityIssue.findMany({ where: { photoKey: { not: null } }, select: { photoKey: true } }),
+          ]);
+          for (const row of changes) keys.add(row.documentKey);
+          for (const row of issues) if (row.photoKey) keys.add(row.photoKey);
+        }
         removedOrphans = await this.documents.cleanupOrphanedFiles(keys);
       }
       if (
@@ -527,6 +538,7 @@ export class ReservationsService implements OnModuleInit, OnModuleDestroy {
         userId: user.userId,
         status: ReservationStatus.CONFIRMED,
         checkedInAt: null,
+        roomId: reservation.roomId, startsAt: reservation.startsAt, endsAt: reservation.endsAt,
       },
       data: { checkedInAt: now },
     });
@@ -739,7 +751,7 @@ export class ReservationsService implements OnModuleInit, OnModuleDestroy {
     const result = await this.prisma.$transaction(async (transaction) => {
       const request = await transaction.reservation.findUnique({
         where: { id },
-        select: { roomId: true, startsAt: true, endsAt: true },
+        select: { roomId: true, startsAt: true, endsAt: true, updatedAt: true },
       });
       if (!request) {
         throw new ApiException(
@@ -773,6 +785,7 @@ export class ReservationsService implements OnModuleInit, OnModuleDestroy {
       const result = await transaction.reservation.updateMany({
         where: {
           id,
+          updatedAt: request.updatedAt,
           status: ReservationStatus.PENDING,
           endsAt: { gt: now },
           pendingExpiresAt: { gt: now },

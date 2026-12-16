@@ -1,3 +1,5 @@
+import { ChangesController } from './changes.controller.js';
+import { ChangesService } from './changes.service.js';
 import { Module } from '@nestjs/common';
 import { AuthModule } from '../auth/auth.module.js';
 import { UploadLimiterService } from '../common/upload-limiter.service.js';
@@ -11,9 +13,12 @@ import { NotificationsModule } from '../notifications/notifications.module.js';
 
 @Module({
   imports: [AuthModule, NotificationsModule],
-  controllers: [ReservationsController, AdminController],
+  controllers: [ReservationsController, AdminController,
+    ChangesController,
+  ],
   providers: [
     ReservationsService,
+    ChangesService,
     DocumentsService,
     UploadLimiterService,
     BookingUploadLimitGuard,
