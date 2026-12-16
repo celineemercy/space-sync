@@ -4,7 +4,7 @@ import { AuthProvider, useAuth } from "./auth-provider";
 import { apiRequest } from "@/lib/api";
 import { clearSession } from "@/storage/session";
 import { clearReminders } from "@/features/reminders/reminders";
-import { clearAllCachedUserData, clearCachedAvailability, clearCachedReservations } from "@/storage/database";
+import { clearAllCachedUserData } from "@/storage/database";
 import { registerDecisionPush, removeDecisionPush } from "@/features/notifications/decision-push";
 import { decisionPushOptedIn, setDecisionPushOptIn } from "@/features/notifications/decision-push-preference";
 
@@ -41,8 +41,6 @@ it("clears reminders during HTTP 401 auto-logout even if session deletion fails"
   await act(async () => { await expect(apiRequest("/rooms", {}, "expired")).rejects.toMatchObject({ statusCode: 401 }); });
   expect(screen.getByText("signed out")).toBeTruthy();
   expect(clearReminders).toHaveBeenCalledTimes(1);
-  expect(clearCachedReservations).toHaveBeenCalledWith("a");
-  expect(clearCachedAvailability).toHaveBeenCalledWith("a");
   expect(clearAllCachedUserData).toHaveBeenCalledTimes(1);
 });
 
@@ -53,7 +51,7 @@ it("cleans up manual logout before switching accounts", async () => {
   await waitFor(() => expect(clearReminders).toHaveBeenCalledTimes(1));
   await fireEvent.press(screen.getByLabelText("login B"));
   await waitFor(() => expect(screen.getByText("b@example.test")).toBeTruthy());
-  expect(mockClear).toHaveBeenCalledTimes(1);
+  expect(mockClear).toHaveBeenCalledTimes(2);
 });
 
 it("deregisters the current device token on logout", async () => {

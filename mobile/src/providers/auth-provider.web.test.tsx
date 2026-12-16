@@ -244,7 +244,7 @@ describe("Web cookie AuthProvider lifecycle", () => {
       expect(docCall[0]).toBe(
         "https://api.space-sync.example.com/api/v1/reservations/res-1/document",
       );
-      expect(docCall[1]).toEqual({ credentials: "include" });
+      expect(docCall[1]).toMatchObject({ credentials: "include" });
     } finally {
       URL.createObjectURL = originalCreateObjectURL;
       URL.revokeObjectURL = originalRevokeObjectURL;

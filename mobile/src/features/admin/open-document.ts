@@ -2,7 +2,11 @@ import * as FileSystem from "expo-file-system/legacy";
 import * as IntentLauncher from "expo-intent-launcher";
 import * as Sharing from "expo-sharing";
 import { Platform } from "react-native";
-import { isWebProtectedBlocked, notifyUnauthorized } from "@/lib/api";
+import {
+  getApiBaseUrl,
+  isWebProtectedBlocked,
+  notifyUnauthorized,
+} from "@/lib/api";
 
 function downloadFilename(
   disposition: string | null | undefined,
@@ -39,12 +43,22 @@ export async function openPermissionDocument(
   id: string,
   mime: string,
 ) {
-  const url = `${process.env.EXPO_PUBLIC_API_URL?.replace(/\/$/, "")}/reservations/${encodeURIComponent(id)}/document`;
+  const url = `${getApiBaseUrl()}/reservations/${encodeURIComponent(id)}/document`;
   if (Platform.OS === "web") {
     if (isWebProtectedBlocked()) {
       throw new Error("Logout belum selesai — coba lagi");
     }
-    const response = await fetch(url, { credentials: "include" });
+    const controller = new AbortController();
+    const fetchTimeout = setTimeout(() => controller.abort(), 30_000);
+    let response: Response;
+    try {
+      response = await fetch(url, {
+        credentials: "include",
+        signal: controller.signal,
+      });
+    } finally {
+      clearTimeout(fetchTimeout);
+    }
     if (response.status === 401) {
       await notifyUnauthorized();
       throw new Error("Your session has expired. Please sign in again.");
@@ -71,7 +85,9 @@ export async function openPermissionDocument(
     (timer as unknown as { unref?: () => void }).unref?.();
     return;
   }
-  if (!token) throw new Error("Unable to open the document.");
+  if (!token || !FileSystem.cacheDirectory) {
+    throw new Error("Unable to open the document.");
+  }
   const dir = `${FileSystem.cacheDirectory}${PERMISSION_DOCS_DIR}`;
   await FileSystem.makeDirectoryAsync(dir, { intermediates: true });
   const destination = `${dir}permission-${encodeURIComponent(id)}${mime === "application/pdf" ? ".pdf" : mime === "image/png" ? ".png" : ".jpg"}`;

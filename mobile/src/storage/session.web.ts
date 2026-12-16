@@ -85,11 +85,21 @@ export function subscribeWebAuthEvents(
   if (typeof window === "undefined") return () => {};
   const cleanups: (() => void)[] = [];
   let lastSeen = "";
+  let lastPendingLogoutAt = 0;
 
   const emit = (event: WebAuthSyncEvent) => {
     const key = `${event.type}:${event.at}`;
     if (key === lastSeen) return;
+    if (
+      event.type === "pending_logout" &&
+      Math.abs(event.at - lastPendingLogoutAt) < 1000
+    ) {
+      return;
+    }
     lastSeen = key;
+    if (event.type === "pending_logout") {
+      lastPendingLogoutAt = event.at;
+    }
     listener(event);
   };
 

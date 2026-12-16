@@ -94,7 +94,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const pushPreferenceRead = useRef(0);
   const sessionGeneration = useRef(0);
   const pendingLogoutUserId = useRef<string | null>(null);
+  const userIdRef = useRef<string | null>(null);
   const webSignOutInFlight = useRef<Promise<void> | null>(null);
+  const nativeSignOutInFlight = useRef<Promise<void> | null>(null);
+  const webExpiredInFlight = useRef<Promise<void> | null>(null);
+
+  useEffect(() => {
+    userIdRef.current = user?.id ?? null;
+  }, [user?.id]);
 
   const isAuthenticated = isWeb
     ? Boolean(user) && !isLogoutPending
@@ -123,21 +130,32 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const handleWebSessionExpired = useCallback(async () => {
-    sessionGeneration.current += 1;
-    const currentUserId = user?.id ?? pendingLogoutUserId.current;
-    pendingLogoutUserId.current = null;
-    setWebCsrfToken(null);
-    setWebProtectedBlocked(false);
-    setPendingLogout(false);
-    setIsLogoutPending(false);
-    setLogoutError(null);
-    setUser(null);
-    setSessionExpiresAt(null);
-    setSessionRestoreError(null);
-    setSessionNotice("Sesi Anda telah berakhir. Silakan login kembali.");
-    queryClient.clear();
-    await clearLocalWebCaches(currentUserId);
-  }, [clearLocalWebCaches, queryClient, user?.id]);
+    if (webExpiredInFlight.current) {
+      return webExpiredInFlight.current;
+    }
+    const task = (async () => {
+      setUnauthorizedHandler(undefined);
+      sessionGeneration.current += 1;
+      const currentUserId = userIdRef.current ?? pendingLogoutUserId.current;
+      pendingLogoutUserId.current = null;
+      setWebCsrfToken(null);
+      setWebProtectedBlocked(false);
+      setPendingLogout(false);
+      setIsLogoutPending(false);
+      setLogoutError(null);
+      setUser(null);
+      setSessionExpiresAt(null);
+      setSessionRestoreError(null);
+      setSessionNotice("Sesi Anda telah berakhir. Silakan login kembali.");
+      await queryClient.cancelQueries?.();
+      queryClient.clear();
+      await clearLocalWebCaches(currentUserId);
+    })().finally(() => {
+      webExpiredInFlight.current = null;
+    });
+    webExpiredInFlight.current = task;
+    return task;
+  }, [clearLocalWebCaches, queryClient]);
 
   const executeWebSignOut = useCallback(async () => {
     if (webSignOutInFlight.current) {
@@ -199,61 +217,60 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [clearLocalWebCaches, queryClient, user?.id]);
 
   const signOutNative = useCallback(async () => {
-    sessionGeneration.current += 1;
-    pushPreferenceRead.current += 1;
-    const token = accessToken;
-    const userId = user?.id;
-    const registration = pushRegistration.current;
-    pushRegistration.current = null;
-    setAccessToken(null);
-    setUser(null);
-    setDecisionPushEnabled(false);
-    queryClient.clear();
-    const cleanup = [
-      ...(token
-        ? [
-            {
-              name: "jwt-logout",
-              run: () => authRepository.signOut(token),
-            },
-          ]
-        : []),
-      { name: "session", run: () => clearSession() },
-      { name: "reminders", run: () => clearReminders() },
-      ...(registration
-        ? [
-            {
-              name: "push",
-              run: () =>
-                removeDecisionPush(registration.session, registration.token),
-            },
-          ]
-        : []),
-      ...(userId
-        ? [
-            {
-              name: "reservations",
-              run: () => clearCachedReservations(userId),
-            },
-            {
-              name: "availability",
-              run: () => clearCachedAvailability(userId),
-            },
-          ]
-        : []),
-      { name: "all-user-cache", run: () => clearAllCachedUserData() },
-      { name: "permission-docs", run: () => clearCachedPermissionDocuments() },
-    ];
-    await Promise.all(
-      cleanup.map(async ({ name, run }) => {
+    if (nativeSignOutInFlight.current) {
+      return nativeSignOutInFlight.current;
+    }
+    const task = (async () => {
+      setUnauthorizedHandler(undefined);
+      sessionGeneration.current += 1;
+      pushPreferenceRead.current += 1;
+      const token = accessToken;
+      const registration = pushRegistration.current;
+      pushRegistration.current = null;
+      setAccessToken(null);
+      setUser(null);
+      setDecisionPushEnabled(false);
+      await queryClient.cancelQueries?.();
+      queryClient.clear();
+
+      // Deregister Expo push token BEFORE revoking the JWT so DELETE /auth/push-token is authorized.
+      if (registration) {
         try {
-          await run();
+          await removeDecisionPush(registration.session, registration.token);
         } catch {
-          logRuntime("warn", "signout_cleanup_failed", { resource: name });
+          logRuntime("warn", "signout_cleanup_failed", { resource: "push" });
         }
-      }),
-    );
-  }, [accessToken, queryClient, user?.id]);
+      }
+
+      const cleanup = [
+        ...(token
+          ? [
+              {
+                name: "jwt-logout",
+                run: () => authRepository.signOut(token),
+              },
+            ]
+          : []),
+        { name: "session", run: () => clearSession() },
+        { name: "reminders", run: () => clearReminders() },
+        { name: "all-user-cache", run: () => clearAllCachedUserData() },
+        { name: "permission-docs", run: () => clearCachedPermissionDocuments() },
+      ];
+      await Promise.all(
+        cleanup.map(async ({ name, run }) => {
+          try {
+            await run();
+          } catch {
+            logRuntime("warn", "signout_cleanup_failed", { resource: name });
+          }
+        }),
+      );
+    })().finally(() => {
+      nativeSignOutInFlight.current = null;
+    });
+    nativeSignOutInFlight.current = task;
+    return task;
+  }, [accessToken, queryClient]);
 
   const signOut = useCallback(async () => {
     if (isWeb) {
@@ -326,11 +343,22 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       return;
     }
     let active = true;
-    Promise.all([initializeDatabase(), loadSession()])
+    const initDb = initializeDatabase().catch(() => {
+      logRuntime("warn", "db_init_failed");
+    });
+    Promise.all([initDb, loadSession()])
       .then(([, session]) => {
         if (!active || !session) return;
         setAccessToken(session.accessToken);
         setUser(session.user);
+      })
+      .catch(() => {
+        logRuntime("warn", "session_restore_failed");
+        if (active) {
+          setSessionRestoreError(
+            "Unable to restore your saved session. Please try again.",
+          );
+        }
       })
       .finally(() => {
         if (active) setIsRestoring(false);
@@ -354,7 +382,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setSessionExpiresAt(null);
         setSessionRestoreError(null);
         queryClient.clear();
-        void clearLocalWebCaches(user?.id);
+        void clearLocalWebCaches(userIdRef.current);
         return;
       }
       if (event.type === "pending_logout") {
@@ -372,7 +400,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         void restoreWebSession();
       }
     });
-  }, [clearLocalWebCaches, isWeb, queryClient, restoreWebSession, user?.id]);
+  }, [clearLocalWebCaches, isWeb, queryClient, restoreWebSession]);
 
   useEffect(() => {
     if (!isWeb || !sessionExpiresAt || !user || isLogoutPending) return;
@@ -537,12 +565,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const applyNativeSession = useCallback(
     async (session: { accessToken: string; user: User }) => {
+      sessionGeneration.current += 1;
       await saveSession(session.accessToken, session.user);
+      queryClient.clear();
+      setSessionRestoreError(null);
       setAccessToken(session.accessToken);
       setUser(session.user);
       return session.user;
     },
-    [],
+    [queryClient],
   );
 
   const applyWebSession = useCallback(
