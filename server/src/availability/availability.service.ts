@@ -11,7 +11,7 @@ import { parseTimeRange } from '../common/time-range.js';
 import { activeReservationOverlap } from '../common/active-reservation-overlap.js';
 import { RoomStatus } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
-import { roomWithFacilities, toRoomDto } from '../rooms/room.mapper.js';
+import { roomSummaryInclude, toRoomDto } from '../rooms/room.mapper.js';
 import type {
   AlternativeQueryDto,
   AvailabilityPagedQueryDto,
@@ -92,7 +92,7 @@ export class AvailabilityService {
           },
         },
       },
-      include: roomWithFacilities,
+      include: roomSummaryInclude,
       orderBy: { code: 'asc' },
       take: 6,
     });
@@ -116,7 +116,7 @@ export class AvailabilityService {
           })),
         },
         include: {
-          ...roomWithFacilities,
+          ...roomSummaryInclude,
           classSchedules: {
             where: { startsAt: { lt: closing }, endsAt: { gt: opening } },
           },
@@ -179,7 +179,7 @@ export class AvailabilityService {
     validateBookingWindow(startsAt, endsAt, Date.now(), 'search');
     const rooms = await this.prisma.room.findMany({
       where: this.buildWhere(query, startsAt, endsAt),
-      include: roomWithFacilities,
+      include: roomSummaryInclude,
       orderBy: { code: 'asc' },
       take: 200,
     });
@@ -200,7 +200,7 @@ export class AvailabilityService {
     const [rooms, total] = await Promise.all([
       this.prisma.room.findMany({
         where,
-        include: roomWithFacilities,
+        include: roomSummaryInclude,
         orderBy: { code: 'asc' },
         skip: (page - 1) * limit,
         take: limit,

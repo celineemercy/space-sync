@@ -43,3 +43,36 @@ it('skips overlapping background sweeps while a query is still pending', async (
     expect(updateMany).toHaveBeenCalledTimes(4);
   } finally { service.onModuleDestroy(); vi.useRealTimers(); }
 });
+
+it('cleans up orphaned room preview and gallery images during maintenance', async () => {
+  vi.useFakeTimers();
+  const cleanupRoomImages = vi.fn().mockResolvedValue(2);
+  const service = new ReservationsService(
+    {
+      reservation: {
+        updateMany: vi.fn().mockResolvedValue({ count: 0 }),
+        findMany: vi.fn().mockResolvedValue([]),
+      },
+      room: {
+        findMany: vi.fn().mockResolvedValue([{ imageKey: 'room-key-1' }]),
+      },
+      roomImage: {
+        findMany: vi.fn().mockResolvedValue([{ imageKey: 'gallery-key-2' }]),
+      },
+    } as never,
+    {} as never,
+    undefined,
+    undefined,
+    { cleanupOrphanedFiles: cleanupRoomImages } as never,
+  );
+  try {
+    service.onModuleInit();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(cleanupRoomImages).toHaveBeenCalledWith(
+      new Set(['room-key-1', 'gallery-key-2']),
+    );
+  } finally {
+    service.onModuleDestroy();
+    vi.useRealTimers();
+  }
+});

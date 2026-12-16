@@ -157,6 +157,7 @@ export class RoomsController {
 
   @Post(':roomId/preview')
   @UseGuards(JwtAuthGuard, AdminGuard)
+  @Throttle({ default: { ttl: 60_000, limit: 20 } })
   @UseInterceptors(
     StagingCleanupInterceptor,
     FileInterceptor('image', roomImageUploadOptions),
@@ -171,6 +172,7 @@ export class RoomsController {
 
   @Post(':roomId/images')
   @UseGuards(JwtAuthGuard, AdminGuard)
+  @Throttle({ default: { ttl: 60_000, limit: 20 } })
   @UseInterceptors(
     StagingCleanupInterceptor,
     FileInterceptor('image', roomImageUploadOptions),

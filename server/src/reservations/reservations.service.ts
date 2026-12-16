@@ -21,6 +21,7 @@ import { DocumentsService } from './documents.service.js';
 import { reservationWithRoom, toReservationDto } from './reservation.mapper.js';
 import { campusDay, campusWeek, CAMPUS_TIME_ZONE } from '../common/campus-date.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
+import { RoomImagesService } from '../rooms/room-images.service.js';
 
 @Injectable()
 export class ReservationsService implements OnModuleInit, OnModuleDestroy {
@@ -32,6 +33,7 @@ export class ReservationsService implements OnModuleInit, OnModuleDestroy {
     private readonly documents: DocumentsService,
     @Optional() private readonly notifications?: NotificationsService,
     @Optional() private readonly changes?: ChangesService,
+    @Optional() private readonly roomImages?: RoomImagesService,
   ) {}
 
   onModuleInit() {
@@ -115,12 +117,37 @@ export class ReservationsService implements OnModuleInit, OnModuleDestroy {
         }
         removedOrphans = await this.documents.cleanupOrphanedFiles(keys);
       }
+      let removedRoomImageOrphans = 0;
+      if (
+        typeof this.roomImages?.cleanupOrphanedFiles === 'function' &&
+        this.prisma.room?.findMany
+      ) {
+        const [roomsWithImages, galleryImages] = await Promise.all([
+          this.prisma.room.findMany({
+            where: { imageKey: { not: null } },
+            select: { imageKey: true },
+          }),
+          this.prisma.roomImage?.findMany
+            ? this.prisma.roomImage.findMany({ select: { imageKey: true } })
+            : Promise.resolve([]),
+        ]);
+        const imageKeys = new Set<string>();
+        for (const row of roomsWithImages) {
+          if (row.imageKey) imageKeys.add(row.imageKey);
+        }
+        for (const row of galleryImages) {
+          if (row.imageKey) imageKeys.add(row.imageKey);
+        }
+        removedRoomImageOrphans =
+          await this.roomImages.cleanupOrphanedFiles(imageKeys);
+      }
       if (
         expiredPending > 0 ||
         releasedNoShows > 0 ||
         removedIds.length > 0 ||
         removedStaging > 0 ||
-        removedOrphans > 0
+        removedOrphans > 0 ||
+        removedRoomImageOrphans > 0
       ) {
         this.logger.log(
           JSON.stringify({
@@ -130,6 +157,7 @@ export class ReservationsService implements OnModuleInit, OnModuleDestroy {
             removedDocuments: removedIds.length,
             removedStaging,
             removedOrphans,
+            removedRoomImageOrphans,
             rssMb: Math.round(process.memoryUsage().rss / (1024 * 1024)),
           }),
         );

@@ -12,9 +12,10 @@ import { BookingUploadLimitGuard } from './booking-upload.guard.js';
 import { StagingCleanupInterceptor } from './staging-cleanup.interceptor.js';
 import { AdminController } from './admin.controller.js';
 import { NotificationsModule } from '../notifications/notifications.module.js';
+import { RoomsModule } from '../rooms/rooms.module.js';
 
 @Module({
-  imports: [AuthModule, NotificationsModule],
+  imports: [AuthModule, NotificationsModule, RoomsModule],
   controllers: [ReservationsController, AdminController,
     ChangesController,
     IssuesController,

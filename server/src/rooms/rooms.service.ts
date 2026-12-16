@@ -18,7 +18,11 @@ import {
 } from './dto/room-image.dto.js';
 import type { UpdateRoomDto } from './dto/update-room.dto.js';
 import { RoomImagesService } from './room-images.service.js';
-import { roomWithFacilities, toRoomDto } from './room.mapper.js';
+import {
+  roomDetailInclude,
+  roomSummaryInclude,
+  toRoomDto,
+} from './room.mapper.js';
 
 function normalizeFacilityNames(names?: string[]): string[] {
   if (!names) return [];
@@ -124,7 +128,7 @@ export class RoomsService {
   async list(filters: ListRoomsDto) {
     const rooms = await this.prisma.room.findMany({
       where: this.buildWhere(filters),
-      include: roomWithFacilities,
+      include: roomSummaryInclude,
       orderBy: { code: 'asc' },
       take: 200,
     });
@@ -138,7 +142,7 @@ export class RoomsService {
     const [rooms, total] = await Promise.all([
       this.prisma.room.findMany({
         where,
-        include: roomWithFacilities,
+        include: roomSummaryInclude,
         orderBy: { code: 'asc' },
         skip: (page - 1) * limit,
         take: limit,
@@ -164,7 +168,7 @@ export class RoomsService {
   async detail(roomId: string) {
     const room = await this.prisma.room.findUnique({
       where: { id: roomId },
-      include: roomWithFacilities,
+      include: roomDetailInclude,
     });
     if (!room) {
       throw new ApiException(
@@ -224,7 +228,7 @@ export class RoomsService {
                 }
               : {}),
           },
-          include: roomWithFacilities,
+          include: roomDetailInclude,
         });
       });
     } catch (error) {
@@ -321,7 +325,7 @@ export class RoomsService {
                 }
               : {}),
           },
-          include: roomWithFacilities,
+          include: roomDetailInclude,
         });
       });
     } catch (error) {
@@ -359,6 +363,41 @@ export class RoomsService {
     };
   }
 
+  private async batchUpdateSortOrder(
+    tx: {
+      $executeRaw?: (
+        query: TemplateStringsArray,
+        ...values: unknown[]
+      ) => Promise<unknown>;
+      roomImage: {
+        update: (args: {
+          where: { id: string };
+          data: { sortOrder: number };
+        }) => Promise<unknown>;
+      };
+    },
+    roomId: string,
+    orderedIds: string[],
+  ) {
+    if (!orderedIds.length) return;
+    if (typeof tx.$executeRaw === 'function') {
+      const ordinals = orderedIds.map((_, idx) => idx);
+      await tx.$executeRaw`
+        UPDATE "RoomImage" AS r
+        SET "sortOrder" = v.ord, "updatedAt" = NOW()
+        FROM unnest(${orderedIds}::text[], ${ordinals}::int[]) AS v(id, ord)
+        WHERE r."id" = v.id AND r."roomId" = ${roomId}
+      `;
+      return;
+    }
+    for (let index = 0; index < orderedIds.length; index++) {
+      await tx.roomImage.update({
+        where: { id: orderedIds[index] },
+        data: { sortOrder: index },
+      });
+    }
+  }
+
   async uploadPreview(
     user: AuthUser,
     roomId: string,
@@ -387,6 +426,52 @@ export class RoomsService {
             );
           }
 
+          let keyToDelete: string | null = locked.imageKey;
+          if (tx.roomImage) {
+            const currentCover = await tx.roomImage.findFirst({
+              where: { roomId, isCover: true },
+              select: { id: true, imageKey: true },
+            });
+            if (currentCover) {
+              keyToDelete = currentCover.imageKey;
+              await tx.roomImage.update({
+                where: { id: currentCover.id },
+                data: {
+                  imageKey: saved.imageKey,
+                  imageMime: saved.imageMime,
+                  updatedAt: saved.imageUpdatedAt,
+                },
+              });
+            } else {
+              const existingCount = await tx.roomImage.count({
+                where: { roomId },
+              });
+              if (existingCount >= MAX_IMAGES_PER_ROOM) {
+                throw new ApiException(
+                  400,
+                  'ROOM_IMAGE_LIMIT',
+                  `A room can have at most ${MAX_IMAGES_PER_ROOM} photos.`,
+                );
+              }
+              await tx.roomImage.create({
+                data: {
+                  roomId,
+                  imageKey: saved.imageKey,
+                  imageMime: saved.imageMime,
+                  sortOrder: 0,
+                  isCover: true,
+                },
+              });
+              if (keyToDelete) {
+                const stillReferenced = await tx.roomImage.findFirst({
+                  where: { roomId, imageKey: keyToDelete },
+                  select: { id: true },
+                });
+                if (stillReferenced) keyToDelete = null;
+              }
+            }
+          }
+
           const nextRoom = await tx.room.update({
             where: { id: roomId },
             data: {
@@ -394,9 +479,9 @@ export class RoomsService {
               imageMime: saved.imageMime,
               imageUpdatedAt: saved.imageUpdatedAt,
             },
-            include: roomWithFacilities,
+            include: roomDetailInclude,
           });
-          return { updated: nextRoom, previousImageKey: locked.imageKey };
+          return { updated: nextRoom, previousImageKey: keyToDelete };
         },
       );
 
@@ -439,10 +524,52 @@ export class RoomsService {
       if (!locked) {
         throw new ApiException(404, 'ROOM_NOT_FOUND', 'The requested room does not exist.');
       }
+
+      if (tx.roomImage) {
+        const currentCover = await tx.roomImage.findFirst({
+          where: { roomId, isCover: true },
+          select: { id: true, imageKey: true },
+        });
+        if (currentCover) {
+          await tx.roomImage.delete({ where: { id: currentCover.id } });
+          const remaining = await tx.roomImage.findMany({
+            where: { roomId },
+            orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
+          });
+          await this.batchUpdateSortOrder(
+            tx,
+            roomId,
+            remaining.map((item) => item.id),
+          );
+          if (remaining.length > 0) {
+            const nextCover = await tx.roomImage.update({
+              where: { id: remaining[0].id },
+              data: { isCover: true },
+            });
+            const nextRoom = await tx.room.update({
+              where: { id: roomId },
+              data: {
+                imageKey: nextCover.imageKey,
+                imageMime: nextCover.imageMime,
+                imageUpdatedAt: nextCover.updatedAt,
+              },
+              include: roomDetailInclude,
+            });
+            return { updated: nextRoom, previousImageKey: currentCover.imageKey };
+          }
+          const clearedRoom = await tx.room.update({
+            where: { id: roomId },
+            data: { imageKey: null, imageMime: null, imageUpdatedAt: null },
+            include: roomDetailInclude,
+          });
+          return { updated: clearedRoom, previousImageKey: currentCover.imageKey };
+        }
+      }
+
       const room = await tx.room.update({
         where: { id: roomId },
         data: { imageKey: null, imageMime: null, imageUpdatedAt: null },
-        include: roomWithFacilities,
+        include: roomDetailInclude,
       });
       return { updated: room, previousImageKey: locked.imageKey };
     });
@@ -491,6 +618,31 @@ export class RoomsService {
     }
     let savedKey: string | null = null;
     try {
+      // Pre-flight check to avoid unnecessary disk writes when room is missing or quota is full.
+      if (this.prisma.room?.findUnique && this.prisma.roomImage?.count) {
+        const [roomExists, currentCount] = await Promise.all([
+          this.prisma.room.findUnique({
+            where: { id: roomId },
+            select: { id: true },
+          }),
+          this.prisma.roomImage.count({ where: { roomId } }),
+        ]);
+        if (!roomExists) {
+          throw new ApiException(
+            404,
+            'ROOM_NOT_FOUND',
+            'The requested room does not exist.',
+          );
+        }
+        if (currentCount >= MAX_IMAGES_PER_ROOM) {
+          throw new ApiException(
+            400,
+            'ROOM_IMAGE_LIMIT',
+            `A room can have at most ${MAX_IMAGES_PER_ROOM} photos.`,
+          );
+        }
+      }
+
       const saved = await this.images.save(file!);
       savedKey = saved.imageKey;
 
@@ -554,13 +706,13 @@ export class RoomsService {
               imageMime: saved.imageMime,
               imageUpdatedAt: saved.imageUpdatedAt,
             },
-            include: roomWithFacilities,
+            include: roomDetailInclude,
           });
         }
 
         return tx.room.findUniqueOrThrow({
           where: { id: roomId },
-          include: roomWithFacilities,
+          include: roomDetailInclude,
         });
       });
 
@@ -640,13 +792,13 @@ export class RoomsService {
             imageMime: updatedImage.imageMime,
             imageUpdatedAt: updatedImage.updatedAt,
           },
-          include: roomWithFacilities,
+          include: roomDetailInclude,
         });
       }
 
       return tx.room.findUniqueOrThrow({
         where: { id: roomId },
-        include: roomWithFacilities,
+        include: roomDetailInclude,
       });
     });
 
@@ -696,16 +848,11 @@ export class RoomsService {
         );
       }
 
-      for (let index = 0; index < uniqueIds.length; index++) {
-        await tx.roomImage.update({
-          where: { id: uniqueIds[index] },
-          data: { sortOrder: index },
-        });
-      }
+      await this.batchUpdateSortOrder(tx, roomId, uniqueIds);
 
       return tx.room.findUniqueOrThrow({
         where: { id: roomId },
-        include: roomWithFacilities,
+        include: roomDetailInclude,
       });
     });
 
@@ -745,13 +892,12 @@ export class RoomsService {
           orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
         });
 
-        for (let index = 0; index < remaining.length; index++) {
-          if (remaining[index].sortOrder !== index) {
-            await tx.roomImage.update({
-              where: { id: remaining[index].id },
-              data: { sortOrder: index },
-            });
-          }
+        if (remaining.some((item, idx) => item.sortOrder !== idx)) {
+          await this.batchUpdateSortOrder(
+            tx,
+            roomId,
+            remaining.map((item) => item.id),
+          );
         }
 
         let nextRoom;
@@ -759,7 +905,7 @@ export class RoomsService {
           nextRoom = await tx.room.update({
             where: { id: roomId },
             data: { imageKey: null, imageMime: null, imageUpdatedAt: null },
-            include: roomWithFacilities,
+            include: roomDetailInclude,
           });
         } else if (target.isCover || !remaining.some((item) => item.isCover)) {
           const nextCover = await tx.roomImage.update({
@@ -773,12 +919,12 @@ export class RoomsService {
               imageMime: nextCover.imageMime,
               imageUpdatedAt: nextCover.updatedAt,
             },
-            include: roomWithFacilities,
+            include: roomDetailInclude,
           });
         } else {
           nextRoom = await tx.room.findUniqueOrThrow({
             where: { id: roomId },
-            include: roomWithFacilities,
+            include: roomDetailInclude,
           });
         }
 
