@@ -179,6 +179,13 @@ export class AdminUsersService {
     input: ResetUserPasswordDto,
   ) {
     this.assertAdmin(actor);
+    if (targetUserId === actor.userId) {
+      throw new ApiException(
+        409,
+        'USE_SELF_PASSWORD_CHANGE',
+        'Use Change Password in your Account settings to update your own password.',
+      );
+    }
     const existing = await this.prisma.user.findUnique({
       where: { id: targetUserId },
       select: { id: true },
@@ -187,10 +194,11 @@ export class AdminUsersService {
       throw new ApiException(404, 'USER_NOT_FOUND', 'Account not found.');
     }
     const passwordHash = await hash(input.password, ARGON2_OPTIONS);
+    const passwordChangedAt = new Date();
     await this.prisma.$transaction(async (tx) => {
       await tx.user.update({
         where: { id: targetUserId },
-        data: { passwordHash },
+        data: { passwordHash, passwordChangedAt },
       });
       await tx.webSession.deleteMany({ where: { userId: targetUserId } });
     });

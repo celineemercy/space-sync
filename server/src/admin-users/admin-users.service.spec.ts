@@ -106,7 +106,7 @@ describe('AdminUsersService', () => {
     expect(deleteMany).toHaveBeenCalledWith({ where: { userId: 'admin-2' } });
   });
 
-  it('resets a target user password and revokes their web sessions', async () => {
+  it('resets a target user password, updates passwordChangedAt, blocks self-reset, and revokes web sessions', async () => {
     const update = vi.fn().mockResolvedValue({});
     const deleteMany = vi.fn().mockResolvedValue({ count: 2 });
     const tx = {
@@ -118,6 +118,15 @@ describe('AdminUsersService', () => {
       $transaction: (cb: (client: typeof tx) => Promise<unknown>) => cb(tx),
     } as unknown as PrismaService);
 
+    await expect(
+      service.resetPassword(adminActor, adminActor.userId, {
+        password: 'new-strong-password-456',
+      }),
+    ).rejects.toMatchObject({
+      status: 409,
+      response: { code: 'USE_SELF_PASSWORD_CHANGE' },
+    });
+
     const result = await service.resetPassword(adminActor, 'user-2', {
       password: 'new-strong-password-456',
     });
@@ -128,6 +137,7 @@ describe('AdminUsersService', () => {
         'new-strong-password-456',
       ),
     ).toBe(true);
+    expect(update.mock.calls[0][0].data.passwordChangedAt).toBeInstanceOf(Date);
     expect(deleteMany).toHaveBeenCalledWith({ where: { userId: 'user-2' } });
   });
 });

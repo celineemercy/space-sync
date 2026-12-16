@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
-import { verify } from '@node-rs/argon2';
+import { hash, verify } from '@node-rs/argon2';
+import type { ConfigService } from '@nestjs/config';
 import { AuthService } from './auth.service.js';
+import { JwtStrategy } from './jwt.strategy.js';
 import { TokenRevocationService } from './token-revocation.service.js';
 import type { PrismaService } from '../prisma/prisma.service.js';
 import type { JwtService } from '@nestjs/jwt';
@@ -91,5 +93,98 @@ describe('student registration', () => {
       status: 503,
       response: { code: 'AUTH_SERVICE_UNAVAILABLE' },
     });
+  });
+
+  it('rejects reusing the same password, updates passwordChangedAt, revokes old jti, and rotates bearer JWT', async () => {
+    const currentHash = await hash('OldStudentPass123');
+    const update = vi.fn().mockResolvedValue({});
+    const deleteMany = vi.fn().mockResolvedValue({ count: 1 });
+    const signAsync = vi.fn().mockResolvedValue('rotated-jwt');
+    const revocation = new TokenRevocationService();
+    const tx = { user: { update }, webSession: { deleteMany } };
+    const service = new AuthService(
+      {
+        user: {
+          findUnique: vi.fn().mockResolvedValue({
+            id: 'student-1',
+            email: 'student@example.test',
+            role: 'STUDENT',
+            passwordHash: currentHash,
+          }),
+        },
+        $transaction: (cb: (client: typeof tx) => Promise<unknown>) => cb(tx),
+      } as unknown as PrismaService,
+      { signAsync } as unknown as JwtService,
+      revocation,
+    );
+
+    const actor = {
+      userId: 'student-1',
+      email: 'student@example.test',
+      role: 'STUDENT' as const,
+      authType: 'bearer' as const,
+      jti: 'old-jti',
+      expiresAt: Math.floor(Date.now() / 1000) + 600,
+    };
+
+    await expect(
+      service.changePassword(actor, {
+        currentPassword: 'OldStudentPass123',
+        newPassword: 'OldStudentPass123',
+      }),
+    ).rejects.toMatchObject({ status: 400, response: { code: 'SAME_PASSWORD' } });
+
+    const res = await service.changePassword(actor, {
+      currentPassword: 'OldStudentPass123',
+      newPassword: 'NewStudentPass456',
+    });
+
+    expect(res).toEqual({ updated: true, accessToken: 'rotated-jwt' });
+    expect(update).toHaveBeenCalledWith({
+      where: { id: 'student-1' },
+      data: {
+        passwordHash: expect.any(String),
+        passwordChangedAt: expect.any(Date),
+      },
+    });
+    expect(await revocation.isRevoked('old-jti')).toBe(true);
+    expect(deleteMany).toHaveBeenCalledWith({ where: { userId: 'student-1' } });
+  });
+
+  it('rejects Bearer JWTs issued before user.passwordChangedAt in JwtStrategy', async () => {
+    const changedAt = new Date('2026-12-16T10:00:00.000Z');
+    const changedSec = Math.floor(changedAt.getTime() / 1000);
+    const prisma = {
+      user: {
+        findUnique: vi.fn().mockResolvedValue({
+          id: 'u1',
+          email: 'u1@example.test',
+          role: 'STUDENT',
+          passwordChangedAt: changedAt,
+        }),
+      },
+    } as unknown as PrismaService;
+    const config = {
+      getOrThrow: vi.fn().mockReturnValue('test-secret-key-32-chars-minimum!'),
+    } as unknown as ConfigService;
+    const strategy = new JwtStrategy(config, prisma);
+
+    await expect(
+      strategy.validate({
+        sub: 'u1',
+        email: 'u1@example.test',
+        iat: changedSec - 5,
+        exp: changedSec + 3600,
+      }),
+    ).resolves.toBeNull();
+
+    await expect(
+      strategy.validate({
+        sub: 'u1',
+        email: 'u1@example.test',
+        iat: changedSec,
+        exp: changedSec + 3600,
+      }),
+    ).resolves.toMatchObject({ userId: 'u1', role: 'STUDENT' });
   });
 });

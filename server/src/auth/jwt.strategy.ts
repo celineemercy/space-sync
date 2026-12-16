@@ -6,7 +6,13 @@ import type { AuthUser } from './auth-user.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { TokenRevocationService } from './token-revocation.service.js';
 
-type JwtPayload = { sub: string; email: string; exp: number; jti?: string };
+type JwtPayload = {
+  sub: string;
+  email: string;
+  iat?: number;
+  exp: number;
+  jti?: string;
+};
 
 @Injectable()
 export class JwtStrategy extends PassportStrategy(Strategy) {
@@ -29,17 +35,22 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     }
     const user = await this.prisma.user.findUnique({
       where: { id: payload.sub },
-      select: { id: true, email: true, role: true },
+      select: { id: true, email: true, role: true, passwordChangedAt: true },
     });
-    return user
-      ? {
-          userId: user.id,
-          email: user.email,
-          role: user.role,
-          expiresAt: payload.exp,
-          jti: payload.jti,
-          authType: 'bearer',
-        }
-      : null;
+    if (!user) return null;
+    if (user.passwordChangedAt) {
+      const changedAtSec = Math.floor(user.passwordChangedAt.getTime() / 1000);
+      if (typeof payload.iat !== 'number' || payload.iat < changedAtSec) {
+        return null;
+      }
+    }
+    return {
+      userId: user.id,
+      email: user.email,
+      role: user.role,
+      expiresAt: payload.exp,
+      jti: payload.jti,
+      authType: 'bearer',
+    };
   }
 }

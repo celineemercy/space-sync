@@ -1,4 +1,4 @@
-import { Injectable, Optional } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { hash, verify } from '@node-rs/argon2';
 import { randomUUID } from 'node:crypto';
@@ -27,6 +27,8 @@ function getDummyPasswordHash(): Promise<string> {
 
 @Injectable()
 export class AuthService {
+  private readonly logger = new Logger(AuthService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly jwt: JwtService,
@@ -116,9 +118,16 @@ export class AuthService {
         `New password must be at least ${minLen} characters.`,
       );
     }
+    if (input.newPassword === input.currentPassword) {
+      throw new ApiException(
+        400,
+        'SAME_PASSWORD',
+        'New password must be different from your current password.',
+      );
+    }
     const existing = await this.prisma.user.findUnique({
       where: { id: user.userId },
-      select: { id: true, passwordHash: true },
+      select: { id: true, email: true, role: true, passwordHash: true },
     });
     if (!existing) {
       throw new ApiException(404, 'USER_NOT_FOUND', 'Account not found.');
@@ -128,6 +137,12 @@ export class AuthService {
       input.currentPassword,
     ).catch(() => false);
     if (!valid) {
+      this.logger.warn(
+        JSON.stringify({
+          event: 'password_change_failed',
+          userId: user.userId,
+        }),
+      );
       throw new ApiException(
         401,
         'INVALID_CREDENTIALS',
@@ -135,10 +150,11 @@ export class AuthService {
       );
     }
     const nextHash = await hash(input.newPassword, ARGON2_OPTIONS);
+    const changedAt = new Date();
     await this.prisma.$transaction(async (tx) => {
       await tx.user.update({
         where: { id: user.userId },
-        data: { passwordHash: nextHash },
+        data: { passwordHash: nextHash, passwordChangedAt: changedAt },
       });
       await tx.webSession.deleteMany({
         where: {
@@ -147,7 +163,31 @@ export class AuthService {
         },
       });
     });
-    return { updated: true };
+
+    if (user.authType !== 'web' && user.jti) {
+      await this.revocation?.revoke(user.jti, user.expiresAt);
+    }
+
+    const rotatedSession =
+      user.authType !== 'web' && typeof this.jwt?.signAsync === 'function'
+        ? await this.sessionFor({
+            id: existing.id,
+            email: existing.email,
+            role: existing.role,
+          })
+        : null;
+
+    this.logger.log(
+      JSON.stringify({
+        event: 'password_changed',
+        userId: user.userId,
+      }),
+    );
+
+    return {
+      updated: true,
+      ...(rotatedSession ? { accessToken: rotatedSession.accessToken } : {}),
+    };
   }
 
   private async sessionFor(user: {

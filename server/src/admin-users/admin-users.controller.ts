@@ -8,6 +8,7 @@ import {
   Query,
   UseGuards,
 } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
 import { AdminGuard } from '../auth/admin.guard.js';
 import type { AuthUser } from '../auth/auth-user.js';
 import { CurrentUser } from '../auth/current-user.decorator.js';
@@ -31,6 +32,7 @@ export class AdminUsersController {
   }
 
   @Post()
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
   createAdmin(
     @CurrentUser() actor: AuthUser,
     @Body() input: CreateAdminUserDto,
@@ -39,6 +41,7 @@ export class AdminUsersController {
   }
 
   @Patch(':userId/role')
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
   updateRole(
     @CurrentUser() actor: AuthUser,
     @Param('userId') userId: string,
@@ -48,6 +51,7 @@ export class AdminUsersController {
   }
 
   @Patch(':userId/password')
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
   resetPassword(
     @CurrentUser() actor: AuthUser,
     @Param('userId') userId: string,
