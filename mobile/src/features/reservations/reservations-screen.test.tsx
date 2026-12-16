@@ -2,6 +2,8 @@ import { fireEvent, render } from "@testing-library/react-native";
 import ReservationsScreen from "@/app/(app)/(tabs)/reservations";
 import type { Reservation } from "@/types/domain";
 
+const mockPush = jest.fn();
+jest.mock("expo-router", () => ({ useRouter: () => ({ push: mockPush }) }));
 const mockRefetchReservations = jest.fn();
 const mockReservationsQuery: {
   data:
@@ -75,6 +77,28 @@ beforeEach(() => {
   mockCancellation.mutateAsync.mockReset();
   mockCancellation.reset.mockReset();
   mockRefetchReservations.mockReset();
+  mockPush.mockReset();
+});
+
+it("keeps an account containing only no-shows visible in history", async () => {
+  mockReservationsQuery.data = { reservations: [{ ...confirmedReservation, status: "NO_SHOW" }], stale: false, updatedAt: null };
+  const screen = await render(<ReservationsScreen />);
+  expect(screen.getByText("No-show")).toBeTruthy();
+  expect(screen.getByText("Campus Room")).toBeTruthy();
+  expect(screen.queryByText("No reservations yet")).toBeNull();
+});
+
+it("opens a booking from its card", async () => {
+  const screen = await render(<ReservationsScreen />);
+  await fireEvent.press(screen.getByLabelText("View booking"));
+  expect(mockPush).toHaveBeenCalledWith({ pathname: "/(app)/reservation/[id]", params: { id: "reservation-1" } });
+});
+
+it("shows a check-in action during the allowed window", async () => {
+  mockReservationsQuery.data = { reservations: [{ ...confirmedReservation, startsAt: new Date(Date.now() + 5 * 60_000).toISOString() }], stale: false, updatedAt: null };
+  const screen = await render(<ReservationsScreen />);
+  await fireEvent.press(screen.getByLabelText("Check in"));
+  expect(mockPush).toHaveBeenCalledWith({ pathname: "/(app)/reservation/[id]", params: { id: "reservation-1" } });
 });
 
 describe("ReservationsScreen primary states", () => {

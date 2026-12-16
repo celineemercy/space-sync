@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   reservationsRepository,
   type CreateReservationInput,
@@ -7,6 +7,8 @@ import {
   cancelReservation,
   createReservation,
   loadReservations,
+  loadReservation,
+  loadReservationHistory,
   type ReservationListResult,
 } from "@/features/reservations/use-cases";
 import { useAuth } from "@/providers/auth-provider";
@@ -14,13 +16,48 @@ import { cancelReminder } from "@/features/reminders/reminders";
 
 export function useReservations() {
   const { accessToken, isAuthenticated, user } = useAuth();
-  return useQuery<ReservationListResult>({
-    queryKey: ["reservations", user?.id],
-    enabled: Boolean((isAuthenticated ?? Boolean(accessToken)) && user),
-    queryFn: () => {
-      if (!user) throw new Error("A signed-in user is required.");
-      return loadReservations(user.id, accessToken);
-    },
+  const enabled = Boolean((isAuthenticated ?? Boolean(accessToken)) && user);
+  const active = useQuery<ReservationListResult>({
+    queryKey: ["reservations", user?.id, "active"], enabled,
+    queryFn: () => loadReservations(user!.id, accessToken),
+    refetchInterval: 60_000,
+  });
+  const history = useInfiniteQuery({
+    queryKey: ["reservations", user?.id, "history"], enabled,
+    initialPageParam: 1,
+    refetchInterval: 60_000,
+    queryFn: ({ pageParam }) => loadReservationHistory(user!.id, pageParam, accessToken),
+    getNextPageParam: (last) => last.hasMore ? last.page + 1 : undefined,
+  });
+  const pages = history.data?.pages ?? [];
+  const staleResult = active.data?.stale ? active.data : pages.find((page) => page.stale);
+  const reservations = new Map(pages.flatMap((page) => page.items).map((item) => [item.id, item]));
+  for (const item of active.data?.reservations ?? []) reservations.set(item.id, item);
+  return {
+    ...active,
+    data: active.data || history.data ? {
+      reservations: [...reservations.values()],
+      stale: Boolean(active.data?.stale || pages.some((page) => page.stale)),
+      updatedAt: staleResult?.updatedAt ?? active.data?.updatedAt ?? pages[0]?.updatedAt ?? null,
+    } : undefined,
+    isLoading: !active.data && !history.data && (active.isLoading || history.isLoading),
+    historyLoading: history.isLoading,
+    isFetching: active.isFetching || history.isFetching,
+    historyError: history.error,
+    refetch: () => Promise.all([active.refetch(), history.refetch()]),
+    hasMore: history.hasNextPage,
+    loadingMore: history.isFetchingNextPage,
+    loadMore: () => history.fetchNextPage(),
+  };
+}
+
+export function useReservation(id: string) {
+  const { accessToken, isAuthenticated, user } = useAuth();
+  return useQuery({
+    queryKey: ["reservations", user?.id, "detail", id],
+    enabled: Boolean((isAuthenticated ?? Boolean(accessToken)) && user && id),
+    queryFn: () => loadReservation(user!.id, id, accessToken),
+    refetchInterval: 30_000,
   });
 }
 

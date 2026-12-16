@@ -169,6 +169,11 @@ export class ReservationsController {
     return this.reservations.decide(user, id, 'REJECTED', body.reason);
   }
 
+  @Get(':reservationId')
+  detail(@CurrentUser() user: AuthUser, @Param('reservationId') id: string) {
+    return this.reservations.detail(user, id);
+  }
+
   @Get(':reservationId/document')
   async document(
     @CurrentUser() user: AuthUser,

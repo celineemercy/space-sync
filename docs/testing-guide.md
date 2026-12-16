@@ -64,6 +64,20 @@ npx expo export --platform android
 
 The export command validates that Metro can produce the Android JavaScript bundle. It does not create an installable APK.
 
+### Booking reliability regression checks
+
+Run `npm run test:e2e` in `server/` with `DATABASE_URL` set to a disposable PostgreSQL database after applying migrations with `npm run db:migrate:deploy`. The booking reliability suite creates its own users and rooms and checks concurrent booking versus class creation, edits, and imports; atomic conflict rejection; approval conflicts; pagination beyond 200 historical bookings; owner access to details; and no-show document cleanup with retries.
+
+On Android, verify these flows with the updated server deployed before the mobile build:
+
+1. Open **Bookings → View booking** for an approved booking. During the window from 15 minutes before to 15 minutes after its start, choose **Scan QR to check in**, scan the matching room, and confirm the checked-in state. Deny camera access once and verify the permission retry/settings path.
+2. Open an account containing only no-show bookings. Verify that each appears under **Past bookings** with the **No-show** label.
+3. Load multiple history pages while current pending and approved bookings remain visible. Open a direct booking link whose history page has not been loaded.
+4. Go offline and open previously cached bookings and details. Verify the stale-data banner and that check-in requires a connection. Native personal caches retain the existing 30-day window; web does not persist personal booking data in browser storage.
+5. As an admin, try a class creation, edit, recurring series, and CSV import that overlap an active booking. Each must report a conflict and leave existing schedules and bookings unchanged. Adjacent time slots remain valid.
+
+The server keeps the existing 30-day permission document policy and now includes no-shows. On rollout, the next maintenance sweep can remove no-show documents whose booking ended more than 30 days ago. Deploy the server first so the paged filters and student detail endpoint are available to the updated app.
+
 ## 3. Test on an Android Studio Emulator
 
 1. Install Android Studio and its current Android SDK tools.

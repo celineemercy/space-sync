@@ -3,20 +3,61 @@ import ScanRoomScreen from "@/app/(app)/scan";
 
 const mockReplace = jest.fn();
 const mockRefetch = jest.fn();
+const mockCheckIn = jest.fn();
+const mockRequestPermission = jest.fn();
+let mockReservationId: string | undefined;
+let mockPermission = { granted: true, canAskAgain: true };
 jest.mock("expo-router", () => ({
   useRouter: () => ({ replace: mockReplace, back: jest.fn() }),
-  useLocalSearchParams: () => ({}),
+  useLocalSearchParams: () => ({ reservationId: mockReservationId }),
 }));
 jest.mock("@/features/reservations/queries", () => ({
-  useCheckInReservation: () => ({ mutateAsync: jest.fn() }),
+  useCheckInReservation: () => ({ mutateAsync: mockCheckIn }),
 }));
 jest.mock("@/features/rooms/queries", () => ({ useRooms: () => ({ data: { rooms: [] }, refetch: mockRefetch }) }));
 jest.mock("expo-camera", () => {
   const { View } = jest.requireActual("react-native");
-  return { CameraView: (props: object) => <View testID="camera" {...props} />, useCameraPermissions: () => [{ granted: true }, jest.fn()] };
+  return { CameraView: (props: object) => <View testID="camera" {...props} />, useCameraPermissions: () => [mockPermission, mockRequestPermission] };
 });
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => {
+  jest.clearAllMocks();
+  mockReservationId = undefined;
+  mockPermission = { granted: true, canAskAgain: true };
+  mockCheckIn.mockReset().mockResolvedValue({ checkedInAt: new Date().toISOString() });
+});
+
+it("checks in the selected booking and returns to its details", async () => {
+  mockReservationId = "booking-1";
+  mockRefetch.mockResolvedValue({ data: { rooms: [{ id: "room", code: "A1" }], stale: false } });
+  const screen = await render(<ScanRoomScreen />);
+  await fireEvent(screen.getByTestId("camera"), "barcodeScanned", { data: "space-sync:room:A1" });
+  await waitFor(() => expect(mockCheckIn).toHaveBeenCalledWith({ reservationId: "booking-1", roomCode: "A1" }));
+  expect(mockReplace).toHaveBeenCalledWith({ pathname: "/(app)/reservation/[id]", params: { id: "booking-1" } });
+});
+
+it("shows check-in failures and allows another scan", async () => {
+  mockReservationId = "booking-1";
+  mockRefetch.mockResolvedValue({ data: { rooms: [{ id: "room", code: "A1" }], stale: false } });
+  mockCheckIn.mockRejectedValueOnce(new Error("Outside check-in window"));
+  const screen = await render(<ScanRoomScreen />);
+  await fireEvent(screen.getByTestId("camera"), "barcodeScanned", { data: "A1" });
+  await waitFor(() => expect(screen.getByText("Outside check-in window")).toBeTruthy());
+  expect(mockReplace).not.toHaveBeenCalled();
+  await fireEvent.press(screen.getByLabelText("Scan another code"));
+  await fireEvent(screen.getByTestId("camera"), "barcodeScanned", { data: "A1" });
+  await waitFor(() => expect(mockReplace).toHaveBeenCalled());
+});
+
+it("keeps check-in available to retry after camera permission is denied", async () => {
+  mockReservationId = "booking-1";
+  mockPermission = { granted: false, canAskAgain: true };
+  const screen = await render(<ScanRoomScreen />);
+  expect(screen.queryByTestId("camera")).toBeNull();
+  await fireEvent.press(screen.getByLabelText("Allow camera"));
+  expect(mockRequestPermission).toHaveBeenCalledTimes(1);
+  expect(mockCheckIn).not.toHaveBeenCalled();
+});
 
 it("ignores repeated camera events while fetching a new room", async () => {
   let finish!: (value: unknown) => void;

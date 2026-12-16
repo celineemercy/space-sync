@@ -60,7 +60,7 @@ export class ReservationsService implements OnModuleInit, OnModuleDestroy {
               decidedAt: { lt: cutoff },
             },
             {
-              status: { in: [ReservationStatus.CONFIRMED, ReservationStatus.CANCELLED] },
+              status: { in: [ReservationStatus.CONFIRMED, ReservationStatus.CANCELLED, ReservationStatus.NO_SHOW] },
               endsAt: { lt: cutoff },
             },
           ],
@@ -99,7 +99,7 @@ export class ReservationsService implements OnModuleInit, OnModuleDestroy {
             event: 'reservation_maintenance_completed',
             expiredPending,
             releasedNoShows,
-            removedDocuments: expired.length,
+            removedDocuments: removedIds.length,
             removedStaging,
             rssMb: Math.round(process.memoryUsage().rss / (1024 * 1024)),
           }),
@@ -301,10 +301,16 @@ export class ReservationsService implements OnModuleInit, OnModuleDestroy {
     };
     const where = {
       userId: user.userId,
-      ...(query.status === 'HISTORY'
+      ...(query.status === 'ACTIVE'
+        ? { OR: [
+            { status: ReservationStatus.CONFIRMED, endsAt: { gt: now } },
+            { status: ReservationStatus.PENDING, endsAt: { gt: now }, pendingExpiresAt: { gt: now } },
+          ] }
+        : query.status === 'HISTORY'
         ? {
             OR: [
-              { status: { not: ReservationStatus.PENDING } },
+              { status: { notIn: [ReservationStatus.PENDING, ReservationStatus.CONFIRMED] } },
+              { status: ReservationStatus.CONFIRMED, endsAt: { lte: now } },
               expiredPendingWhere,
             ],
           }
@@ -329,7 +335,7 @@ export class ReservationsService implements OnModuleInit, OnModuleDestroy {
       this.prisma.reservation.findMany({
         where,
         include: reservationWithRoom,
-        orderBy: [{ startsAt: 'desc' }, { createdAt: 'desc' }],
+        orderBy: [{ startsAt: 'desc' }, { createdAt: 'desc' }, { id: 'desc' }],
         skip: (page - 1) * limit,
         take: limit,
       }),
@@ -348,6 +354,19 @@ export class ReservationsService implements OnModuleInit, OnModuleDestroy {
       limit,
       hasMore: page * limit < total,
     };
+  }
+
+  async detail(user: AuthUser, reservationId: string) {
+    this.student(user);
+    const item = await this.prisma.reservation.findFirst({
+      where: { id: reservationId, userId: user.userId },
+      include: reservationWithRoom,
+    });
+    if (!item) {
+      throw new ApiException(404, 'RESERVATION_NOT_FOUND', 'The reservation does not exist.');
+    }
+    return toReservationDto(this.isExpiredPending(item, new Date())
+      ? { ...item, status: ReservationStatus.EXPIRED } : item);
   }
 
   async cancel(user: AuthUser, reservationId: string) {
@@ -697,7 +716,7 @@ export class ReservationsService implements OnModuleInit, OnModuleDestroy {
     const result = await this.prisma.$transaction(async (transaction) => {
       const request = await transaction.reservation.findUnique({
         where: { id },
-        select: { roomId: true },
+        select: { roomId: true, startsAt: true, endsAt: true },
       });
       if (!request) {
         throw new ApiException(
@@ -717,6 +736,15 @@ export class ReservationsService implements OnModuleInit, OnModuleDestroy {
           lockedRoom.statusNote?.trim() ||
             'Cannot approve a booking while the room is under renovation or disabled.',
         );
+      }
+      if (status === 'CONFIRMED') {
+        const conflicts = await transaction.classSchedule.count({
+          where: { roomId: request.roomId, startsAt: { lt: request.endsAt }, endsAt: { gt: request.startsAt } },
+        });
+        if (conflicts) {
+          throw new ApiException(409, 'CLASS_SCHEDULE_CONFLICT',
+            'This booking overlaps a class schedule and cannot be approved.');
+        }
       }
       const now = new Date();
       const result = await transaction.reservation.updateMany({

@@ -24,6 +24,7 @@ function statusLabel(reservation: Reservation, now: number) {
       ? "Completed"
       : "Approved";
   }
+  if (reservation.status === "NO_SHOW") return "No-show";
   if (reservation.status === "EXPIRED") return "Expired";
   if (reservation.status === "REJECTED") return "Rejected";
   return "Cancelled";
@@ -82,7 +83,7 @@ export default function ReservationsScreen() {
   const completed = reservations
     .filter(
       (item) =>
-        ["CANCELLED", "EXPIRED"].includes(item.status) ||
+        ["CANCELLED", "EXPIRED", "NO_SHOW"].includes(item.status) ||
         (item.status === "CONFIRMED" && new Date(item.endsAt).getTime() <= now),
     )
     .sort((a, b) => b.startsAt.localeCompare(a.startsAt));
@@ -128,6 +129,10 @@ export default function ReservationsScreen() {
         {reservationsQuery.data?.stale ? (
           <OfflineBanner updatedAt={reservationsQuery.data.updatedAt} />
         ) : null}
+        {reservationsQuery.error && reservationsQuery.data ? <ErrorState error={reservationsQuery.error}
+          retrying={reservationsQuery.isFetching} onRetry={() => void reservationsQuery.refetch()} /> : null}
+        {reservationsQuery.historyError ? <ErrorState error={reservationsQuery.historyError}
+          retrying={reservationsQuery.isFetching} onRetry={() => void reservationsQuery.refetch()} /> : null}
         {cancellation.error ? (
           <StatusMessage error={cancellation.error} />
         ) : null}
@@ -140,7 +145,9 @@ export default function ReservationsScreen() {
             retrying={reservationsQuery.isFetching}
             onRetry={() => void reservationsQuery.refetch()}
           />
-        ) : reservations.length === 0 ? (
+        ) : reservations.length === 0 && reservationsQuery.historyLoading ? (
+          <LoadingState label="Loading booking history..." />
+        ) : reservations.length === 0 && (reservationsQuery.error || reservationsQuery.historyError) ? null : reservations.length === 0 ? (
           <View style={[styles.emptyState, Shadows.card]}>
             <Text style={styles.emptyTitle}>No reservations yet</Text>
             <Text style={styles.empty}>
@@ -187,7 +194,7 @@ export default function ReservationsScreen() {
             ) : null}
             {completed.length ? (
               <ReservationSection
-                title="Completed and cancelled"
+                title="Past bookings"
                 reservations={completed}
                 now={now}
                 empty="Completed and cancelled reservations will appear here."
@@ -195,6 +202,8 @@ export default function ReservationsScreen() {
             ) : null}
           </>
         )}
+        {reservationsQuery.hasMore ? <AppButton label="Load more history" variant="secondary"
+          loading={reservationsQuery.loadingMore} onPress={() => void reservationsQuery.loadMore()} /> : null}
       </Screen>
       <ConfirmationDialog
         visible={Boolean(reservationToCancel)}
@@ -231,6 +240,7 @@ function ReservationSection({
   onCancel?: (reservation: Reservation) => void;
   cancellingId?: string;
 }) {
+  const router = useRouter();
   return (
     <View style={styles.section}>
       <Text style={styles.sectionTitle}>{title}</Text>
@@ -284,6 +294,18 @@ function ReservationSection({
                   Reason: {reservation.rejectionReason?.trim() || "No reason provided"}
                 </Text>
               </View>
+            ) : null}
+            <AppButton label="View booking" variant="secondary" size="sm"
+              onPress={() => router.push({ pathname: "/(app)/reservation/[id]", params: { id: reservation.id } })} />
+            {reservation.status === "CONFIRMED" && !reservation.checkedInAt ? (
+              <>
+                <Text style={styles.timeEnd}>Check in within 15 minutes of the start time to keep your booking.</Text>
+                {now >= Date.parse(reservation.startsAt) - 15 * 60_000 && now <= Date.parse(reservation.startsAt) + 15 * 60_000 ? (
+                  <AppButton label="Check in" size="sm" onPress={() => router.push({
+                    pathname: "/(app)/reservation/[id]", params: { id: reservation.id },
+                  })} />
+                ) : null}
+              </>
             ) : null}
             {onCancel ? (
               <View style={styles.cardActions}>

@@ -350,9 +350,19 @@ export async function getCachedRooms(): Promise<{
   };
 }
 
-export async function cacheReservations(
+// Active, history, and detail requests can finish together. Serialize their writes
+// and keep each transaction on its own connection.
+let reservationWrites: Promise<void> = Promise.resolve();
+export function cacheReservations(userId: string, reservations: Reservation[], replace = true) {
+  const write = reservationWrites.then(() => writeReservations(userId, reservations, replace));
+  reservationWrites = write.catch(() => undefined);
+  return write;
+}
+
+async function writeReservations(
   userId: string,
   reservations: Reservation[],
+  replace = true,
 ) {
   const database = await databasePromise;
   const updatedAt = new Date().toISOString();
@@ -364,14 +374,13 @@ export async function cacheReservations(
       payload: await encryptCachePayload(JSON.stringify(reservation)),
     })),
   );
-  await database.withTransactionAsync(async () => {
-    await database.runAsync(
-      "DELETE FROM cached_reservations WHERE user_id = ?",
-      userId,
-    );
+  await database.withExclusiveTransactionAsync(async (transaction) => {
+    if (replace) {
+      await transaction.runAsync("DELETE FROM cached_reservations WHERE user_id = ?", userId);
+    }
     for (const row of encryptedRows) {
-      await database.runAsync(
-        `INSERT INTO cached_reservations (id, user_id, payload, ends_at, updated_at) VALUES (?, ?, ?, ?, ?)`,
+      await transaction.runAsync(
+        `INSERT OR REPLACE INTO cached_reservations (id, user_id, payload, ends_at, updated_at) VALUES (?, ?, ?, ?, ?)`,
         row.id,
         userId,
         row.payload,
@@ -379,7 +388,7 @@ export async function cacheReservations(
         updatedAt,
       );
     }
-    await database.runAsync(
+    await transaction.runAsync(
       "INSERT OR REPLACE INTO cache_metadata (key, value) VALUES (?, ?)",
       `reservations_updated_at:${userId}`,
       updatedAt,

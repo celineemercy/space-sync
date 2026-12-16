@@ -234,6 +234,7 @@ export async function getCachedRooms(): Promise<{
 export async function cacheReservations(
   userId: string,
   _reservations: Reservation[],
+  _replace = true,
 ) {
   scrubLegacyReservationStorage(localStore(), userId);
   scrubLegacyReservationStorage(sessionStore(), userId);

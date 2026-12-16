@@ -19,7 +19,7 @@ describe('approval access and decisions', () => {
 
   it('returns a conflict if another admin already decided', async () => {
     const updateMany = vi.fn().mockResolvedValue({ count: 0 });
-    const transaction = { reservation: { findUnique: vi.fn().mockResolvedValue({ roomId: 'room-1' }), updateMany }, $queryRaw: vi.fn().mockResolvedValue([{ id: 'room-1' }]) };
+    const transaction = { classSchedule: { count: vi.fn().mockResolvedValue(0) }, reservation: { findUnique: vi.fn().mockResolvedValue({ roomId: 'room-1' }), updateMany }, $queryRaw: vi.fn().mockResolvedValue([{ id: 'room-1' }]) };
     const prisma = { $transaction: (callback: (tx: typeof transaction) => Promise<unknown>) => callback(transaction) };
     const service = new ReservationsService(prisma as unknown as PrismaService, {} as DocumentsService);
     await expect(service.decide(admin, 'request-1', 'CONFIRMED')).rejects.toMatchObject({ response: { code: 'REQUEST_ALREADY_DECIDED' } });

@@ -132,8 +132,6 @@ export class ClassSchedulesService {
         );
       }
 
-      await tx.classSchedule.createMany({ data: occurrences });
-
       const affectedReservations = await tx.reservation.count({
         where: {
           roomId: input.roomId,
@@ -143,41 +141,38 @@ export class ClassSchedulesService {
         },
       });
 
-      return {
-        createdCount: occurrences.length,
-        affectedReservations,
-      };
+      if (affectedReservations) {
+        throw new ApiException(409, 'RESERVATION_CONFLICT',
+          'This class schedule overlaps an active student booking. Choose another room or time.');
+      }
+      await tx.classSchedule.createMany({
+        data: occurrences.map(({ roomId, title, startsAt, endsAt }) => ({ roomId, title, startsAt, endsAt })),
+      });
+      return { createdCount: occurrences.length, affectedReservations: 0 };
     });
   }
 
   async update(id: string, input: UpdateClassScheduleDto) {
-    const existing = await this.prisma.classSchedule.findUnique({
-      where: { id },
-    });
-    if (!existing) {
-      throw new ApiException(
-        404,
-        'CLASS_SCHEDULE_NOT_FOUND',
-        'The class schedule does not exist.',
-      );
-    }
-
-    const nextRoomId = input.roomId ?? existing.roomId;
-    const { startsAt, endsAt } = parseTimeRange(
-      input.startsAt ?? existing.startsAt.toISOString(),
-      input.endsAt ?? existing.endsAt.toISOString(),
-    );
-
     return this.prisma.$transaction(async (tx) => {
-      const locked = await tx.$queryRaw<Array<{ id: string }>>`
-        SELECT "id" FROM "Room" WHERE "id" = ${nextRoomId} FOR UPDATE
-      `;
-      if (!locked.length) {
-        throw new ApiException(
-          404,
-          'ROOM_NOT_FOUND',
-          'The requested room does not exist.',
-        );
+      // Serialize edits to the same class before reading omitted fields.
+      await tx.$queryRaw`SELECT "id" FROM "ClassSchedule" WHERE "id" = ${id} FOR UPDATE`;
+      const existing = await tx.classSchedule.findUnique({ where: { id } });
+      if (!existing) {
+        throw new ApiException(404, 'CLASS_SCHEDULE_NOT_FOUND', 'The class schedule does not exist.');
+      }
+      const nextRoomId = input.roomId ?? existing.roomId;
+      const { startsAt, endsAt } = parseTimeRange(
+        input.startsAt ?? existing.startsAt.toISOString(),
+        input.endsAt ?? existing.endsAt.toISOString(),
+      );
+      // Use a consistent order when moving between rooms.
+      for (const roomId of [...new Set([existing.roomId, nextRoomId])].sort()) {
+        const locked = await tx.$queryRaw<Array<{ id: string }>>`
+          SELECT "id" FROM "Room" WHERE "id" = ${roomId} FOR UPDATE
+        `;
+        if (!locked.length) {
+          throw new ApiException(404, 'ROOM_NOT_FOUND', 'The requested room does not exist.');
+        }
       }
 
       const conflict = await tx.classSchedule.findFirst({
@@ -195,6 +190,14 @@ export class ClassSchedulesService {
           'CLASS_SCHEDULE_CONFLICT',
           `Overlaps existing class "${conflict.title}".`,
         );
+      }
+
+      const reservationConflict = await tx.reservation.count({
+        where: { roomId: nextRoomId, ...activeReservationOverlap(startsAt, endsAt) },
+      });
+      if (reservationConflict) {
+        throw new ApiException(409, 'RESERVATION_CONFLICT',
+          'This class schedule overlaps an active student booking. Choose another room or time.');
       }
 
       const updated = await tx.classSchedule.update({
@@ -338,15 +341,6 @@ export class ClassSchedulesService {
         );
       }
 
-      await tx.classSchedule.createMany({
-        data: occurrences.map(({ roomId, title, startsAt, endsAt }) => ({
-          roomId,
-          title,
-          startsAt,
-          endsAt,
-        })),
-      });
-
       const affectedReservations = await tx.reservation.count({
         where: {
           OR: occurrences.map((slot) => ({
@@ -356,10 +350,14 @@ export class ClassSchedulesService {
         },
       });
 
-      return {
-        createdCount: occurrences.length,
-        affectedReservations,
-      };
+      if (affectedReservations) {
+        throw new ApiException(409, 'RESERVATION_CONFLICT',
+          'This class schedule overlaps an active student booking. Choose another room or time.');
+      }
+      await tx.classSchedule.createMany({
+        data: occurrences.map(({ roomId, title, startsAt, endsAt }) => ({ roomId, title, startsAt, endsAt })),
+      });
+      return { createdCount: occurrences.length, affectedReservations: 0 };
     });
   }
 }

@@ -3,7 +3,7 @@ import type { PrismaService } from '../prisma/prisma.service.js';
 import { ClassSchedulesService } from './class-schedules.service.js';
 
 describe('ClassSchedulesService', () => {
-  it('creates recurring weekly class schedules and reports affected reservations', async () => {
+  it('creates recurring weekly class schedules without booking conflicts', async () => {
     const createMany = vi.fn().mockResolvedValue({ count: 3 });
     const tx = {
       $queryRaw: vi.fn().mockResolvedValue([{ id: 'room-1' }]),
@@ -12,7 +12,7 @@ describe('ClassSchedulesService', () => {
         createMany,
       },
       reservation: {
-        count: vi.fn().mockResolvedValue(2),
+        count: vi.fn().mockResolvedValue(0),
       },
     };
     const service = new ClassSchedulesService({
@@ -27,7 +27,7 @@ describe('ClassSchedulesService', () => {
       repeatWeeks: 3,
     });
 
-    expect(result).toEqual({ createdCount: 3, affectedReservations: 2 });
+    expect(result).toEqual({ createdCount: 3, affectedReservations: 0 });
     expect(createMany).toHaveBeenCalledWith({
       data: expect.arrayContaining([
         expect.objectContaining({

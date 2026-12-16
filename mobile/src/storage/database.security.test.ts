@@ -32,6 +32,7 @@ const mockSqliteDb = {
     if (sql.includes("PRAGMA user_version = 2")) dbUserVersion = 2;
   }),
   withTransactionAsync: jest.fn(async (fn: () => Promise<void>) => fn()),
+  withExclusiveTransactionAsync: jest.fn(async (fn: (tx: unknown) => Promise<void>): Promise<void> => { await fn(mockSqliteDb); }),
   getFirstAsync: jest.fn(async (sql: string, ...params: unknown[]) => {
     if (sql.includes("PRAGMA user_version")) return { user_version: dbUserVersion };
     if (sql.includes("FROM cache_metadata WHERE key = ?")) {
@@ -143,7 +144,7 @@ const mockSqliteDb = {
       }
       return;
     }
-    if (sql.includes("INSERT INTO cached_reservations")) {
+    if (sql.includes("INSERT OR REPLACE INTO cached_reservations")) {
       const [id, user_id, payload, ends_at, updated_at] = params as [
         string,
         string,
@@ -307,4 +308,18 @@ describe("Android encrypted offline cache, retention, pruning, and isolation", (
     });
     await expect(getCachedRoomSchedule("room-1", "2020-01-01")).resolves.toBeNull();
   });
+});
+
+it("merges partial pages without dropping other cached bookings or accounts", async () => {
+  const end = new Date(Date.now() + 86_400_000).toISOString();
+  await cacheReservations("user-a", [makeReservation("history", end), makeReservation("active", end)]);
+  await cacheReservations("user-b", [makeReservation("other", end)]);
+  await Promise.all([
+    cacheReservations("user-a", [{ ...makeReservation("active", end), checkedInAt: new Date().toISOString() }], false),
+    cacheReservations("user-a", [makeReservation("next-page", end)], false),
+  ]);
+  const cached = await getCachedReservations("user-a");
+  expect(cached.reservations.map((item) => item.id).sort()).toEqual(["active", "history", "next-page"]);
+  expect(cached.reservations.find((item) => item.id === "active")?.checkedInAt).toBeTruthy();
+  expect((await getCachedReservations("user-b")).reservations.map((item) => item.id)).toEqual(["other"]);
 });

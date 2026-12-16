@@ -68,11 +68,7 @@ export default function AdminScheduleScreen() {
     onSuccess: async (result) => {
       await invalidateAll();
       setSummary(
-        `Added ${result.createdCount} class session(s).${
-          result.affectedReservations > 0
-            ? ` ${result.affectedReservations} existing student booking(s) overlap.`
-            : ""
-        }`,
+        `Added ${result.createdCount} class session(s).`,
       );
       setTitle("");
     },
@@ -87,11 +83,7 @@ export default function AdminScheduleScreen() {
     onSuccess: async (result) => {
       await invalidateAll();
       setSummary(
-        `Imported ${result.createdCount} class session(s).${
-          result.affectedReservations > 0
-            ? ` ${result.affectedReservations} existing student booking(s) overlap.`
-            : ""
-        }`,
+        `Imported ${result.createdCount} class session(s).`,
       );
       setCsvText("");
     },

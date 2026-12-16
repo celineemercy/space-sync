@@ -6,14 +6,14 @@ import { ErrorState, LoadingState } from "@/components/ui/async-state";
 import { Screen } from "@/components/ui/screen";
 import { OfflineBanner } from "@/components/ui/status-message";
 import { Colors, Spacing, Typography } from "@/constants/theme";
-import { useReservations } from "@/features/reservations/queries";
+import { useReservation } from "@/features/reservations/queries";
 import { toCampusLabel } from "@/lib/date-time";
 
 export default function ReservationDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
-  const query = useReservations();
-  const reservation = query.data?.reservations.find((item) => item.id === id);
+  const query = useReservation(id);
+  const reservation = query.data?.reservation;
   const [nowMs, setNowMs] = useState(() => Date.now());
   useEffect(() => {
     const timer = setInterval(() => setNowMs(Date.now()), 30_000);
@@ -24,6 +24,7 @@ export default function ReservationDetailScreen() {
     reservation &&
       reservation.status === "CONFIRMED" &&
       !reservation.checkedInAt &&
+      !query.data?.stale &&
       Number.isFinite(startMs) &&
       nowMs >= startMs - 15 * 60_000 &&
       nowMs <= startMs + 15 * 60_000,
@@ -46,6 +47,9 @@ export default function ReservationDetailScreen() {
             <Text style={styles.status}>Status: {reservation.status.toLowerCase().replace("_", " ")}</Text>
             {reservation.checkedInAt ? (
               <Text style={styles.text}>Checked in: {toCampusLabel(reservation.checkedInAt)}</Text>
+            ) : null}
+            {reservation.status === "CONFIRMED" && !reservation.checkedInAt ? (
+              <Text style={styles.text}>Check in from 15 minutes before until 15 minutes after the start time to keep this booking.</Text>
             ) : null}
             {canCheckIn ? (
               <AppButton

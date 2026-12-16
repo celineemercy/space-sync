@@ -227,6 +227,7 @@ describe('Booking boundary dates, long bookings, and pending expiry', () => {
 
     const updateMany = vi.fn().mockResolvedValue({ count: 0 });
     const tx = {
+      classSchedule: { count: vi.fn().mockResolvedValue(0) },
       reservation: {
         findUnique: vi.fn().mockResolvedValue({ roomId: 'room-1' }),
         updateMany,

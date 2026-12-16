@@ -16,6 +16,14 @@ export type CreateReservationInput = {
   document: { uri: string; name: string; mimeType: string; size?: number; file?: File };
 };
 
+export type ReservationPage = {
+  items: Reservation[];
+  total: number;
+  page: number;
+  limit: number;
+  hasMore: boolean;
+};
+
 export type CachedReservations = {
   reservations: Reservation[];
   updatedAt: string | null;
@@ -25,6 +33,9 @@ export interface ReservationsRepository {
   fetchMine(
     accessToken?: string | null,
   ): Promise<Reservation[]>;
+  fetchPage(page: number, status: "ACTIVE" | "HISTORY", accessToken?: string | null): Promise<ReservationPage>;
+  fetchById(id: string, accessToken?: string | null): Promise<Reservation>;
+  mergeCache(userId: string, reservations: Reservation[]): Promise<void>;
   create(
     input: CreateReservationInput,
     accessToken?: string | null,
@@ -47,8 +58,23 @@ export interface ReservationsRepository {
 }
 
 export const reservationsRepository: ReservationsRepository = {
-  fetchMine: (accessToken) =>
-    apiRequest<Reservation[]>("/reservations/mine", {}, accessToken),
+  fetchMine: async (accessToken) => {
+    const reservations: Reservation[] = [];
+    let page = 1;
+    while (true) {
+      const result = await reservationsRepository.fetchPage(page, "ACTIVE", accessToken);
+      reservations.push(...result.items);
+      if (!result.hasMore) return reservations;
+      page++;
+    }
+  },
+  fetchPage: (page, status, accessToken) => apiRequest<ReservationPage>(
+    `/reservations/mine/paged?page=${page}&limit=50&status=${status}`, {}, accessToken,
+  ),
+  fetchById: (id, accessToken) => apiRequest<Reservation>(
+    `/reservations/${encodeURIComponent(id)}`, {}, accessToken,
+  ),
+  mergeCache: (userId, reservations) => cacheReservations(userId, reservations, false),
   create: (input, accessToken) => {
     const mimeType = reservationDocumentMime(input.document);
     const body = new FormData();

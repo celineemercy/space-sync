@@ -1,4 +1,4 @@
-import { render } from "@testing-library/react-native";
+import { fireEvent, render } from "@testing-library/react-native";
 import ReservationDetailScreen from "@/app/(app)/reservation/[id]";
 import type { Reservation } from "@/types/domain";
 
@@ -8,14 +8,15 @@ const ownReservation: Reservation = {
   rejectionReason: "Document is incomplete.",
   room: { id: "room", code: "A1", name: "Study Room", location: "Library", capacity: 8 },
 };
+const mockPush = jest.fn();
 let mockId = "mine";
 let mockReservations: Reservation[] = [ownReservation];
 
 jest.mock("expo-router", () => ({
   useLocalSearchParams: () => ({ id: mockId }),
-  useRouter: () => ({ push: jest.fn(), replace: jest.fn() }),
+  useRouter: () => ({ push: mockPush, replace: jest.fn() }),
 }));
-jest.mock("@/features/reservations/queries", () => ({ useReservations: () => ({ data: { reservations: mockReservations, stale: false }, isLoading: false, error: null }) }));
+jest.mock("@/features/reservations/queries", () => ({ useReservation: (id: string) => ({ data: { reservation: mockReservations.find((item) => item.id === id), stale: false }, isLoading: false, error: null }) }));
 
 beforeEach(() => { mockId = "mine"; mockReservations = [ownReservation]; });
 
@@ -31,4 +32,17 @@ it("does not expose a reservation missing from the signed-in account", async () 
   const screen = await render(<ReservationDetailScreen />);
   expect(screen.getByText("This reservation is unavailable for this account.")).toBeTruthy();
   expect(screen.queryByText("Study Room")).toBeNull();
+});
+
+it("opens the scanner for an eligible confirmed booking", async () => {
+  mockReservations = [{ ...ownReservation, status: "CONFIRMED", startsAt: new Date(Date.now() + 5 * 60_000).toISOString() }];
+  const screen = await render(<ReservationDetailScreen />);
+  await fireEvent.press(screen.getByLabelText("Scan QR to check in"));
+  expect(mockPush).toHaveBeenCalledWith({ pathname: "/(app)/scan", params: { reservationId: "mine" } });
+});
+
+it.each([-16, 16])("hides check-in when the start is %s minutes from now", async (minutes) => {
+  mockReservations = [{ ...ownReservation, status: "CONFIRMED", startsAt: new Date(Date.now() + minutes * 60_000).toISOString() }];
+  const screen = await render(<ReservationDetailScreen />);
+  expect(screen.queryByLabelText("Scan QR to check in")).toBeNull();
 });
