@@ -1,3 +1,13 @@
 # Verified test-only placeholder JWT_SECRET ('test-secret-with-at-least-32-characters-1234') in web-auth.spec.ts
 8c133f736778701fa2c2c81318ccac03148d236a:server/src/auth/web-auth.spec.ts:generic-api-key:189
 8c133f736778701fa2c2c81318ccac03148d236a:server/src/auth/web-auth.spec.ts:generic-api-key:198
+
+# Verified placeholder example password ('replace-with-at-least-12-characters') in .env.example files
+6ba026d7db842bb256da73537fc4124a398e4713:.env.example:generic-api-key:15
+6ba026d7db842bb256da73537fc4124a398e4713:server/.env.example:generic-api-key:18
+
+# Verified test-only dummy passwords ('OldStudentPass123', 'NewStudentPass456') in auth.service.spec.ts
+537c8b50deb022a22c3f33250117c5c896a03fb7:server/src/auth/auth.service.spec.ts:generic-api-key:132
+537c8b50deb022a22c3f33250117c5c896a03fb7:server/src/auth/auth.service.spec.ts:generic-api-key:133
+537c8b50deb022a22c3f33250117c5c896a03fb7:server/src/auth/auth.service.spec.ts:generic-api-key:138
+537c8b50deb022a22c3f33250117c5c896a03fb7:server/src/auth/auth.service.spec.ts:generic-api-key:139
