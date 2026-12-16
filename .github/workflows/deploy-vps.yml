@@ -6,6 +6,17 @@ on:
       target_sha:
         required: false
         type: string
+    secrets:
+      VPS_HOST:
+        required: true
+      VPS_USER:
+        required: true
+      VPS_APP_PATH:
+        required: true
+      VPS_SSH_PRIVATE_KEY:
+        required: true
+      VPS_KNOWN_HOSTS:
+        required: true
   workflow_dispatch:
 
 permissions:
@@ -19,6 +30,7 @@ jobs:
   deploy:
     if: github.ref == 'refs/heads/dev'
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     environment:
       name: vps-production
       url: https://${{ vars.VPS_API_DOMAIN }}/api/v1/health
@@ -57,11 +69,16 @@ jobs:
         shell: bash
         run: |
           set -Eeuo pipefail
+          quoted_app_path="$(printf '%q' "${VPS_APP_PATH}")"
+          quoted_target_sha="$(printf '%q' "${TARGET_SHA}")"
           ssh \
             -i ~/.ssh/space_sync_deploy \
             -o BatchMode=yes \
+            -o StrictHostKeyChecking=yes \
+            -o IdentitiesOnly=yes \
+            -o ConnectTimeout=15 \
             "${VPS_USER}@${VPS_HOST}" \
-            bash -s -- "${VPS_APP_PATH}" "${TARGET_SHA}" <<'REMOTE_SCRIPT'
+            "bash -s -- ${quoted_app_path} ${quoted_target_sha}" <<'REMOTE_SCRIPT'
           set -Eeuo pipefail
           app_path="$1"
           target_sha="$2"
@@ -89,6 +106,7 @@ jobs:
             --fail \
             --silent \
             --show-error \
+            --max-time 15 \
             --retry 5 \
             --retry-delay 3 \
             "https://${VPS_API_DOMAIN}/api/v1/health"
