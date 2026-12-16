@@ -9,7 +9,7 @@ import { ConfirmationDialog } from "@/components/ui/confirmation-dialog";
 import { FormField } from "@/components/ui/form-field";
 import { Screen } from "@/components/ui/screen";
 import { StatusMessage } from "@/components/ui/status-message";
-import { Colors, Radius, Shadows, Spacing, Typography } from "@/constants/theme";
+import { Radius, Shadows, Spacing, Typography } from "@/constants/theme";
 import {
   SAVED_ROOM_NOTE_MAX_LENGTH,
   type SavedRoom,
@@ -20,9 +20,13 @@ import {
   useUpdateSavedRoom,
 } from "@/features/saved-rooms/queries";
 import { logRuntime } from "@/lib/runtime-log";
+import { useTheme } from "@/providers/theme-provider";
+import { useToast } from "@/providers/toast-provider";
 
 export default function SavedRoomsScreen() {
   const router = useRouter();
+  const { colors } = useTheme();
+  const { showToast } = useToast();
   const savedRooms = useSavedRooms();
   const updateSavedRoom = useUpdateSavedRoom();
   const deleteSavedRoom = useDeleteSavedRoom();
@@ -58,6 +62,7 @@ export default function SavedRoomsScreen() {
       await updateSavedRoom.mutateAsync({ id: editingId, note: draftNote });
       setEditingId(null);
       setDraftNote("");
+      showToast("Personal note saved.");
     } catch {
       logRuntime("warn", "saved_room_update_failed");
     }
@@ -69,32 +74,51 @@ export default function SavedRoomsScreen() {
       await deleteSavedRoom.mutateAsync(roomToDelete.id);
       if (editingId === roomToDelete.id) setEditingId(null);
       setRoomToDelete(null);
+      showToast("Removed from saved rooms.");
     } catch {
       logRuntime("warn", "saved_room_delete_failed");
     }
   };
 
   return (
-    <View style={styles.page}>
+    <View style={[styles.page, { backgroundColor: colors.background }]}>
       <AppHeader
         title="Saved rooms"
         description="Your personal offline shortlist and notes"
       />
-      <Screen bottomInset={false} contentContainerStyle={styles.content}>
-        <View style={styles.searchWrap}>
-          <Ionicons name="search-outline" size={18} color={Colors.textMuted} />
+      <Screen
+        bottomInset={false}
+        contentContainerStyle={styles.content}
+        refreshing={savedRooms.isFetching && !savedRooms.isLoading}
+        onRefresh={() => void savedRooms.refetch()}
+      >
+        <View
+          style={[
+            styles.searchWrap,
+            {
+              backgroundColor: colors.surface,
+              borderColor: colors.borderStrong,
+            },
+          ]}
+        >
+          <Ionicons name="search-outline" size={18} color={colors.textMuted} />
           <TextInput
             accessibilityLabel="Search saved rooms"
             placeholder="Search saved rooms"
-            placeholderTextColor={Colors.textMuted}
+            placeholderTextColor={colors.textMuted}
             value={search}
             onChangeText={setSearch}
-            style={styles.search}
+            style={[styles.search, { color: colors.text }]}
           />
         </View>
 
         <View style={styles.sortRow}>
-          <View style={styles.segmentBar}>
+          <View
+            style={[
+              styles.segmentBar,
+              { backgroundColor: colors.surfaceMuted },
+            ]}
+          >
             {(["recent", "code", "capacity"] as const).map((option) => {
               const label =
                 option === "recent"
@@ -110,12 +134,18 @@ export default function SavedRoomsScreen() {
                   accessibilityLabel={label}
                   accessibilityState={{ selected: active }}
                   onPress={() => setSort(option)}
-                  style={[styles.segmentItem, active && styles.segmentItemActive]}
+                  style={[
+                    styles.segmentItem,
+                    active && [
+                      styles.segmentItemActive,
+                      { backgroundColor: colors.surface },
+                    ],
+                  ]}
                 >
                   <Text
                     style={[
                       styles.segmentText,
-                      active && styles.segmentTextActive,
+                      { color: active ? colors.primary : colors.textMuted },
                     ]}
                   >
                     {label}
@@ -124,7 +154,7 @@ export default function SavedRoomsScreen() {
               );
             })}
           </View>
-          <Text style={styles.countText}>
+          <Text style={[styles.countText, { color: colors.textMuted }]}>
             {filteredRooms.length} saved{" "}
             {filteredRooms.length === 1 ? "room" : "rooms"}
           </Text>
@@ -144,17 +174,37 @@ export default function SavedRoomsScreen() {
           />
         ) : filteredRooms.length ? (
           filteredRooms.map((savedRoom) => (
-            <View key={savedRoom.id} style={[styles.card, Shadows.card]}>
+            <View
+              key={savedRoom.id}
+              style={[
+                styles.card,
+                Shadows.card,
+                { backgroundColor: colors.surface, borderColor: colors.border },
+              ]}
+            >
               <View style={styles.cardHeader}>
                 <View style={styles.flex}>
-                  <Text style={styles.code}>{savedRoom.code}</Text>
-                  <Text style={styles.title}>{savedRoom.name}</Text>
+                  <Text style={[styles.code, { color: colors.primary }]}>
+                    {savedRoom.code}
+                  </Text>
+                  <Text style={[styles.title, { color: colors.text }]}>
+                    {savedRoom.name}
+                  </Text>
                 </View>
-                <View style={styles.capacityPill}>
-                  <Text style={styles.capacity}>{savedRoom.capacity} seats</Text>
+                <View
+                  style={[
+                    styles.capacityPill,
+                    { backgroundColor: colors.primarySurface },
+                  ]}
+                >
+                  <Text style={[styles.capacity, { color: colors.primary }]}>
+                    {savedRoom.capacity} seats
+                  </Text>
                 </View>
               </View>
-              <Text style={styles.location}>{savedRoom.location}</Text>
+              <Text style={[styles.location, { color: colors.textMuted }]}>
+                {savedRoom.location}
+              </Text>
 
               {editingId === savedRoom.id ? (
                 <View style={styles.editor}>
@@ -192,9 +242,18 @@ export default function SavedRoomsScreen() {
                 </View>
               ) : (
                 <>
-                  <View style={styles.noteBox}>
-                    <Text style={styles.noteLabel}>Personal note</Text>
-                    <Text style={styles.note}>
+                  <View
+                    style={[
+                      styles.noteBox,
+                      { backgroundColor: colors.surfaceMuted },
+                    ]}
+                  >
+                    <Text
+                      style={[styles.noteLabel, { color: colors.textMuted }]}
+                    >
+                      Personal note
+                    </Text>
+                    <Text style={[styles.note, { color: colors.text }]}>
                       {savedRoom.note || "No note yet."}
                     </Text>
                   </View>
@@ -235,13 +294,19 @@ export default function SavedRoomsScreen() {
             </View>
           ))
         ) : (
-          <View style={[styles.empty, Shadows.subtle]}>
-            <Text style={styles.emptyTitle}>
+          <View
+            style={[
+              styles.empty,
+              Shadows.subtle,
+              { backgroundColor: colors.surface, borderColor: colors.border },
+            ]}
+          >
+            <Text style={[styles.emptyTitle, { color: colors.text }]}>
               {savedRooms.data?.length
                 ? "No matching saved rooms"
                 : "No saved rooms yet"}
             </Text>
-            <Text style={styles.emptyText}>
+            <Text style={[styles.emptyText, { color: colors.textMuted }]}>
               Open a room from Search and choose Save room locally.
             </Text>
           </View>
@@ -269,24 +334,21 @@ export default function SavedRoomsScreen() {
 }
 
 const styles = StyleSheet.create({
-  page: { flex: 1, backgroundColor: Colors.background },
+  page: { flex: 1 },
   content: { paddingTop: Spacing.md },
   searchWrap: {
     flexDirection: "row",
     alignItems: "center",
     gap: Spacing.sm,
-    backgroundColor: Colors.surface,
-    borderColor: Colors.borderStrong,
     borderWidth: 1,
     borderRadius: Radius.md,
     paddingHorizontal: Spacing.md,
     minHeight: 46,
   },
-  search: { flex: 1, color: Colors.text, ...Typography.body },
+  search: { flex: 1, ...Typography.body },
   sortRow: { gap: Spacing.sm },
   segmentBar: {
     flexDirection: "row",
-    backgroundColor: Colors.surfaceMuted,
     borderRadius: Radius.md,
     padding: 4,
     gap: 4,
@@ -298,55 +360,47 @@ const styles = StyleSheet.create({
     minHeight: 34,
     borderRadius: Radius.sm,
   },
-  segmentItemActive: { backgroundColor: Colors.surface, ...Shadows.subtle },
-  segmentText: { ...Typography.caption, color: Colors.textMuted },
-  segmentTextActive: { color: Colors.primary },
-  countText: { ...Typography.caption, color: Colors.textMuted },
+  segmentItemActive: { ...Shadows.subtle },
+  segmentText: { ...Typography.caption },
+  countText: { ...Typography.caption },
   card: {
-    backgroundColor: Colors.surface,
     borderRadius: Radius.lg,
     borderWidth: 1,
-    borderColor: Colors.border,
     gap: Spacing.sm,
     padding: Spacing.lg,
   },
   cardHeader: { flexDirection: "row", alignItems: "flex-start", gap: Spacing.md },
   flex: { flex: 1 },
-  code: { ...Typography.overline, color: Colors.primary },
-  title: { ...Typography.title, color: Colors.text },
+  code: { ...Typography.overline },
+  title: { ...Typography.title },
   capacityPill: {
-    backgroundColor: Colors.primarySurface,
     paddingHorizontal: Spacing.sm,
     paddingVertical: 4,
     borderRadius: Radius.pill,
   },
-  capacity: { ...Typography.caption, color: Colors.primary },
-  location: { ...Typography.body, color: Colors.textMuted },
+  capacity: { ...Typography.caption },
+  location: { ...Typography.body },
   noteBox: {
-    backgroundColor: Colors.surfaceMuted,
     borderRadius: Radius.md,
     gap: 2,
     padding: Spacing.md,
   },
-  noteLabel: { ...Typography.caption, color: Colors.textMuted },
-  note: { ...Typography.body, color: Colors.text },
+  noteLabel: { ...Typography.caption },
+  note: { ...Typography.body },
   editor: { gap: Spacing.sm },
-  counter: { ...Typography.caption, color: Colors.textMuted, textAlign: "right" },
+  counter: { ...Typography.caption, textAlign: "right" },
   actions: { flexDirection: "row", gap: Spacing.sm, marginTop: 2 },
   action: { flex: 1 },
   empty: {
     alignItems: "center",
-    backgroundColor: Colors.surface,
     borderWidth: 1,
-    borderColor: Colors.border,
     borderRadius: Radius.lg,
     gap: Spacing.sm,
     padding: Spacing.xl,
   },
-  emptyTitle: { ...Typography.title, color: Colors.text },
+  emptyTitle: { ...Typography.title },
   emptyText: {
     ...Typography.body,
-    color: Colors.textMuted,
     textAlign: "center",
   },
 });

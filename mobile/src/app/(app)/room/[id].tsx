@@ -1,13 +1,12 @@
-import { Alternatives } from "@/features/booking-tools/alternatives";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import * as DocumentPicker from "expo-document-picker";
 import { Image } from "expo-image";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { useRef, useState, type ComponentRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
+  FlatList,
   Modal,
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
   View,
@@ -22,8 +21,7 @@ import { ConfirmationDialog } from "@/components/ui/confirmation-dialog";
 import { FormField } from "@/components/ui/form-field";
 import { Screen } from "@/components/ui/screen";
 import { OfflineBanner, StatusMessage } from "@/components/ui/status-message";
-import { Colors, Radius, Shadows, Spacing, Typography,
-} from "@/constants/theme";
+import { Radius, Shadows, Spacing, Typography } from "@/constants/theme";
 import { reservationDocumentMime } from "@/features/reservations/document";
 import { useCreateReservation } from "@/features/reservations/queries";
 import { resolvePreviewImageUrl } from "@/features/rooms/model";
@@ -31,7 +29,8 @@ import { useRoom } from "@/features/rooms/queries";
 import { RoomScheduleSection } from "@/features/rooms/room-schedule";
 import {
   useSavedRooms,
-  useSaveRoom } from "@/features/saved-rooms/queries";
+  useSaveRoom,
+} from "@/features/saved-rooms/queries";
 import {
   combineDateAndTime,
   defaultSearchRange,
@@ -43,6 +42,8 @@ import {
 } from "@/lib/date-time";
 import { logRuntime } from "@/lib/runtime-log";
 import { useAuth } from "@/providers/auth-provider";
+import { useTheme } from "@/providers/theme-provider";
+import { useToast } from "@/providers/toast-provider";
 import type { RoomImage } from "@/types/domain";
 
 function first(value: string | string[] | undefined): string {
@@ -68,16 +69,18 @@ function getBookingWindowError(start: Date, end: Date): string | null {
   return null;
 }
 
+type GalleryPhotoItem = RoomImage & { resolvedUrl: string };
+
 export default function RoomDetailScreen() {
   const params = useLocalSearchParams<{
     id: string;
     startsAt?: string;
     endsAt?: string;
-    minCapacity?: string;
-    facilityIds?: string;
   }>();
   const router = useRouter();
   const { user } = useAuth();
+  const { colors } = useTheme();
+  const { showToast } = useToast();
   const isAdmin = user?.role === "ADMIN";
   const roomId = first(params.id);
   const paramStartsAt = first(params.startsAt);
@@ -115,14 +118,29 @@ export default function RoomDetailScreen() {
   const [documentError, setDocumentError] = useState<string | null>(null);
   const [purpose, setPurpose] = useState("");
   const [organization, setOrganization] = useState("");
-  const [expectedAttendees, setExpectedAttendees] = useState(
-    first(params.minCapacity),
-  );
+  const [expectedAttendees, setExpectedAttendees] = useState("");
   const [detailsError, setDetailsError] = useState<string | null>(null);
   const [carouselWidth, setCarouselWidth] = useState(340);
   const [activePhotoIndex, setActivePhotoIndex] = useState(0);
   const [lightboxVisible, setLightboxVisible] = useState(false);
-  const carouselRef = useRef<ComponentRef<typeof ScrollView>>(null);
+  const carouselRef = useRef<FlatList<GalleryPhotoItem>>(null);
+
+  const loadedGalleryCount =
+    roomQuery.data?.room.images?.length ??
+    (roomQuery.data?.room.previewImageUrl ? 1 : 0);
+
+  useEffect(() => {
+    if (loadedGalleryCount <= 1 || activePhotoIndex <= 0) return;
+    const clamped = Math.min(activePhotoIndex, loadedGalleryCount - 1);
+    try {
+      carouselRef.current?.scrollToIndex({
+        index: clamped,
+        animated: false,
+      });
+    } catch {
+      // Ignore layout races before FlatList finishes measuring.
+    }
+  }, [activePhotoIndex, carouselWidth, loadedGalleryCount]);
 
   const computedStart = editingTime
     ? toCampusInstant(combineDateAndTime(date, startTime))
@@ -161,7 +179,8 @@ export default function RoomDetailScreen() {
       if (result.canceled) return;
       const selected = result.assets[0];
       try {
-        if (!selected) throw new Error("Choose one PDF, JPG, or PNG up to 10 MB.");
+        if (!selected)
+          throw new Error("Choose one PDF, JPG, or PNG up to 10 MB.");
         const mimeType = reservationDocumentMime(selected);
         setDocument({ ...selected, mimeType });
         setDocumentError(null);
@@ -274,14 +293,12 @@ export default function RoomDetailScreen() {
           },
         ]
       : [];
-  const galleryPhotos = rawGallery
+  const galleryPhotos: GalleryPhotoItem[] = rawGallery
     .map((photo) => {
       const resolvedUrl = resolvePreviewImageUrl(photo.url);
       return resolvedUrl ? { ...photo, resolvedUrl } : null;
     })
-    .filter(
-      (item): item is RoomImage & { resolvedUrl: string } => item !== null,
-    );
+    .filter((item): item is GalleryPhotoItem => item !== null);
   const safePhotoIndex =
     galleryPhotos.length > 0
       ? Math.min(activePhotoIndex, galleryPhotos.length - 1)
@@ -296,16 +313,21 @@ export default function RoomDetailScreen() {
     if (width <= 0) return;
     const index = Math.round(event.nativeEvent.contentOffset.x / width);
     setActivePhotoIndex(
-      Math.max(0, Math.min(galleryPhotos.length - 1, index)));
+      Math.max(0, Math.min(galleryPhotos.length - 1, index)),
+    );
   };
 
   const jumpToPhoto = (index: number) => {
     const clamped = Math.max(0, Math.min(galleryPhotos.length - 1, index));
     setActivePhotoIndex(clamped);
-    carouselRef.current?.scrollTo({
-      x: clamped * carouselWidth,
-      animated: true,
-    });
+    try {
+      carouselRef.current?.scrollToIndex({
+        index: clamped,
+        animated: true,
+      });
+    } catch {
+      // Ignore if FlatList is not mounted in current view.
+    }
   };
 
   const saveLocally = async () => {
@@ -315,22 +337,35 @@ export default function RoomDetailScreen() {
     }
     try {
       await saveRoom.mutateAsync({ room });
+      showToast(`${room.code} saved to your shortlist.`);
     } catch {
       logRuntime("warn", "saved_room_write_failed");
     }
   };
 
   return (
-    <View style={styles.page}>
-      <Screen>
+    <View style={[styles.page, { backgroundColor: colors.background }]}>
+      <Screen
+        refreshing={roomQuery.isFetching && !roomQuery.isLoading}
+        onRefresh={() => void roomQuery.refetch()}
+      >
         {roomQuery.data.stale ? (
           <OfflineBanner updatedAt={roomQuery.data.updatedAt} />
         ) : null}
 
-        <View style={[styles.heroCard, Shadows.card]}>
+        <View
+          style={[
+            styles.heroCard,
+            Shadows.card,
+            { backgroundColor: colors.surface, borderColor: colors.border },
+          ]}
+        >
           {galleryPhotos.length > 0 ? (
             <View
-              style={styles.heroMediaWrap}
+              style={[
+                styles.heroMediaWrap,
+                { backgroundColor: colors.surfaceMuted },
+              ]}
               onLayout={(event) => {
                 const width = event.nativeEvent.layout.width;
                 if (width > 0 && Math.abs(width - carouselWidth) > 1) {
@@ -338,16 +373,24 @@ export default function RoomDetailScreen() {
                 }
               }}
             >
-              <ScrollView
+              <FlatList
                 ref={carouselRef}
+                data={galleryPhotos}
+                keyExtractor={(item) => item.id}
                 horizontal
                 pagingEnabled
                 showsHorizontalScrollIndicator={false}
+                initialNumToRender={1}
+                maxToRenderPerBatch={2}
+                windowSize={3}
+                getItemLayout={(_data, index) => ({
+                  length: carouselWidth,
+                  offset: carouselWidth * index,
+                  index,
+                })}
                 onMomentumScrollEnd={handleCarouselScrollEnd}
-              >
-                {galleryPhotos.map((photo, index) => (
+                renderItem={({ item: photo, index }) => (
                   <Pressable
-                    key={photo.id}
                     accessibilityRole="button"
                     accessibilityLabel={
                       index === 0
@@ -367,8 +410,8 @@ export default function RoomDetailScreen() {
                       transition={200}
                     />
                   </Pressable>
-                ))}
-              </ScrollView>
+                )}
+              />
 
               {galleryPhotos.length > 1 ? (
                 <View style={styles.photoCounter}>
@@ -406,39 +449,89 @@ export default function RoomDetailScreen() {
           ) : null}
           <View style={styles.heroBody}>
             <View style={styles.heroTopRow}>
-              <View style={styles.codeBadge}>
-                <Text style={styles.code}>{room.code}</Text>
+              <View style={styles.heroBadgesLeft}>
+                <View
+                  style={[
+                    styles.codeBadge,
+                    { backgroundColor: colors.primarySurface },
+                  ]}
+                >
+                  <Text style={[styles.code, { color: colors.primary }]}>
+                    {room.code}
+                  </Text>
+                </View>
+                <RoomStatusBadge status={roomStatus} />
               </View>
-              <RoomStatusBadge status={roomStatus} />
+              {!isAdmin ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={
+                    isSaved ? "Saved room bookmark" : "Bookmark room"
+                  }
+                  disabled={savedRooms.isLoading || saveRoom.isPending}
+                  onPress={() => void saveLocally()}
+                  style={[
+                    styles.bookmarkBtn,
+                    {
+                      backgroundColor: isSaved
+                        ? colors.primarySurface
+                        : colors.surfaceMuted,
+                      borderColor: isSaved
+                        ? colors.primaryBorder
+                        : colors.border,
+                    },
+                  ]}
+                >
+                  <Ionicons
+                    name={isSaved ? "bookmark" : "bookmark-outline"}
+                    size={18}
+                    color={isSaved ? colors.primary : colors.textSecondary}
+                  />
+                </Pressable>
+              ) : null}
             </View>
-            <Text style={styles.title}>{room.name}</Text>
-            {!isAdmin ? (
-              <AppButton
-                label="Laporkan masalah fasilitas"
-                variant="secondary"
-                onPress={() =>
-                  router.push({
-                    pathname: "/(app)/facility-issues",
-                    params: { roomId: room.id, roomName: room.name },
-                  })
-                }
+            <Text style={[styles.title, { color: colors.text }]}>
+              {room.name}
+            </Text>
+            <View style={styles.metaRow}>
+              <Ionicons
+                name="location-outline"
+                size={16}
+                color={colors.textMuted}
               />
-            ) : null}
-            <View style={styles.metaRow}>
-              <Ionicons name="location-outline" size={16} color={Colors.textMuted} />
-              <Text style={styles.location}>{room.location}</Text>
+              <Text style={[styles.location, { color: colors.textSecondary }]}>
+                {room.location}
+              </Text>
             </View>
             <View style={styles.metaRow}>
-              <Ionicons name="people-outline" size={16} color={Colors.textMuted} />
-              <Text style={styles.location}>{room.capacity} seats</Text>
+              <Ionicons
+                name="people-outline"
+                size={16}
+                color={colors.textMuted}
+              />
+              <Text style={[styles.location, { color: colors.textSecondary }]}>
+                {room.capacity} seats
+              </Text>
             </View>
           </View>
         </View>
 
+        <RoomScheduleSection roomId={roomId} />
+
         {isAdmin ? (
-          <View style={[styles.card, Shadows.card]}>
-            <Text style={styles.sectionTitle}>Admin preview</Text>
-            <Text style={styles.description}>
+          <View
+            style={[
+              styles.card,
+              Shadows.card,
+              { backgroundColor: colors.surface, borderColor: colors.border },
+            ]}
+          >
+            <Text style={[styles.sectionTitle, { color: colors.text }]}>
+              Admin preview
+            </Text>
+            <Text
+              style={[styles.description, { color: colors.textSecondary }]}
+            >
               Administrators manage rooms and requests from the Admin console.
             </Text>
             <AppButton
@@ -457,19 +550,39 @@ export default function RoomDetailScreen() {
           <View
             style={[
               styles.unavailableCard,
-              roomStatus === "DISABLED" && styles.disabledCard,
+              {
+                backgroundColor:
+                  roomStatus === "DISABLED"
+                    ? colors.dangerSurface
+                    : colors.warningSurface,
+                borderColor:
+                  roomStatus === "DISABLED"
+                    ? colors.dangerBorder
+                    : colors.warningBorder,
+              },
             ]}
           >
             <View style={styles.unavailableHeader}>
               <Ionicons
-                name={roomStatus === "MAINTENANCE" ? "construct-outline" : "ban-outline"}
+                name={
+                  roomStatus === "MAINTENANCE"
+                    ? "construct-outline"
+                    : "ban-outline"
+                }
                 size={20}
-                color={roomStatus === "DISABLED" ? Colors.danger : Colors.warning}
+                color={
+                  roomStatus === "DISABLED" ? colors.danger : colors.warning
+                }
               />
               <Text
                 style={[
                   styles.unavailableTitle,
-                  roomStatus === "DISABLED" && styles.disabledTitle,
+                  {
+                    color:
+                      roomStatus === "DISABLED"
+                        ? colors.danger
+                        : colors.warning,
+                  },
                 ]}
               >
                 {roomStatus === "MAINTENANCE"
@@ -477,15 +590,25 @@ export default function RoomDetailScreen() {
                   : "Room temporarily disabled"}
               </Text>
             </View>
-            <Text style={styles.unavailableBody}>
+            <Text
+              style={[styles.unavailableBody, { color: colors.textSecondary }]}
+            >
               {room.statusNote?.trim() ||
                 "This room cannot be requested right now. Check back later or choose another campus room."}
             </Text>
           </View>
         ) : (
-          <View style={[styles.bookingCard, Shadows.card]}>
+          <View
+            style={[
+              styles.bookingCard,
+              Shadows.card,
+              { backgroundColor: colors.surface, borderColor: colors.border },
+            ]}
+          >
             <View style={styles.bookingHeader}>
-              <Text style={styles.bookingTitle}>Request this room</Text>
+              <Text style={[styles.bookingTitle, { color: colors.text }]}>
+                Request this room
+              </Text>
               {hasValidPresetWindow && !editingTime ? (
                 <AppButton
                   label="Change time"
@@ -495,11 +618,14 @@ export default function RoomDetailScreen() {
                 />
               ) : null}
             </View>
-            <Text style={styles.helperText}>
-              Choose a time slot (up to 30 days ahead, max 8 hours) and attach your permission document.
+            <Text style={[styles.helperText, { color: colors.textMuted }]}>
+              Choose a time slot (up to 30 days ahead, max 8 hours) and attach
+              your permission document.
             </Text>
 
-            <Text style={styles.stepLabel}>1 · Booking time</Text>
+            <Text style={[styles.stepLabel, { color: colors.primary }]}>
+              1 · Booking time
+            </Text>
             {editingTime ? (
               <DateTimeControls
                 date={date}
@@ -516,14 +642,25 @@ export default function RoomDetailScreen() {
                 }}
               />
             ) : (
-              <View style={styles.timeSummary}>
-                <Text style={styles.timeValue}>{toCampusLabel(startsAtIso)}</Text>
-                <Text style={styles.to}>to {toCampusLabel(endsAtIso)}</Text>
+              <View
+                style={[
+                  styles.timeSummary,
+                  { backgroundColor: colors.primarySurface },
+                ]}
+              >
+                <Text style={[styles.timeValue, { color: colors.text }]}>
+                  {toCampusLabel(startsAtIso)}
+                </Text>
+                <Text style={[styles.to, { color: colors.textSecondary }]}>
+                  to {toCampusLabel(endsAtIso)}
+                </Text>
               </View>
             )}
             {timeError ? <StatusMessage error={new Error(timeError)} /> : null}
 
-            <Text style={styles.stepLabel}>2 · Booking details</Text>
+            <Text style={[styles.stepLabel, { color: colors.primary }]}>
+              2 · Booking details
+            </Text>
             <FormField
               label="Purpose *"
               placeholder="e.g., Robotics club weekly workshop"
@@ -555,7 +692,9 @@ export default function RoomDetailScreen() {
               <StatusMessage error={new Error(detailsError)} />
             ) : null}
 
-            <Text style={styles.stepLabel}>3 · Permission document (required)</Text>
+            <Text style={[styles.stepLabel, { color: colors.primary }]}>
+              3 · Permission document (required)
+            </Text>
             <AppButton
               label={document ? "Change document" : "Choose PDF or image"}
               variant="secondary"
@@ -563,9 +702,21 @@ export default function RoomDetailScreen() {
               onPress={() => void chooseDocument()}
             />
             {document ? (
-              <View style={styles.fileChip}>
-                <Ionicons name="document-text-outline" size={16} color={Colors.primary} />
-                <Text numberOfLines={1} style={styles.fileName}>
+              <View
+                style={[
+                  styles.fileChip,
+                  { backgroundColor: colors.surfaceMuted },
+                ]}
+              >
+                <Ionicons
+                  name="document-text-outline"
+                  size={16}
+                  color={colors.primary}
+                />
+                <Text
+                  numberOfLines={1}
+                  style={[styles.fileName, { color: colors.text }]}
+                >
                   {document.name}
                   {document.size
                     ? ` · ${(document.size / 1024 / 1024).toFixed(1)} MB`
@@ -577,44 +728,14 @@ export default function RoomDetailScreen() {
               <StatusMessage error={new Error(documentError)} />
             ) : null}
             {reservation.error ? (
-              <>
-                <StatusMessage error={reservation.error} />
-                <Alternatives
-                  key={`${roomId}:${startsAtIso}:${endsAtIso}`}
-                  input={{
-                    roomId,
-                    startsAt: startsAtIso,
-                    endsAt: endsAtIso,
-                    minCapacity: Number(expectedAttendees) || 1,
-                    facilityIds: first(params.facilityIds)
-                      .split(",")
-                      .filter(Boolean),
-                  }}
-                  onSelect={(s) => {
-                    if (s.room.id === roomId) {
-                      const value = fromCampusInstant(new Date(s.startsAt));
-                      setDate(value);
-                      setStartTime(value);
-                      setEndTime(fromCampusInstant(new Date(s.endsAt)));
-                      setEditingTime(true);
-                      reservation.reset();
-                    } else {
-                      router.setParams({ id: s.room.id });
-                      const value = fromCampusInstant(new Date(s.startsAt));
-                      setDate(value);
-                      setStartTime(value);
-                      setEndTime(fromCampusInstant(new Date(s.endsAt)));
-                      setEditingTime(true);
-                      reservation.reset();
-                    }
-                  }}
-                />
-              </>
+              <StatusMessage error={reservation.error} />
             ) : null}
 
             <AppButton
               label="Review request"
-              disabled={!document || purpose.trim().length < 3 || !expectedAttendees}
+              disabled={
+                !document || purpose.trim().length < 3 || !expectedAttendees
+              }
               loading={reservation.isPending}
               onPress={() => {
                 if (!validateSelectedTime()) return;
@@ -637,12 +758,22 @@ export default function RoomDetailScreen() {
           </View>
         )}
 
-        <View style={[styles.card, Shadows.card]}>
-          <Text style={styles.sectionTitle}>About this room</Text>
-          <Text style={styles.description}>
+        <View
+          style={[
+            styles.card,
+            Shadows.card,
+            { backgroundColor: colors.surface, borderColor: colors.border },
+          ]}
+        >
+          <Text style={[styles.sectionTitle, { color: colors.text }]}>
+            About this room
+          </Text>
+          <Text style={[styles.description, { color: colors.textSecondary }]}>
             {room.description ?? "No description is available."}
           </Text>
-          <Text style={styles.label}>Facilities</Text>
+          <Text style={[styles.label, { color: colors.textMuted }]}>
+            Facilities
+          </Text>
           <View
             style={styles.chips}
             accessible
@@ -650,15 +781,26 @@ export default function RoomDetailScreen() {
           >
             {room.facilities.length ? (
               room.facilities.map((facility) => (
-                <Text key={facility.id} style={styles.chip}>
+                <Text
+                  key={facility.id}
+                  style={[
+                    styles.chip,
+                    {
+                      backgroundColor: colors.surfaceMuted,
+                      color: colors.textSecondary,
+                    },
+                  ]}
+                >
                   {facility.name}
                 </Text>
               ))
             ) : (
-              <Text style={styles.helperText}>No facilities listed.</Text>
+              <Text style={[styles.helperText, { color: colors.textMuted }]}>
+                No facilities listed.
+              </Text>
             )}
           </View>
-          <View style={styles.saveRow}>
+          <View style={[styles.saveRow, { borderTopColor: colors.border }]}>
             {savedRooms.error ? (
               <StatusMessage error={savedRooms.error} />
             ) : null}
@@ -667,14 +809,12 @@ export default function RoomDetailScreen() {
               disabled={savedRooms.isLoading}
               label={isSaved ? "View saved rooms" : "Save room locally"}
               loading={saveRoom.isPending}
-              onPress={saveLocally}
+              onPress={() => void saveLocally()}
               variant="secondary"
               size="sm"
             />
           </View>
         </View>
-
-        <RoomScheduleSection roomId={roomId} />
       </Screen>
 
       <ConfirmationDialog
@@ -766,18 +906,15 @@ export default function RoomDetailScreen() {
 }
 
 const styles = StyleSheet.create({
-  page: { flex: 1, backgroundColor: Colors.background },
+  page: { flex: 1 },
   center: { alignItems: "center", justifyContent: "center" },
   heroCard: {
-    backgroundColor: Colors.surface,
     borderRadius: Radius.lg,
     borderWidth: 1,
-    borderColor: Colors.border,
     overflow: "hidden",
   },
   heroMediaWrap: {
     height: 216,
-    backgroundColor: Colors.surfaceMuted,
     position: "relative",
   },
   heroSlide: { height: 216 },
@@ -867,39 +1004,44 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
+    gap: Spacing.sm,
     marginBottom: 4,
   },
+  heroBadgesLeft: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: Spacing.sm,
+    flexWrap: "wrap",
+    flex: 1,
+  },
+  bookmarkBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: Radius.md,
+    borderWidth: 1,
+    alignItems: "center",
+    justifyContent: "center",
+  },
   codeBadge: {
-    backgroundColor: Colors.primarySurface,
     paddingHorizontal: Spacing.sm,
     paddingVertical: 4,
     borderRadius: Radius.sm,
   },
-  code: { ...Typography.overline, color: Colors.primary },
-  title: { ...Typography.headline, color: Colors.text },
+  code: { ...Typography.overline },
+  title: { ...Typography.headline },
   metaRow: { flexDirection: "row", alignItems: "center", gap: 6, marginTop: 2 },
-  location: { ...Typography.body, color: Colors.textSecondary },
+  location: { ...Typography.body },
   unavailableCard: {
-    backgroundColor: Colors.warningSurface,
     borderWidth: 1,
-    borderColor: Colors.warningBorder,
     borderRadius: Radius.lg,
     padding: Spacing.lg,
     gap: Spacing.sm,
   },
-  disabledCard: {
-    backgroundColor: Colors.dangerSurface,
-    borderColor: Colors.dangerBorder,
-  },
-  unavailableHeader: { flexDirection: "row", alignItems: "center", gap: Spacing.sm,
-  },
-  unavailableTitle: { ...Typography.title, color: Colors.warning },
-  disabledTitle: { color: Colors.danger },
-  unavailableBody: { ...Typography.body, color: Colors.textSecondary },
+  unavailableHeader: { flexDirection: "row", alignItems: "center", gap: Spacing.sm },
+  unavailableTitle: { ...Typography.title },
+  unavailableBody: { ...Typography.body },
   bookingCard: {
-    backgroundColor: Colors.surface,
     borderWidth: 1,
-    borderColor: Colors.border,
     padding: Spacing.lg,
     borderRadius: Radius.lg,
     gap: Spacing.md,
@@ -910,42 +1052,35 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     gap: Spacing.sm,
   },
-  bookingTitle: { color: Colors.text, ...Typography.title },
-  helperText: { ...Typography.caption, color: Colors.textMuted },
-  stepLabel: { ...Typography.label, color: Colors.primary },
+  bookingTitle: { ...Typography.title },
+  helperText: { ...Typography.caption },
+  stepLabel: { ...Typography.label },
   timeSummary: {
-    backgroundColor: Colors.primarySurface,
     borderRadius: Radius.md,
     padding: Spacing.md,
     gap: 2,
   },
-  timeValue: { ...Typography.bodyStrong, color: Colors.text },
-  to: { ...Typography.body, color: Colors.textSecondary },
+  timeValue: { ...Typography.bodyStrong },
+  to: { ...Typography.body },
   fileChip: {
     flexDirection: "row",
     alignItems: "center",
     gap: Spacing.sm,
-    backgroundColor: Colors.surfaceMuted,
     padding: Spacing.sm,
     borderRadius: Radius.sm,
   },
-  fileName: { flex: 1, ...Typography.caption, color: Colors.text },
+  fileName: { flex: 1, ...Typography.caption },
   card: {
-    backgroundColor: Colors.surface,
     borderWidth: 1,
-    borderColor: Colors.border,
     padding: Spacing.lg,
     borderRadius: Radius.lg,
     gap: Spacing.sm,
   },
-  sectionTitle: { ...Typography.title, color: Colors.text },
-  label: { color: Colors.textMuted, ...Typography.label, marginTop: Spacing.xs,
-  },
-  description: { ...Typography.body, color: Colors.textSecondary },
+  sectionTitle: { ...Typography.title },
+  label: { ...Typography.label, marginTop: Spacing.xs },
+  description: { ...Typography.body },
   chips: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
   chip: {
-    backgroundColor: Colors.surfaceMuted,
-    color: Colors.textSecondary,
     paddingHorizontal: Spacing.sm,
     paddingVertical: 5,
     borderRadius: Radius.sm,
@@ -956,7 +1091,6 @@ const styles = StyleSheet.create({
     marginTop: Spacing.sm,
     paddingTop: Spacing.md,
     borderTopWidth: 1,
-    borderTopColor: Colors.border,
     gap: Spacing.sm,
   },
 });

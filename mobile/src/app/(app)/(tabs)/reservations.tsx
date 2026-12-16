@@ -6,8 +6,15 @@ import { AppHeader } from "@/components/ui/app-header";
 import { ErrorState, LoadingState } from "@/components/ui/async-state";
 import { ConfirmationDialog } from "@/components/ui/confirmation-dialog";
 import { Screen } from "@/components/ui/screen";
+import { BookingCardSkeletonList } from "@/components/ui/skeleton";
 import { OfflineBanner, StatusMessage } from "@/components/ui/status-message";
-import { Colors, Radius, Shadows, Spacing, Typography } from "@/constants/theme";
+import {
+  Radius,
+  Shadows,
+  Spacing,
+  Typography,
+  type ThemeColors,
+} from "@/constants/theme";
 import { ReminderButton } from "@/features/reminders/reminder-button";
 import {
   useCancelReservation,
@@ -15,6 +22,8 @@ import {
 } from "@/features/reservations/queries";
 import { toCampusLabel } from "@/lib/date-time";
 import { logRuntime } from "@/lib/runtime-log";
+import { useTheme } from "@/providers/theme-provider";
+import { useToast } from "@/providers/toast-provider";
 import type { Reservation } from "@/types/domain";
 
 function statusLabel(reservation: Reservation, now: number) {
@@ -30,25 +39,51 @@ function statusLabel(reservation: Reservation, now: number) {
   return "Cancelled";
 }
 
-function statusPillStyle(reservation: Reservation, now: number) {
+function statusPillStyle(
+  reservation: Reservation,
+  now: number,
+  colors: ThemeColors,
+) {
   if (reservation.status === "CONFIRMED") {
     const completed = new Date(reservation.endsAt).getTime() <= now;
     if (completed) {
-      return { bg: Colors.neutralSurface, border: Colors.border, text: Colors.neutral };
+      return {
+        bg: colors.neutralSurface,
+        border: colors.border,
+        text: colors.neutral,
+      };
     }
-    return { bg: Colors.successSurface, border: Colors.successBorder, text: Colors.success };
+    return {
+      bg: colors.successSurface,
+      border: colors.successBorder,
+      text: colors.success,
+    };
   }
   if (reservation.status === "PENDING") {
-    return { bg: Colors.warningSurface, border: Colors.warningBorder, text: Colors.warning };
+    return {
+      bg: colors.warningSurface,
+      border: colors.warningBorder,
+      text: colors.warning,
+    };
   }
   if (reservation.status === "REJECTED") {
-    return { bg: Colors.dangerSurface, border: Colors.dangerBorder, text: Colors.danger };
+    return {
+      bg: colors.dangerSurface,
+      border: colors.dangerBorder,
+      text: colors.danger,
+    };
   }
-  return { bg: Colors.neutralSurface, border: Colors.border, text: Colors.neutral };
+  return {
+    bg: colors.neutralSurface,
+    border: colors.border,
+    text: colors.neutral,
+  };
 }
 
 export default function ReservationsScreen() {
   const router = useRouter();
+  const { colors } = useTheme();
+  const { showToast } = useToast();
   const reservationsQuery = useReservations();
   const cancellation = useCancelReservation();
   const [reservationToCancel, setReservationToCancel] =
@@ -110,13 +145,14 @@ export default function ReservationsScreen() {
     try {
       await cancellation.mutateAsync(reservationToCancel.id);
       setReservationToCancel(null);
+      showToast("Reservation cancelled.");
     } catch {
       logRuntime("warn", "cancellation_failed");
     }
   };
 
   return (
-    <View style={styles.page}>
+    <View style={[styles.page, { backgroundColor: colors.background }]}>
       <AppHeader
         title="Bookings"
         description={
@@ -125,20 +161,35 @@ export default function ReservationsScreen() {
             : "Track upcoming bookings and past activity"
         }
       />
-      <Screen bottomInset={false} contentContainerStyle={styles.content}>
+      <Screen
+        bottomInset={false}
+        contentContainerStyle={styles.content}
+        refreshing={reservationsQuery.isFetching && !reservationsQuery.isLoading}
+        onRefresh={() => void reservationsQuery.refetch()}
+      >
         {reservationsQuery.data?.stale ? (
           <OfflineBanner updatedAt={reservationsQuery.data.updatedAt} />
         ) : null}
-        {reservationsQuery.error && reservationsQuery.data ? <ErrorState error={reservationsQuery.error}
-          retrying={reservationsQuery.isFetching} onRetry={() => void reservationsQuery.refetch()} /> : null}
-        {reservationsQuery.historyError ? <ErrorState error={reservationsQuery.historyError}
-          retrying={reservationsQuery.isFetching} onRetry={() => void reservationsQuery.refetch()} /> : null}
+        {reservationsQuery.error && reservationsQuery.data ? (
+          <ErrorState
+            error={reservationsQuery.error}
+            retrying={reservationsQuery.isFetching}
+            onRetry={() => void reservationsQuery.refetch()}
+          />
+        ) : null}
+        {reservationsQuery.historyError ? (
+          <ErrorState
+            error={reservationsQuery.historyError}
+            retrying={reservationsQuery.isFetching}
+            onRetry={() => void reservationsQuery.refetch()}
+          />
+        ) : null}
         {cancellation.error ? (
           <StatusMessage error={cancellation.error} />
         ) : null}
 
         {reservationsQuery.isLoading ? (
-          <LoadingState label="Loading your reservations..." />
+          <BookingCardSkeletonList label="Loading your reservations..." />
         ) : reservationsQuery.error && !reservationsQuery.data ? (
           <ErrorState
             error={reservationsQuery.error}
@@ -147,10 +198,20 @@ export default function ReservationsScreen() {
           />
         ) : reservations.length === 0 && reservationsQuery.historyLoading ? (
           <LoadingState label="Loading booking history..." />
-        ) : reservations.length === 0 && (reservationsQuery.error || reservationsQuery.historyError) ? null : reservations.length === 0 ? (
-          <View style={[styles.emptyState, Shadows.card]}>
-            <Text style={styles.emptyTitle}>No reservations yet</Text>
-            <Text style={styles.empty}>
+        ) : reservations.length === 0 &&
+          (reservationsQuery.error || reservationsQuery.historyError) ? null : reservations.length ===
+          0 ? (
+          <View
+            style={[
+              styles.emptyState,
+              Shadows.card,
+              { backgroundColor: colors.surface, borderColor: colors.border },
+            ]}
+          >
+            <Text style={[styles.emptyTitle, { color: colors.text }]}>
+              No reservations yet
+            </Text>
+            <Text style={[styles.empty, { color: colors.textMuted }]}>
               Choose a time and find a room that works for you.
             </Text>
             <AppButton
@@ -203,8 +264,14 @@ export default function ReservationsScreen() {
             ) : null}
           </>
         )}
-        {reservationsQuery.hasMore ? <AppButton label="Load more history" variant="secondary"
-          loading={reservationsQuery.loadingMore} onPress={() => void reservationsQuery.loadMore()} /> : null}
+        {reservationsQuery.hasMore ? (
+          <AppButton
+            label="Load more history"
+            variant="secondary"
+            loading={reservationsQuery.loadingMore}
+            onPress={() => void reservationsQuery.loadMore()}
+          />
+        ) : null}
       </Screen>
       <ConfirmationDialog
         visible={Boolean(reservationToCancel)}
@@ -244,12 +311,15 @@ function ReservationSection({
   cancellingId?: string;
 }) {
   const router = useRouter();
+  const { colors } = useTheme();
   return (
     <View style={styles.section}>
-      <Text style={styles.sectionTitle}>{title}</Text>
-      {!reservations.length ? <Text style={styles.empty}>{empty}</Text> : null}
+      <Text style={[styles.sectionTitle, { color: colors.text }]}>{title}</Text>
+      {!reservations.length ? (
+        <Text style={[styles.empty, { color: colors.textMuted }]}>{empty}</Text>
+      ) : null}
       {reservations.map((reservation) => {
-        const pill = statusPillStyle(reservation, now);
+        const pill = statusPillStyle(reservation, now, colors);
         const startMs = Date.parse(reservation.startsAt);
         const endMs = Date.parse(reservation.endsAt);
         const graceEnd = Math.min(startMs + 15 * 60_000, endMs);
@@ -262,17 +332,30 @@ function ReservationSection({
         const canCheckInNow =
           needsUpcomingCheckIn && !stale && now >= startMs - 15 * 60_000;
         return (
-          <View key={reservation.id} style={[styles.card, Shadows.card]}>
+          <View
+            key={reservation.id}
+            style={[
+              styles.card,
+              Shadows.card,
+              { backgroundColor: colors.surface, borderColor: colors.border },
+            ]}
+          >
             <View
               accessible
               accessibilityLabel={`Room ${reservation.room.code}, ${reservation.room.name}, ${toCampusLabel(reservation.startsAt)} to ${toCampusLabel(reservation.endsAt)}, ${statusLabel(reservation, now)}`}
             >
               <View style={styles.row}>
                 <View style={styles.flex}>
-                  <Text importantForAccessibility="no" style={styles.code}>
+                  <Text
+                    importantForAccessibility="no"
+                    style={[styles.code, { color: colors.primary }]}
+                  >
                     {reservation.room.code}
                   </Text>
-                  <Text importantForAccessibility="no" style={styles.title}>
+                  <Text
+                    importantForAccessibility="no"
+                    style={[styles.title, { color: colors.text }]}
+                  >
                     {reservation.room.name}
                   </Text>
                 </View>
@@ -288,43 +371,84 @@ function ReservationSection({
                 </View>
               </View>
               {onCancel ? (
-                <Text importantForAccessibility="no" style={styles.location}>
+                <Text
+                  importantForAccessibility="no"
+                  style={[styles.location, { color: colors.textMuted }]}
+                >
                   {reservation.room.location}
                 </Text>
               ) : null}
-              <Text importantForAccessibility="no" style={styles.time}>
+              <Text
+                importantForAccessibility="no"
+                style={[styles.time, { color: colors.text }]}
+              >
                 {toCampusLabel(reservation.startsAt)}
               </Text>
               {onCancel ? (
-                <Text importantForAccessibility="no" style={styles.timeEnd}>
+                <Text
+                  importantForAccessibility="no"
+                  style={[styles.timeEnd, { color: colors.textSecondary }]}
+                >
                   Until {toCampusLabel(reservation.endsAt)}
                 </Text>
               ) : null}
             </View>
             {reservation.status === "REJECTED" ? (
-              <View style={styles.reasonBox}>
+              <View
+                style={[
+                  styles.reasonBox,
+                  { backgroundColor: colors.dangerSurface },
+                ]}
+              >
                 <Text
                   accessibilityLabel={`Rejection reason: ${reservation.rejectionReason?.trim() || "No reason provided"}`}
-                  style={styles.reason}
+                  style={[styles.reason, { color: colors.danger }]}
                 >
-                  Reason: {reservation.rejectionReason?.trim() || "No reason provided"}
+                  Reason:{" "}
+                  {reservation.rejectionReason?.trim() || "No reason provided"}
                 </Text>
               </View>
             ) : null}
-            <AppButton label="View booking" variant="secondary" size="sm"
-              onPress={() => router.push({ pathname: "/(app)/reservation/[id]", params: { id: reservation.id } })} />
+            <AppButton
+              label="View booking"
+              variant="secondary"
+              size="sm"
+              onPress={() =>
+                router.push({
+                  pathname: "/(app)/reservation/[id]",
+                  params: { id: reservation.id },
+                })
+              }
+            />
             {needsUpcomingCheckIn ? (
               <>
-                <Text style={styles.timeEnd}>Check in within 15 minutes of the start time to keep your booking.</Text>
+                <Text
+                  style={[styles.timeEnd, { color: colors.textSecondary }]}
+                >
+                  Check in within 15 minutes of the start time to keep your
+                  booking.
+                </Text>
                 {canCheckInNow ? (
-                  <AppButton label="Check in" size="sm" onPress={() => router.push({
-                    pathname: "/(app)/reservation/[id]", params: { id: reservation.id },
-                  })} />
+                  <AppButton
+                    label="Check in"
+                    size="sm"
+                    onPress={() =>
+                      router.push({
+                        pathname: "/(app)/reservation/[id]",
+                        params: { id: reservation.id },
+                      })
+                    }
+                  />
                 ) : null}
               </>
             ) : null}
             {onCancel ? (
-              <View style={styles.cardActions}>
+              <View
+                style={[
+                  styles.cardActions,
+                  { borderTopColor: colors.border },
+                ]}
+              >
                 {reservation.status === "CONFIRMED" ? (
                   <ReminderButton reservation={reservation} />
                 ) : null}
@@ -345,46 +469,40 @@ function ReservationSection({
 }
 
 const styles = StyleSheet.create({
-  page: { flex: 1, backgroundColor: Colors.background },
+  page: { flex: 1 },
   content: { paddingTop: Spacing.md },
   section: { gap: Spacing.md },
-  sectionTitle: { ...Typography.title, color: Colors.text },
+  sectionTitle: { ...Typography.title },
   emptyState: {
     gap: Spacing.md,
     padding: Spacing.xl,
     borderRadius: Radius.lg,
-    backgroundColor: Colors.surface,
     borderWidth: 1,
-    borderColor: Colors.border,
   },
-  emptyTitle: { ...Typography.title, color: Colors.text, textAlign: "center" },
+  emptyTitle: { ...Typography.title, textAlign: "center" },
   empty: {
-    color: Colors.textMuted,
     textAlign: "center",
     ...Typography.body,
   },
   card: {
-    backgroundColor: Colors.surface,
     padding: Spacing.lg,
     borderRadius: Radius.lg,
     borderWidth: 1,
-    borderColor: Colors.border,
     gap: Spacing.xs,
   },
   row: { flexDirection: "row", alignItems: "flex-start", gap: Spacing.md },
   flex: { flex: 1 },
-  code: { color: Colors.primary, ...Typography.overline },
-  title: { ...Typography.title, color: Colors.text },
-  location: { ...Typography.body, color: Colors.textMuted },
-  time: { ...Typography.bodyStrong, color: Colors.text, marginTop: 4 },
-  timeEnd: { ...Typography.body, color: Colors.textSecondary },
+  code: { ...Typography.overline },
+  title: { ...Typography.title },
+  location: { ...Typography.body },
+  time: { ...Typography.bodyStrong, marginTop: 4 },
+  timeEnd: { ...Typography.body },
   reasonBox: {
-    backgroundColor: Colors.dangerSurface,
     borderRadius: Radius.sm,
     padding: Spacing.sm,
     marginTop: 4,
   },
-  reason: { ...Typography.caption, color: Colors.danger },
+  reason: { ...Typography.caption },
   statusWrap: {
     borderWidth: 1,
     paddingHorizontal: Spacing.sm,
@@ -397,6 +515,5 @@ const styles = StyleSheet.create({
     marginTop: Spacing.sm,
     paddingTop: Spacing.sm,
     borderTopWidth: 1,
-    borderTopColor: Colors.border,
   },
 });
