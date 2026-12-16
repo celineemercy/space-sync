@@ -68,12 +68,28 @@ model Room {
   createdAt      DateTime        @default(now())
   updatedAt      DateTime        @updatedAt
   roomFacilities RoomFacility[]
+  images         RoomImage[]
   classSchedules ClassSchedule[]
   reservations   Reservation[]
 
   @@index([capacity])
   @@index([status])
   @@index([status, code])
+}
+
+model RoomImage {
+  id        String   @id @default(cuid())
+  roomId    String
+  imageKey  String   @unique
+  imageMime String
+  caption   String?
+  sortOrder Int      @default(0)
+  isCover   Boolean  @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  room      Room     @relation(fields: [roomId], references: [id], onDelete: Cascade)
+
+  @@index([roomId, sortOrder])
 }
 
 model Facility {
