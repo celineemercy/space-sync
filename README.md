@@ -32,7 +32,7 @@ Di lingkungan kampus, mahasiswa sering kesulitan menemukan ruangan kosong yang s
 
 ### Fitur yang Tidak Dikerjakan
 
-- Check-in atau check-out kehadiran melalui pemindaian QR (QR scanner hanya membuka detail ruangan, bukan sistem absensi/check-in reservasi).
+- Check-out kehadiran melalui pemindaian QR (check-in reservasi sudah tersedia).
 - Membuka tautan URL eksternal dari hasil pemindaian kode QR.
 - Integrasi langsung ke sistem akademik kampus eksternal secara real-time di luar data jadwal pada database aplikasi.
 - Fitur pembayaran atau penyewaan ruang komersial untuk pihak luar kampus.
@@ -54,7 +54,10 @@ Di lingkungan kampus, mahasiswa sering kesulitan menemukan ruangan kosong yang s
 - Schedule-aware availability checks
 - Permission document upload, admin approval or rejection, and cancellation
 - Booking conflict prevention
-- QR room scanning and local reminders
+- Reservation changes with fresh permission documents and admin review for confirmed bookings
+- Same-day room/time alternatives, with alternative times within 08:00–20:00 campus time
+- Private facility issue reports with optional photos and admin status tracking
+- QR room scanning, reservation check-in, no-show release, and local reminders
 - Offline caching for important data
 
 ## Tech Stack
@@ -123,6 +126,7 @@ Student reservation requests require one PDF, JPG, or PNG permission file up to 
 
 ## Documentation
 
+- [Reservation changes, alternatives, and facility reports](docs/booking-tools.md)
 - [Testing and APK readiness](docs/testing-guide.md)
 - [Architecture](docs/architecture-plan.md)
 - [State management](docs/state-management.md)
