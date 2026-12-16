@@ -8,6 +8,7 @@ import { RedisModule } from './redis/redis.module.js';
 import { RedisService } from './redis/redis.service.js';
 import { HealthModule } from './health/health.module.js';
 import { AuthModule } from './auth/auth.module.js';
+import { AdminUsersModule } from './admin-users/admin-users.module.js';
 import { AvailabilityModule } from './availability/availability.module.js';
 import { ClassSchedulesModule } from './class-schedules/class-schedules.module.js';
 import { RoomsModule } from './rooms/rooms.module.js';
@@ -38,6 +39,7 @@ import type { Request } from 'express';
     PrismaModule,
     HealthModule,
     AuthModule,
+    AdminUsersModule,
     AvailabilityModule,
     ClassSchedulesModule,
     RoomsModule,
