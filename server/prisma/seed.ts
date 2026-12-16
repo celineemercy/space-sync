@@ -14,6 +14,11 @@ if (!demoPassword || demoPassword.length < 10) {
   throw new Error('SEED_DEMO_PASSWORD must contain at least 10 characters.');
 }
 const seedPassword: string = demoPassword;
+const seedAdminEmail = process.env.SEED_ADMIN_EMAIL?.trim().toLowerCase();
+const seedAdminPassword = process.env.SEED_ADMIN_PASSWORD;
+if (seedAdminEmail && (!seedAdminPassword || seedAdminPassword.length < 12)) {
+  throw new Error('SEED_ADMIN_PASSWORD must contain at least 12 characters when SEED_ADMIN_EMAIL is set.');
+}
 
 const prisma = new PrismaClient({
   adapter: new PrismaPg({ connectionString: databaseUrl }),
@@ -50,6 +55,20 @@ async function main() {
       passwordHash: secondPasswordHash,
     },
   });
+
+  if (seedAdminEmail && seedAdminPassword) {
+    const adminPasswordHash = await hash(seedAdminPassword);
+    await prisma.user.upsert({
+      where: { email: seedAdminEmail },
+      update: { passwordHash: adminPasswordHash, role: UserRole.ADMIN },
+      create: {
+        email: seedAdminEmail,
+        passwordHash: adminPasswordHash,
+        role: UserRole.ADMIN,
+      },
+    });
+    console.info(`Seeded space-sync admin account for ${seedAdminEmail}.`);
+  }
 
   const facilities = [
     ['facility-projector', 'Projector'],
