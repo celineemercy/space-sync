@@ -1,11 +1,10 @@
-import * as SQLite from "expo-sqlite";
 import type {
   CreateSavedRoomInput,
   SavedRoom,
   UpdateSavedRoomInput,
 } from "@/features/saved-rooms/model";
+import { getDatabase } from "@/storage/database";
 
-const databasePromise = SQLite.openDatabaseAsync("space-sync.db");
 let initializationPromise: Promise<void> | null = null;
 
 type SavedRoomRow = {
@@ -36,35 +35,40 @@ function toModel(row: SavedRoomRow): SavedRoom {
 }
 
 async function ensureTable() {
-  initializationPromise ??= (async () => {
-    const database = await databasePromise;
-    const columns = await database.getAllAsync<{ name: string }>("PRAGMA table_info(saved_rooms)");
-    if (columns.length && !columns.some((column) => column.name === "user_id")) {
-      // Legacy rows have no owner; discard them rather than expose notes to another account.
-      await database.execAsync("DROP TABLE saved_rooms");
-    }
-    await database.execAsync(`
-      CREATE TABLE IF NOT EXISTS saved_rooms (
-        user_id TEXT NOT NULL,
-        id TEXT NOT NULL,
-        room_id TEXT NOT NULL,
-        code TEXT NOT NULL,
-        name TEXT NOT NULL,
-        location TEXT NOT NULL,
-        capacity INTEGER NOT NULL,
-        note TEXT NOT NULL,
-        created_at TEXT NOT NULL,
-        updated_at TEXT NOT NULL,
-        PRIMARY KEY (user_id, room_id)
-      );
-    `);
-  })();
+  if (!initializationPromise) {
+    initializationPromise = (async () => {
+      const database = await getDatabase();
+      const columns = await database.getAllAsync<{ name: string }>("PRAGMA table_info(saved_rooms)");
+      if (columns.length && !columns.some((column) => column.name === "user_id")) {
+        // Legacy rows have no owner; discard them rather than expose notes to another account.
+        await database.execAsync("DROP TABLE saved_rooms");
+      }
+      await database.execAsync(`
+        CREATE TABLE IF NOT EXISTS saved_rooms (
+          user_id TEXT NOT NULL,
+          id TEXT NOT NULL,
+          room_id TEXT NOT NULL,
+          code TEXT NOT NULL,
+          name TEXT NOT NULL,
+          location TEXT NOT NULL,
+          capacity INTEGER NOT NULL,
+          note TEXT NOT NULL,
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL,
+          PRIMARY KEY (user_id, room_id)
+        );
+      `);
+    })().catch((error) => {
+      initializationPromise = null;
+      throw error;
+    });
+  }
   return initializationPromise;
 }
 
 export async function readSavedRooms(userId: string): Promise<SavedRoom[]> {
   await ensureTable();
-  const database = await databasePromise;
+  const database = await getDatabase();
   const rows = await database.getAllAsync<SavedRoomRow>(
     "SELECT * FROM saved_rooms WHERE user_id = ? ORDER BY updated_at DESC", userId,
   );
@@ -76,7 +80,7 @@ export async function insertSavedRoom(userId: string, {
   note = "",
 }: CreateSavedRoomInput): Promise<SavedRoom> {
   await ensureTable();
-  const database = await databasePromise;
+  const database = await getDatabase();
   const timestamp = new Date().toISOString();
   const savedRoom: SavedRoom = {
     id: room.id,
@@ -123,7 +127,7 @@ export async function updateSavedRoom(userId: string, {
   note,
 }: UpdateSavedRoomInput): Promise<SavedRoom> {
   await ensureTable();
-  const database = await databasePromise;
+  const database = await getDatabase();
   const updatedAt = new Date().toISOString();
   const result = await database.runAsync(
     "UPDATE saved_rooms SET note = ?, updated_at = ? WHERE user_id = ? AND id = ?",
@@ -143,7 +147,7 @@ export async function updateSavedRoom(userId: string, {
 
 export async function removeSavedRoom(userId: string, id: string): Promise<void> {
   await ensureTable();
-  const database = await databasePromise;
+  const database = await getDatabase();
   const result = await database.runAsync(
     "DELETE FROM saved_rooms WHERE user_id = ? AND id = ?", userId, id,
   );

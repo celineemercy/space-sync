@@ -19,7 +19,10 @@ export async function loadReservations(
 ): Promise<ReservationListResult> {
   try {
     const reservations = await repository.fetchMine(accessToken);
-    await repository.mergeCache(userId, reservations).catch(() => undefined);
+    const cacheUpdate = repository.reconcileActiveCache
+      ? repository.reconcileActiveCache(userId, reservations)
+      : repository.mergeCache(userId, reservations);
+    await cacheUpdate.catch(() => undefined);
     return {
       reservations,
       stale: false,

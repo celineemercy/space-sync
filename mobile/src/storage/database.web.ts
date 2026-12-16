@@ -240,6 +240,14 @@ export async function cacheReservations(
   scrubLegacyReservationStorage(sessionStore(), userId);
 }
 
+export async function reconcileActiveReservations(
+  userId: string,
+  _reservations: Reservation[],
+) {
+  scrubLegacyReservationStorage(localStore(), userId);
+  scrubLegacyReservationStorage(sessionStore(), userId);
+}
+
 export async function getCachedReservations(
   _userId: string,
 ): Promise<{ reservations: Reservation[]; updatedAt: string | null }> {

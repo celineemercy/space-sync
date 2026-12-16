@@ -3,6 +3,7 @@ import { reservationDocumentMime } from "./document";
 import {
   cacheReservations,
   getCachedReservations,
+  reconcileActiveReservations,
 } from "@/storage/database";
 import type { Reservation } from "@/types/domain";
 
@@ -36,6 +37,7 @@ export interface ReservationsRepository {
   fetchPage(page: number, status: "ACTIVE" | "HISTORY", accessToken?: string | null): Promise<ReservationPage>;
   fetchById(id: string, accessToken?: string | null): Promise<Reservation>;
   mergeCache(userId: string, reservations: Reservation[]): Promise<void>;
+  reconcileActiveCache?(userId: string, reservations: Reservation[]): Promise<void>;
   create(
     input: CreateReservationInput,
     accessToken?: string | null,
@@ -75,6 +77,8 @@ export const reservationsRepository: ReservationsRepository = {
     `/reservations/${encodeURIComponent(id)}`, {}, accessToken,
   ),
   mergeCache: (userId, reservations) => cacheReservations(userId, reservations, false),
+  reconcileActiveCache: (userId, reservations) =>
+    reconcileActiveReservations(userId, reservations),
   create: (input, accessToken) => {
     const mimeType = reservationDocumentMime(input.document);
     const body = new FormData();
