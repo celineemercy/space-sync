@@ -10,6 +10,12 @@ import {
 import { PrismaService } from '../prisma/prisma.service.js';
 import type { CreateRoomDto } from './dto/create-room.dto.js';
 import type { ListRoomsDto, ListRoomsPagedDto } from './dto/list-rooms.dto.js';
+import {
+  MAX_IMAGES_PER_ROOM,
+  type ReorderRoomImagesDto,
+  type UpdateRoomImageDto,
+  type UploadRoomImageDto,
+} from './dto/room-image.dto.js';
 import type { UpdateRoomDto } from './dto/update-room.dto.js';
 import { RoomImagesService } from './room-images.service.js';
 import { roomWithFacilities, toRoomDto } from './room.mapper.js';
@@ -466,6 +472,349 @@ export class RoomsService {
       mime: room.imageMime,
       etag: `"${room.imageKey}"`,
       version: room.imageUpdatedAt ? String(room.imageUpdatedAt.getTime()) : null,
+    };
+  }
+
+  async addImage(
+    user: AuthUser,
+    roomId: string,
+    file?: Express.Multer.File,
+    input?: UploadRoomImageDto,
+  ) {
+    this.assertAdmin(user);
+    if (!this.images) {
+      throw new ApiException(
+        500,
+        'IMAGE_STORAGE_UNAVAILABLE',
+        'Room image storage is unavailable.',
+      );
+    }
+    let savedKey: string | null = null;
+    try {
+      const saved = await this.images.save(file!);
+      savedKey = saved.imageKey;
+
+      const updatedRoom = await this.prisma.$transaction(async (tx) => {
+        const lockedRows = await tx.$queryRaw<Array<{ id: string }>>`
+          SELECT "id" FROM "Room" WHERE "id" = ${roomId} FOR UPDATE
+        `;
+        if (!lockedRows.length) {
+          throw new ApiException(
+            404,
+            'ROOM_NOT_FOUND',
+            'The requested room does not exist.',
+          );
+        }
+
+        const existingImages = await tx.roomImage.findMany({
+          where: { roomId },
+          select: { id: true, sortOrder: true, isCover: true },
+          orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
+        });
+        if (existingImages.length >= MAX_IMAGES_PER_ROOM) {
+          throw new ApiException(
+            400,
+            'ROOM_IMAGE_LIMIT',
+            `A room can have at most ${MAX_IMAGES_PER_ROOM} photos.`,
+          );
+        }
+
+        const makeCover =
+          existingImages.length === 0 ||
+          Boolean(input?.isCover) ||
+          !existingImages.some((item) => item.isCover);
+        const nextSortOrder =
+          existingImages.length > 0
+            ? existingImages[existingImages.length - 1].sortOrder + 1
+            : 0;
+
+        if (makeCover && existingImages.length > 0) {
+          await tx.roomImage.updateMany({
+            where: { roomId, isCover: true },
+            data: { isCover: false },
+          });
+        }
+
+        await tx.roomImage.create({
+          data: {
+            roomId,
+            imageKey: saved.imageKey,
+            imageMime: saved.imageMime,
+            caption: input?.caption?.trim() || null,
+            sortOrder: nextSortOrder,
+            isCover: makeCover,
+          },
+        });
+
+        if (makeCover) {
+          return tx.room.update({
+            where: { id: roomId },
+            data: {
+              imageKey: saved.imageKey,
+              imageMime: saved.imageMime,
+              imageUpdatedAt: saved.imageUpdatedAt,
+            },
+            include: roomWithFacilities,
+          });
+        }
+
+        return tx.room.findUniqueOrThrow({
+          where: { id: roomId },
+          include: roomWithFacilities,
+        });
+      });
+
+      savedKey = null;
+      return toRoomDto(updatedRoom);
+    } catch (error) {
+      if (savedKey) await this.images.remove(savedKey).catch(() => undefined);
+      throw error;
+    } finally {
+      if (file?.path) {
+        await unlink(file.path).catch((error: NodeJS.ErrnoException) => {
+          if (error.code !== 'ENOENT') {
+            this.logger.warn(
+              JSON.stringify({
+                event: 'gallery_staging_unlink_failed',
+                code: error.code,
+              }),
+            );
+          }
+        });
+      }
+    }
+  }
+
+  async updateImage(
+    user: AuthUser,
+    roomId: string,
+    imageId: string,
+    input: UpdateRoomImageDto,
+  ) {
+    this.assertAdmin(user);
+    const updatedRoom = await this.prisma.$transaction(async (tx) => {
+      const lockedRows = await tx.$queryRaw<Array<{ id: string }>>`
+        SELECT "id" FROM "Room" WHERE "id" = ${roomId} FOR UPDATE
+      `;
+      if (!lockedRows.length) {
+        throw new ApiException(
+          404,
+          'ROOM_NOT_FOUND',
+          'The requested room does not exist.',
+        );
+      }
+
+      const target = await tx.roomImage.findFirst({
+        where: { id: imageId, roomId },
+      });
+      if (!target) {
+        throw new ApiException(
+          404,
+          'ROOM_IMAGE_NOT_FOUND',
+          'Room photo not found.',
+        );
+      }
+
+      if (input.isCover === true) {
+        await tx.roomImage.updateMany({
+          where: { roomId, id: { not: imageId }, isCover: true },
+          data: { isCover: false },
+        });
+      }
+
+      const updatedImage = await tx.roomImage.update({
+        where: { id: imageId },
+        data: {
+          ...(input.caption !== undefined
+            ? { caption: input.caption?.trim() || null }
+            : {}),
+          ...(input.isCover === true ? { isCover: true } : {}),
+        },
+      });
+
+      if (input.isCover === true) {
+        return tx.room.update({
+          where: { id: roomId },
+          data: {
+            imageKey: updatedImage.imageKey,
+            imageMime: updatedImage.imageMime,
+            imageUpdatedAt: updatedImage.updatedAt,
+          },
+          include: roomWithFacilities,
+        });
+      }
+
+      return tx.room.findUniqueOrThrow({
+        where: { id: roomId },
+        include: roomWithFacilities,
+      });
+    });
+
+    return toRoomDto(updatedRoom);
+  }
+
+  async reorderImages(
+    user: AuthUser,
+    roomId: string,
+    input: ReorderRoomImagesDto,
+  ) {
+    this.assertAdmin(user);
+    const uniqueIds = [...new Set(input.imageIds)];
+    if (uniqueIds.length !== input.imageIds.length) {
+      throw new ApiException(
+        400,
+        'INVALID_IMAGE_ORDER',
+        'Duplicate image IDs are not allowed.',
+      );
+    }
+
+    const updatedRoom = await this.prisma.$transaction(async (tx) => {
+      const lockedRows = await tx.$queryRaw<Array<{ id: string }>>`
+        SELECT "id" FROM "Room" WHERE "id" = ${roomId} FOR UPDATE
+      `;
+      if (!lockedRows.length) {
+        throw new ApiException(
+          404,
+          'ROOM_NOT_FOUND',
+          'The requested room does not exist.',
+        );
+      }
+
+      const existing = await tx.roomImage.findMany({
+        where: { roomId },
+        select: { id: true },
+      });
+      const existingSet = new Set(existing.map((item) => item.id));
+      if (
+        existing.length !== uniqueIds.length ||
+        uniqueIds.some((id) => !existingSet.has(id))
+      ) {
+        throw new ApiException(
+          400,
+          'INVALID_IMAGE_ORDER',
+          'Image order must contain every photo belonging to this room.',
+        );
+      }
+
+      for (let index = 0; index < uniqueIds.length; index++) {
+        await tx.roomImage.update({
+          where: { id: uniqueIds[index] },
+          data: { sortOrder: index },
+        });
+      }
+
+      return tx.room.findUniqueOrThrow({
+        where: { id: roomId },
+        include: roomWithFacilities,
+      });
+    });
+
+    return toRoomDto(updatedRoom);
+  }
+
+  async deleteImage(user: AuthUser, roomId: string, imageId: string) {
+    this.assertAdmin(user);
+    const { updatedRoom, deletedKey } = await this.prisma.$transaction(
+      async (tx) => {
+        const lockedRows = await tx.$queryRaw<Array<{ id: string }>>`
+          SELECT "id" FROM "Room" WHERE "id" = ${roomId} FOR UPDATE
+        `;
+        if (!lockedRows.length) {
+          throw new ApiException(
+            404,
+            'ROOM_NOT_FOUND',
+            'The requested room does not exist.',
+          );
+        }
+
+        const target = await tx.roomImage.findFirst({
+          where: { id: imageId, roomId },
+        });
+        if (!target) {
+          throw new ApiException(
+            404,
+            'ROOM_IMAGE_NOT_FOUND',
+            'Room photo not found.',
+          );
+        }
+
+        await tx.roomImage.delete({ where: { id: imageId } });
+
+        const remaining = await tx.roomImage.findMany({
+          where: { roomId },
+          orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
+        });
+
+        for (let index = 0; index < remaining.length; index++) {
+          if (remaining[index].sortOrder !== index) {
+            await tx.roomImage.update({
+              where: { id: remaining[index].id },
+              data: { sortOrder: index },
+            });
+          }
+        }
+
+        let nextRoom;
+        if (remaining.length === 0) {
+          nextRoom = await tx.room.update({
+            where: { id: roomId },
+            data: { imageKey: null, imageMime: null, imageUpdatedAt: null },
+            include: roomWithFacilities,
+          });
+        } else if (target.isCover || !remaining.some((item) => item.isCover)) {
+          const nextCover = await tx.roomImage.update({
+            where: { id: remaining[0].id },
+            data: { isCover: true },
+          });
+          nextRoom = await tx.room.update({
+            where: { id: roomId },
+            data: {
+              imageKey: nextCover.imageKey,
+              imageMime: nextCover.imageMime,
+              imageUpdatedAt: nextCover.updatedAt,
+            },
+            include: roomWithFacilities,
+          });
+        } else {
+          nextRoom = await tx.room.findUniqueOrThrow({
+            where: { id: roomId },
+            include: roomWithFacilities,
+          });
+        }
+
+        return { updatedRoom: nextRoom, deletedKey: target.imageKey };
+      },
+    );
+
+    if (deletedKey && this.images) {
+      try {
+        await this.images.remove(deletedKey);
+      } catch {
+        this.logger.warn(
+          `Failed to remove deleted gallery image for room ${roomId}.`,
+        );
+      }
+    }
+
+    return toRoomDto(updatedRoom);
+  }
+
+  async imageMetadata(roomId: string, imageId: string) {
+    if (!this.images) {
+      throw new ApiException(404, 'PREVIEW_NOT_FOUND', 'Room photo not found.');
+    }
+    const image = await this.prisma.roomImage.findFirst({
+      where: { id: imageId, roomId },
+      select: { imageKey: true, imageMime: true, updatedAt: true },
+    });
+    if (!image) {
+      throw new ApiException(404, 'PREVIEW_NOT_FOUND', 'Room photo not found.');
+    }
+    return {
+      imageKey: image.imageKey,
+      mime: image.imageMime,
+      etag: `"${image.imageKey}"`,
+      version: String(image.updatedAt.getTime()),
     };
   }
 

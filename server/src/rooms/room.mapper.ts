@@ -1,11 +1,24 @@
-import type { RoomStatus } from '../generated/prisma/client.js';
+import type { Prisma, RoomStatus } from '../generated/prisma/client.js';
 
 export const roomWithFacilities = {
   roomFacilities: {
     include: { facility: true },
-    orderBy: { facility: { name: 'asc' as const } },
+    orderBy: { facility: { name: 'asc' } },
   },
-} as const;
+  images: {
+    orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
+  },
+} satisfies Prisma.RoomInclude;
+
+type RoomImageRecord = {
+  id: string;
+  imageKey: string;
+  imageMime: string;
+  caption: string | null;
+  sortOrder: number;
+  isCover: boolean;
+  updatedAt: Date;
+};
 
 type RoomRecord = {
   id: string;
@@ -18,10 +31,25 @@ type RoomRecord = {
   statusNote?: string | null;
   imageKey?: string | null;
   imageUpdatedAt?: Date | null;
+  images?: RoomImageRecord[];
   roomFacilities: Array<{ facility: { id: string; name: string } }>;
 };
 
 export function toRoomDto(room: RoomRecord) {
+  const images = (room.images ?? []).map((image) => ({
+    id: image.id,
+    url: `/rooms/${room.id}/images/${image.id}?v=${image.updatedAt.getTime()}`,
+    caption: image.caption,
+    sortOrder: image.sortOrder,
+    isCover: image.isCover,
+  }));
+  const coverImage = images.find((image) => image.isCover) ?? images[0];
+  const previewImageUrl = coverImage
+    ? coverImage.url
+    : room.imageKey
+      ? `/rooms/${room.id}/preview?v=${room.imageUpdatedAt?.getTime() ?? 1}`
+      : null;
+
   return {
     id: room.id,
     code: room.code,
@@ -31,9 +59,8 @@ export function toRoomDto(room: RoomRecord) {
     description: room.description,
     status: room.status ?? 'ACTIVE',
     statusNote: room.statusNote ?? null,
-    previewImageUrl: room.imageKey
-      ? `/rooms/${room.id}/preview?v=${room.imageUpdatedAt?.getTime() ?? 1}`
-      : null,
+    previewImageUrl,
+    images,
     facilities: room.roomFacilities.map(({ facility }) => facility),
   };
 }

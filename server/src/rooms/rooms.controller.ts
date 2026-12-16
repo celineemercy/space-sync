@@ -6,6 +6,7 @@ import {
   Param,
   Patch,
   Post,
+  Put,
   Query,
   Req,
   Res,
@@ -31,6 +32,11 @@ import {
 import { StagingCleanupInterceptor } from '../reservations/staging-cleanup.interceptor.js';
 import { CreateRoomDto } from './dto/create-room.dto.js';
 import { ListRoomsDto, ListRoomsPagedDto } from './dto/list-rooms.dto.js';
+import {
+  ReorderRoomImagesDto,
+  UpdateRoomImageDto,
+  UploadRoomImageDto,
+} from './dto/room-image.dto.js';
 import { UpdateRoomDto } from './dto/update-room.dto.js';
 import { MAX_ROOM_IMAGE_SIZE } from './room-images.service.js';
 import { RoomsService } from './rooms.service.js';
@@ -42,6 +48,54 @@ const ALLOWED_IMAGE_UPLOAD_MIMES = new Set([
   'image/webp',
   'application/octet-stream',
 ]);
+
+const roomImageUploadOptions = {
+  storage: diskStorage({
+    destination: (_request: Request, _file: Express.Multer.File, callback: (error: Error | null, destination: string) => void) => {
+      const stage = stagingDirectory();
+      void mkdir(stage, { recursive: true, mode: 0o700 })
+        .then(() => readdir(stage))
+        .then((entries) => {
+          if (entries.length >= MAX_STAGED_FILES) {
+            callback(
+              new ApiException(
+                503,
+                'UPLOAD_STORAGE_BUSY',
+                'Upload storage is temporarily busy. Please try again.',
+              ),
+              stage,
+            );
+            return;
+          }
+          callback(null, stage);
+        })
+        .catch((error: Error) => callback(error, stage));
+    },
+    filename: (_request: Request, _file: Express.Multer.File, callback: (error: Error | null, filename: string) => void) =>
+      callback(null, randomUUID()),
+  }),
+  fileFilter: (_request: Request, file: Express.Multer.File, callback: (error: Error | null, acceptFile: boolean) => void) => {
+    const declared = file.mimetype?.split(';')[0].trim().toLowerCase();
+    if (declared && !ALLOWED_IMAGE_UPLOAD_MIMES.has(declared)) {
+      callback(
+        new ApiException(
+          400,
+          'INVALID_ROOM_IMAGE',
+          'Attach a JPG, PNG, or WebP photo up to 5 MB.',
+        ),
+        false,
+      );
+      return;
+    }
+    callback(null, true);
+  },
+  limits: {
+    fileSize: MAX_ROOM_IMAGE_SIZE,
+    files: 1,
+    fields: 5,
+    fieldSize: 4 * 1024,
+  },
+};
 
 function matchesIfNoneMatch(
   header: string | string[] | undefined,
@@ -105,52 +159,7 @@ export class RoomsController {
   @UseGuards(JwtAuthGuard, AdminGuard)
   @UseInterceptors(
     StagingCleanupInterceptor,
-    FileInterceptor('image', {
-      storage: diskStorage({
-        destination: (_request, _file, callback) => {
-          const stage = stagingDirectory();
-          void mkdir(stage, { recursive: true, mode: 0o700 })
-            .then(() => readdir(stage))
-            .then((entries) => {
-              if (entries.length >= MAX_STAGED_FILES) {
-                callback(
-                  new ApiException(
-                    503,
-                    'UPLOAD_STORAGE_BUSY',
-                    'Upload storage is temporarily busy. Please try again.',
-                  ),
-                  stage,
-                );
-                return;
-              }
-              callback(null, stage);
-            })
-            .catch((error: Error) => callback(error, stage));
-        },
-        filename: (_request, _file, callback) => callback(null, randomUUID()),
-      }),
-      fileFilter: (_request, file, callback) => {
-        const declared = file.mimetype?.split(';')[0].trim().toLowerCase();
-        if (declared && !ALLOWED_IMAGE_UPLOAD_MIMES.has(declared)) {
-          callback(
-            new ApiException(
-              400,
-              'INVALID_ROOM_IMAGE',
-              'Attach a JPG, PNG, or WebP photo up to 5 MB.',
-            ),
-            false,
-          );
-          return;
-        }
-        callback(null, true);
-      },
-      limits: {
-        fileSize: MAX_ROOM_IMAGE_SIZE,
-        files: 1,
-        fields: 5,
-        fieldSize: 4 * 1024,
-      },
-    }),
+    FileInterceptor('image', roomImageUploadOptions),
   )
   uploadPreview(
     @CurrentUser() user: AuthUser,
@@ -158,6 +167,65 @@ export class RoomsController {
     @UploadedFile() image?: Express.Multer.File,
   ) {
     return this.rooms.uploadPreview(user, roomId, image);
+  }
+
+  @Post(':roomId/images')
+  @UseGuards(JwtAuthGuard, AdminGuard)
+  @UseInterceptors(
+    StagingCleanupInterceptor,
+    FileInterceptor('image', roomImageUploadOptions),
+  )
+  addImage(
+    @CurrentUser() user: AuthUser,
+    @Param('roomId') roomId: string,
+    @Body() body: UploadRoomImageDto,
+    @UploadedFile() image?: Express.Multer.File,
+  ) {
+    return this.rooms.addImage(user, roomId, image, body);
+  }
+
+  @Put(':roomId/images/reorder')
+  @UseGuards(JwtAuthGuard, AdminGuard)
+  reorderImages(
+    @CurrentUser() user: AuthUser,
+    @Param('roomId') roomId: string,
+    @Body() body: ReorderRoomImagesDto,
+  ) {
+    return this.rooms.reorderImages(user, roomId, body);
+  }
+
+  @Patch(':roomId/images/:imageId')
+  @UseGuards(JwtAuthGuard, AdminGuard)
+  updateImage(
+    @CurrentUser() user: AuthUser,
+    @Param('roomId') roomId: string,
+    @Param('imageId') imageId: string,
+    @Body() body: UpdateRoomImageDto,
+  ) {
+    return this.rooms.updateImage(user, roomId, imageId, body);
+  }
+
+  @Delete(':roomId/images/:imageId')
+  @UseGuards(JwtAuthGuard, AdminGuard)
+  deleteImage(
+    @CurrentUser() user: AuthUser,
+    @Param('roomId') roomId: string,
+    @Param('imageId') imageId: string,
+  ) {
+    return this.rooms.deleteImage(user, roomId, imageId);
+  }
+
+  @Get(':roomId/images/:imageId')
+  @Throttle({ default: { ttl: 60_000, limit: 180 } })
+  async getImage(
+    @Param('roomId') roomId: string,
+    @Param('imageId') imageId: string,
+    @Query('v') version: string | undefined,
+    @Req() request: Request,
+    @Res() response: Response,
+  ) {
+    const meta = await this.rooms.imageMetadata(roomId, imageId);
+    return this.streamImageResponse(meta, version, request, response);
   }
 
   @Delete(':roomId/preview')
@@ -175,6 +243,20 @@ export class RoomsController {
     @Res() response: Response,
   ) {
     const meta = await this.rooms.previewMetadata(roomId);
+    return this.streamImageResponse(meta, version, request, response);
+  }
+
+  private async streamImageResponse(
+    meta: {
+      imageKey: string;
+      mime: string;
+      etag: string;
+      version: string | null;
+    },
+    version: string | undefined,
+    request: Request,
+    response: Response,
+  ) {
     response.setHeader('ETag', meta.etag);
     response.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
     response.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");

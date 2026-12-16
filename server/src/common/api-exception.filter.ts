@@ -91,7 +91,9 @@ export class ApiExceptionFilter implements ExceptionFilter {
       );
     }
 
-    const isRoomPreviewUpload = /\/rooms\/[^/]+\/preview$/i.test(request.path);
+    const isRoomPreviewUpload = /\/rooms\/[^/]+\/(preview|images)$/i.test(
+      request.path,
+    );
     const isReservationUpload =
       request.path.endsWith('/reservations') && request.method === 'POST';
 
