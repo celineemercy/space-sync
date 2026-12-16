@@ -1,9 +1,11 @@
 import { Module } from '@nestjs/common';
-import { ConfigModule, ConfigService } from '@nestjs/config';
+import { ConfigModule } from '@nestjs/config';
 import { APP_GUARD } from '@nestjs/core';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { validateEnvironment } from './config/environment.js';
 import { PrismaModule } from './prisma/prisma.module.js';
+import { RedisModule } from './redis/redis.module.js';
+import { RedisService } from './redis/redis.service.js';
 import { HealthModule } from './health/health.module.js';
 import { AuthModule } from './auth/auth.module.js';
 import { AvailabilityModule } from './availability/availability.module.js';
@@ -16,20 +18,19 @@ import type { Request } from 'express';
 @Module({
   imports: [
     ConfigModule.forRoot({ isGlobal: true, validate: validateEnvironment }),
+    RedisModule,
     ThrottlerModule.forRootAsync({
-      imports: [ConfigModule],
-      inject: [ConfigService],
-      useFactory: (config: ConfigService) => ({
+      imports: [RedisModule],
+      inject: [RedisService],
+      useFactory: (redis: RedisService) => ({
         throttlers: [{ name: 'default', ttl: 60_000, limit: 120 }],
         getTracker: (request) => {
           const expressRequest = request as Request;
           return expressRequest.ip ?? 'unknown';
         },
-        ...(config.get<string>('REDIS_URL')
+        ...(redis.client
           ? {
-              storage: new RedisThrottlerStorage(
-                config.getOrThrow<string>('REDIS_URL'),
-              ),
+              storage: new RedisThrottlerStorage(redis.client),
             }
           : {}),
       }),

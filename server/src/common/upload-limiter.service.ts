@@ -3,15 +3,20 @@ import { ConfigService } from '@nestjs/config';
 import { randomUUID } from 'node:crypto';
 import { Redis } from 'ioredis';
 import { ApiException } from './api-exception.js';
+import { RedisService } from '../redis/redis.service.js';
 
 export const UPLOAD_HOURLY_LIMIT = 5;
 export const UPLOAD_HOURLY_WINDOW_MS = 60 * 60 * 1000;
 export const UPLOAD_LOCK_TTL_MS = 60 * 1000;
+const MAX_MEMORY_ENTRIES = 10_000;
 
 const incrementScript = `
 local hits = redis.call('INCR', KEYS[1])
-if hits == 1 then redis.call('PEXPIRE', KEYS[1], ARGV[1]) end
 local remaining = redis.call('PTTL', KEYS[1])
+if hits == 1 or remaining < 0 then
+  redis.call('PEXPIRE', KEYS[1], ARGV[1])
+  remaining = tonumber(ARGV[1])
+end
 return {hits, remaining}
 `;
 
@@ -44,9 +49,15 @@ export class UploadLimiterService implements OnModuleDestroy {
   constructor(
     @Optional() config?: ConfigService,
     @Optional() injectedRedis?: UploadRedisClient,
+    @Optional() sharedRedis?: RedisService,
   ) {
     if (injectedRedis) {
       this.redis = injectedRedis;
+      this.ownsClient = false;
+      return;
+    }
+    if (sharedRedis?.client) {
+      this.redis = sharedRedis.client as unknown as UploadRedisClient;
       this.ownsClient = false;
       return;
     }
@@ -149,8 +160,28 @@ export class UploadLimiterService implements OnModuleDestroy {
     }
   }
 
+  private pruneMemoryMap<T extends { expiresAt: number }>(
+    map: Map<string, T>,
+    now: number,
+  ) {
+    if (map.size < MAX_MEMORY_ENTRIES) return;
+    for (const [key, entry] of map) {
+      if (entry.expiresAt <= now) map.delete(key);
+    }
+    if (map.size >= MAX_MEMORY_ENTRIES) {
+      const excess = map.size - MAX_MEMORY_ENTRIES + 1;
+      let removed = 0;
+      for (const key of map.keys()) {
+        map.delete(key);
+        if (++removed >= excess) break;
+      }
+    }
+  }
+
   private acquireMemory(userId: string, token: string): UploadPermit {
     const now = Date.now();
+    this.pruneMemoryMap(this.memoryLocks, now);
+    this.pruneMemoryMap(this.memoryHourly, now);
     const existingLock = this.memoryLocks.get(userId);
     if (existingLock && existingLock.expiresAt > now) {
       throw new ApiException(

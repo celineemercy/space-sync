@@ -5,8 +5,11 @@ import { ApiException } from './api-exception.js';
 
 const incrementScript = `
 local hits = redis.call('INCR', KEYS[1])
-if hits == 1 then redis.call('PEXPIRE', KEYS[1], ARGV[1]) end
 local remaining = redis.call('PTTL', KEYS[1])
+if hits == 1 or remaining < 0 then
+  redis.call('PEXPIRE', KEYS[1], ARGV[1])
+  remaining = tonumber(ARGV[1])
+end
 return {hits, remaining}
 `;
 

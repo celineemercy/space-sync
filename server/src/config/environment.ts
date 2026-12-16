@@ -1,9 +1,17 @@
 import { z } from 'zod';
 
-const optionalBooleanString = z
-  .enum(['true', 'false'])
-  .transform((value) => value === 'true')
-  .optional();
+const emptyToUndefined = (value: unknown) =>
+  typeof value === 'string' && value.trim() === '' ? undefined : value;
+
+const optionalString = z.preprocess(emptyToUndefined, z.string().optional());
+
+const optionalBooleanString = z.preprocess(
+  emptyToUndefined,
+  z
+    .enum(['true', 'false'])
+    .transform((value) => value === 'true')
+    .optional(),
+);
 
 const environmentSchema = z.object({
   NODE_ENV: z
@@ -11,11 +19,17 @@ const environmentSchema = z.object({
     .default('development'),
   PORT: z.coerce.number().int().min(1).max(65_535).default(3000),
   DATABASE_URL: z.string().min(1),
-  REDIS_URL: z.string().url().optional(),
+  REDIS_URL: z.preprocess(emptyToUndefined, z.string().url().optional()),
+  REDIS_HOST: optionalString,
+  REDIS_PORT: z.preprocess(
+    emptyToUndefined,
+    z.coerce.number().int().min(1).max(65_535).optional(),
+  ),
+  REDIS_PASSWORD: optionalString,
   JWT_SECRET: z.string().min(32),
   JWT_EXPIRES_IN: z
     .string()
-    .regex(/^\d+[smhd]$/)
+    .regex(/^[1-9]\d*[smhd]$/)
     .default('1h'),
   WEB_SESSION_TTL_SECONDS: z.coerce
     .number()
@@ -24,6 +38,8 @@ const environmentSchema = z.object({
     .max(86_400)
     .default(3600),
   WEB_SESSION_COOKIE_SECURE: optionalBooleanString,
+  TRUST_PROXY: optionalString,
+  EXPO_ACCESS_TOKEN: optionalString,
   CAMPUS_TIMEZONE: z
     .string()
     .default('Asia/Jakarta')
@@ -38,8 +54,8 @@ const environmentSchema = z.object({
       },
       { message: 'CAMPUS_TIMEZONE must be a valid IANA time zone.' },
     ),
-  CORS_ORIGIN: z.string().optional(),
-  DOCUMENT_STORAGE_DIR: z.string().optional(),
+  CORS_ORIGIN: optionalString,
+  DOCUMENT_STORAGE_DIR: optionalString,
 });
 
 export function parseAllowedOrigins(raw?: string): string[] {
@@ -71,16 +87,28 @@ export function validateEnvironment(values: Record<string, unknown>) {
     throw new Error(`Invalid server configuration: ${result.error.message}`);
   }
   parseAllowedOrigins(result.data.CORS_ORIGIN);
-  if (result.data.NODE_ENV === 'production' && !result.data.REDIS_URL) {
+  if (
+    result.data.NODE_ENV === 'production' &&
+    !result.data.REDIS_URL &&
+    !result.data.REDIS_HOST
+  ) {
     throw new Error('REDIS_URL is required in production for shared rate limits.');
   }
   return result.data;
 }
 
+export function parseTrustProxy(raw?: string): boolean | number | string {
+  const value = raw?.trim();
+  if (!value || value.toLowerCase() === 'false' || value === '0') return false;
+  if (value.toLowerCase() === 'true') return true;
+  if (/^\d+$/.test(value)) return Number(value);
+  return value;
+}
+
 export function jwtExpirationSeconds(value: string): number {
-  const match = /^(\d+)([smhd])$/.exec(value);
+  const match = /^([1-9]\d*)([smhd])$/.exec(value);
   if (!match) {
-    throw new Error('JWT_EXPIRES_IN must use s, m, h, or d.');
+    throw new Error('JWT_EXPIRES_IN must use a positive integer with s, m, h, or d.');
   }
   const amount = Number(match[1]);
   const factors: Record<string, number> = { s: 1, m: 60, h: 3600, d: 86_400 };
