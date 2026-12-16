@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { ApiException } from '../common/api-exception.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import type { AuthUser } from './auth-user.js';
+import type { ChangePasswordDto } from './dto/change-password.dto.js';
 import type { LoginDto } from './dto/login.dto.js';
 import type { RegisterDto } from './dto/register.dto.js';
 import { TokenRevocationService } from './token-revocation.service.js';
@@ -104,6 +105,49 @@ export class AuthService {
       await this.revocation?.revoke(user.jti, user.expiresAt);
     }
     return { loggedOut: true };
+  }
+
+  async changePassword(user: AuthUser, input: ChangePasswordDto) {
+    const minLen = user.role === 'ADMIN' ? 12 : 8;
+    if (input.newPassword.length < minLen) {
+      throw new ApiException(
+        400,
+        'PASSWORD_TOO_SHORT',
+        `New password must be at least ${minLen} characters.`,
+      );
+    }
+    const existing = await this.prisma.user.findUnique({
+      where: { id: user.userId },
+      select: { id: true, passwordHash: true },
+    });
+    if (!existing) {
+      throw new ApiException(404, 'USER_NOT_FOUND', 'Account not found.');
+    }
+    const valid = await verify(
+      existing.passwordHash,
+      input.currentPassword,
+    ).catch(() => false);
+    if (!valid) {
+      throw new ApiException(
+        401,
+        'INVALID_CREDENTIALS',
+        'Current password is incorrect.',
+      );
+    }
+    const nextHash = await hash(input.newPassword, ARGON2_OPTIONS);
+    await this.prisma.$transaction(async (tx) => {
+      await tx.user.update({
+        where: { id: user.userId },
+        data: { passwordHash: nextHash },
+      });
+      await tx.webSession.deleteMany({
+        where: {
+          userId: user.userId,
+          ...(user.sessionId ? { id: { not: user.sessionId } } : {}),
+        },
+      });
+    });
+    return { updated: true };
   }
 
   private async sessionFor(user: {
