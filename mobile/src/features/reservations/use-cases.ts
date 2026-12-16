@@ -1,3 +1,4 @@
+import { syncReservationReminders } from "@/features/reminders/reminders";
 import type { Reservation } from "@/types/domain";
 import { ApiClientError } from "@/lib/api";
 import {
@@ -19,6 +20,7 @@ export async function loadReservations(
 ): Promise<ReservationListResult> {
   try {
     const reservations = await repository.fetchMine(accessToken);
+    await syncReservationReminders?.(reservations)?.catch(() => undefined);
     const cacheUpdate = repository.reconcileActiveCache
       ? repository.reconcileActiveCache(userId, reservations)
       : repository.mergeCache(userId, reservations);
@@ -64,6 +66,7 @@ export async function loadReservation(
 ) {
   try {
     const reservation = await repository.fetchById(id, accessToken);
+    await syncReservationReminders?.([reservation])?.catch(() => undefined);
     await repository.mergeCache(userId, [reservation]).catch(() => undefined);
     return { reservation, stale: false, updatedAt: new Date().toISOString() };
   } catch (error) {

@@ -12,3 +12,5 @@ export async function scheduleReminder(_reservation: Reservation): Promise<void>
 }
 export async function cancelReminder(): Promise<void> {}
 export async function clearReminders(): Promise<void> {}
+
+export async function syncReservationReminders(_reservations: Reservation[]): Promise<void> {}

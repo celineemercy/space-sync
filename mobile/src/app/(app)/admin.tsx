@@ -325,6 +325,7 @@ export default function AdminScreen() {
       </View>
 
       <Screen contentContainerStyle={styles.content}>
+        <AppButton label="Tinjau perubahan reservasi" variant="secondary" onPress={() => router.push("/(app)/admin-changes")} />
         {activeTab === "schedules" ? (
           <View style={styles.list}>
             {roomsQuery.data?.length ? (

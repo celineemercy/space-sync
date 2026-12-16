@@ -7,6 +7,7 @@ import { Screen } from "@/components/ui/screen";
 import { OfflineBanner } from "@/components/ui/status-message";
 import { Colors, Spacing, Typography } from "@/constants/theme";
 import { useReservation } from "@/features/reservations/queries";
+import { ChangeList } from "@/features/booking-tools/change-list";
 import { toCampusLabel } from "@/lib/date-time";
 
 export default function ReservationDetailScreen() {
@@ -42,18 +43,50 @@ export default function ReservationDetailScreen() {
 
   return (
     <Screen contentContainerStyle={styles.content}>
-      {query.isLoading ? <LoadingState label="Loading reservation..." /> :
-        query.error && !query.data ? <ErrorState error={query.error} retrying={query.isFetching} onRetry={() => void query.refetch()} /> :
-        !reservation ? <Text style={styles.message}>This reservation is unavailable for this account.</Text> : (
+      {query.isLoading ? (
+        <LoadingState label="Loading reservation..." />
+      ) :
+        query.error && !query.data ? (
+        <ErrorState error={query.error} retrying={query.isFetching} onRetry={() => void query.refetch()} />
+      ) :
+        !reservation ? (
+        <Text style={styles.message}>This reservation is unavailable for this account.</Text>
+      ) : (
           <View style={styles.card}>
-            {query.data?.stale ? <OfflineBanner updatedAt={query.data.updatedAt} /> : null}
-            <Text style={styles.eyebrow}>RESERVATION</Text>
+            {query.data?.stale ? (
+            <OfflineBanner updatedAt={query.data.updatedAt} />
+          ) : null}
+          {!query.data?.stale &&
+          ["PENDING", "CONFIRMED"].includes(reservation.status) &&
+          !reservation.checkedInAt &&
+          startMs > nowMs ? (
+            <AppButton
+              label="Ubah tanggal, jam, atau ruangan"
+              variant="secondary"
+              onPress={() =>
+                router.push({
+                  pathname: "/(app)/change-reservation",
+                  params: { id: reservation.id },
+                })
+              }
+            />
+          ) : null}
+          <ChangeList reservationId={reservation.id} />
+          <Text style={styles.eyebrow}>RESERVATION</Text>
             <Text style={styles.title}>{reservation.room.name}</Text>
             <Text style={styles.text}>Room {reservation.room.code} · {reservation.room.location}</Text>
-            <Text style={styles.text}>{toCampusLabel(reservation.startsAt)} to {toCampusLabel(reservation.endsAt)}</Text>
-            {reservation.purpose ? <Text style={styles.text}>Purpose: {reservation.purpose}</Text> : null}
-            {reservation.organization ? <Text style={styles.text}>Organization: {reservation.organization}</Text> : null}
-            {reservation.expectedAttendees != null ? <Text style={styles.text}>Attendees: {reservation.expectedAttendees} / {reservation.room.capacity}</Text> : null}
+            <Text style={styles.text}>{toCampusLabel(reservation.startsAt)} to {" "}
+            {toCampusLabel(reservation.endsAt)}</Text>
+            {reservation.purpose ? (
+            <Text style={styles.text}>Purpose: {reservation.purpose}</Text>
+          ) : null}
+            {reservation.organization ? (
+            <Text style={styles.text}>Organization: {reservation.organization}</Text>
+          ) : null}
+            {reservation.expectedAttendees != null ? (
+            <Text style={styles.text}>Attendees: {reservation.expectedAttendees} / {" "}
+              {reservation.room.capacity}</Text>
+          ) : null}
             <Text style={styles.status}>Status: {reservation.status.toLowerCase().replace("_", " ")}</Text>
             {reservation.checkedInAt ? (
               <Text style={styles.text}>Checked in: {toCampusLabel(reservation.checkedInAt)}</Text>
@@ -72,7 +105,9 @@ export default function ReservationDetailScreen() {
                 }
               />
             ) : null}
-            {reservation.status === "REJECTED" && reservation.rejectionReason ? <Text style={styles.text}>Reason: {reservation.rejectionReason}</Text> : null}
+            {reservation.status === "REJECTED" && reservation.rejectionReason ? (
+            <Text style={styles.text}>Reason: {reservation.rejectionReason}</Text>
+          ) : null}
           </View>
         )}
     </Screen>
@@ -81,7 +116,8 @@ export default function ReservationDetailScreen() {
 
 const styles = StyleSheet.create({
   content: { paddingTop: Spacing.xl },
-  card: { gap: Spacing.md, padding: Spacing.xl, backgroundColor: Colors.surface, borderWidth: 1, borderColor: Colors.border, borderRadius: 18 },
+  card: { gap: Spacing.md, padding: Spacing.xl, backgroundColor: Colors.surface, borderWidth: 1, borderColor: Colors.border, borderRadius: 18,
+  },
   eyebrow: { ...Typography.overline, color: Colors.accent },
   title: { ...Typography.headline, color: Colors.text },
   text: { ...Typography.body, color: Colors.text },

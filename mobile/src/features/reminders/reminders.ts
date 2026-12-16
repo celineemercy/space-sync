@@ -52,7 +52,7 @@ export async function scheduleReminder(reservation: Reservation): Promise<void> 
     content: {
       title: "Room reservation in 30 minutes",
       body: `${reservation.room.name} (${reservation.room.code}) at ${reservation.room.location}`,
-      data: { reservationId: reservation.id, kind: "reminder" },
+      data: { reservationId: reservation.id, kind: "reminder", startsAt: reservation.startsAt, roomCode: reservation.room.code },
     },
     trigger: {
       type: Notifications.SchedulableTriggerInputTypes.DATE,
@@ -70,4 +70,35 @@ export async function clearReminders(): Promise<void> {
   const scheduled = await Notifications.getAllScheduledNotificationsAsync();
   await Promise.all(scheduled.filter((item) => item.identifier.startsWith(PREFIX))
     .map((item) => Notifications.cancelScheduledNotificationAsync(item.identifier)));
+}
+
+export async function syncReservationReminders(
+  reservations: Reservation[],
+): Promise<void> {
+  const scheduled = await Notifications.getAllScheduledNotificationsAsync();
+  for (const reservation of reservations) {
+    const previous = scheduled.find(
+      (item) => item.identifier === reminderId(reservation.id),
+    );
+    if (!previous) continue;
+    if (
+      !["PENDING", "CONFIRMED"].includes(reservation.status) ||
+      !reminderDate(reservation.startsAt)
+    ) {
+      await cancelReminder(reservation.id);
+      continue;
+    }
+    if (
+      previous.content.data?.startsAt === reservation.startsAt &&
+      previous.content.data?.roomCode === reservation.room.code
+    )
+      continue;
+    await cancelReminder(reservation.id);
+    const permission = await Notifications.getPermissionsAsync();
+    if (
+      permission.granted ||
+      permission.ios?.status === IosAuthorizationStatus.PROVISIONAL
+    )
+      await scheduleReminder(reservation);
+  }
 }

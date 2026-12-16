@@ -12,6 +12,7 @@ const mockPush = jest.fn();
 let mockId = "mine";
 let mockReservations: Reservation[] = [ownReservation];
 
+jest.mock("@/features/booking-tools/change-list", () => ({ ChangeList: () => null }));
 jest.mock("expo-router", () => ({
   useLocalSearchParams: () => ({ id: mockId }),
   useRouter: () => ({ push: mockPush, replace: jest.fn() }),
