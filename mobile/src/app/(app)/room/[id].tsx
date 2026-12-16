@@ -2,8 +2,17 @@ import Ionicons from "@expo/vector-icons/Ionicons";
 import * as DocumentPicker from "expo-document-picker";
 import { Image } from "expo-image";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { useState } from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { useRef, useState, type ComponentRef } from "react";
+import {
+  Modal,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
+} from "react-native";
 import { DateTimeControls } from "@/components/date-time-controls";
 import { RoomStatusBadge } from "@/components/room-status-badge";
 import { AppButton } from "@/components/ui/app-button";
@@ -33,6 +42,7 @@ import {
 } from "@/lib/date-time";
 import { logRuntime } from "@/lib/runtime-log";
 import { useAuth } from "@/providers/auth-provider";
+import type { RoomImage } from "@/types/domain";
 
 function first(value: string | string[] | undefined): string {
   return Array.isArray(value) ? (value[0] ?? "") : (value ?? "");
@@ -104,6 +114,10 @@ export default function RoomDetailScreen() {
   const [organization, setOrganization] = useState("");
   const [expectedAttendees, setExpectedAttendees] = useState("");
   const [detailsError, setDetailsError] = useState<string | null>(null);
+  const [carouselWidth, setCarouselWidth] = useState(340);
+  const [activePhotoIndex, setActivePhotoIndex] = useState(0);
+  const [lightboxVisible, setLightboxVisible] = useState(false);
+  const carouselRef = useRef<ComponentRef<typeof ScrollView>>(null);
 
   const computedStart = editingTime
     ? toCampusInstant(combineDateAndTime(date, startTime))
@@ -242,8 +256,53 @@ export default function RoomDetailScreen() {
   const room = roomQuery.data.room;
   const roomStatus = room.status ?? "ACTIVE";
   const isUnavailable = roomStatus !== "ACTIVE";
-  const previewUri = resolvePreviewImageUrl(room.previewImageUrl);
+  const rawGallery: RoomImage[] = room.images?.length
+    ? room.images
+    : room.previewImageUrl
+      ? [
+          {
+            id: "cover",
+            url: room.previewImageUrl,
+            caption: null,
+            sortOrder: 0,
+            isCover: true,
+          },
+        ]
+      : [];
+  const galleryPhotos = rawGallery
+    .map((photo) => {
+      const resolvedUrl = resolvePreviewImageUrl(photo.url);
+      return resolvedUrl ? { ...photo, resolvedUrl } : null;
+    })
+    .filter(
+      (item): item is RoomImage & { resolvedUrl: string } => item !== null,
+    );
+  const safePhotoIndex =
+    galleryPhotos.length > 0
+      ? Math.min(activePhotoIndex, galleryPhotos.length - 1)
+      : 0;
+  const activePhoto = galleryPhotos[safePhotoIndex] ?? null;
   const isSaved = savedRooms.data?.some((item) => item.roomId === room.id);
+
+  const handleCarouselScrollEnd = (
+    event: NativeSyntheticEvent<NativeScrollEvent>,
+  ) => {
+    const width = event.nativeEvent.layoutMeasurement.width || carouselWidth;
+    if (width <= 0) return;
+    const index = Math.round(event.nativeEvent.contentOffset.x / width);
+    setActivePhotoIndex(
+      Math.max(0, Math.min(galleryPhotos.length - 1, index)),
+    );
+  };
+
+  const jumpToPhoto = (index: number) => {
+    const clamped = Math.max(0, Math.min(galleryPhotos.length - 1, index));
+    setActivePhotoIndex(clamped);
+    carouselRef.current?.scrollTo({
+      x: clamped * carouselWidth,
+      animated: true,
+    });
+  };
 
   const saveLocally = async () => {
     if (isSaved) {
@@ -265,15 +324,80 @@ export default function RoomDetailScreen() {
         ) : null}
 
         <View style={[styles.heroCard, Shadows.card]}>
-          {previewUri ? (
-            <View style={styles.heroMediaWrap}>
-              <Image
-                source={{ uri: previewUri }}
-                style={styles.heroMedia}
-                contentFit="cover"
-                transition={200}
-                accessibilityLabel={`Preview photo of ${room.name}`}
-              />
+          {galleryPhotos.length > 0 ? (
+            <View
+              style={styles.heroMediaWrap}
+              onLayout={(event) => {
+                const width = event.nativeEvent.layout.width;
+                if (width > 0 && Math.abs(width - carouselWidth) > 1) {
+                  setCarouselWidth(width);
+                }
+              }}
+            >
+              <ScrollView
+                ref={carouselRef}
+                horizontal
+                pagingEnabled
+                showsHorizontalScrollIndicator={false}
+                onMomentumScrollEnd={handleCarouselScrollEnd}
+              >
+                {galleryPhotos.map((photo, index) => (
+                  <Pressable
+                    key={photo.id}
+                    accessibilityRole="button"
+                    accessibilityLabel={
+                      index === 0
+                        ? `Preview photo of ${room.name}`
+                        : `Photo ${index + 1} of ${room.name}`
+                    }
+                    onPress={() => {
+                      setActivePhotoIndex(index);
+                      setLightboxVisible(true);
+                    }}
+                    style={[styles.heroSlide, { width: carouselWidth }]}
+                  >
+                    <Image
+                      source={{ uri: photo.resolvedUrl }}
+                      style={styles.heroMedia}
+                      contentFit="cover"
+                      transition={200}
+                    />
+                  </Pressable>
+                ))}
+              </ScrollView>
+
+              {galleryPhotos.length > 1 ? (
+                <View style={styles.photoCounter}>
+                  <Text style={styles.photoCounterText}>
+                    {safePhotoIndex + 1} / {galleryPhotos.length}
+                  </Text>
+                </View>
+              ) : null}
+
+              {activePhoto?.caption ? (
+                <View style={styles.captionBar}>
+                  <Text numberOfLines={2} style={styles.captionBarText}>
+                    {activePhoto.caption}
+                  </Text>
+                </View>
+              ) : null}
+
+              {galleryPhotos.length > 1 ? (
+                <View style={styles.dotsRow}>
+                  {galleryPhotos.map((photo, index) => (
+                    <Pressable
+                      key={photo.id}
+                      accessibilityRole="button"
+                      accessibilityLabel={`View photo ${index + 1}`}
+                      onPress={() => jumpToPhoto(index)}
+                      style={[
+                        styles.dot,
+                        index === safePhotoIndex && styles.dotActive,
+                      ]}
+                    />
+                  ))}
+                </View>
+              ) : null}
             </View>
           ) : null}
           <View style={styles.heroBody}>
@@ -530,6 +654,61 @@ export default function RoomDetailScreen() {
             : reserve
         }
       />
+
+      <Modal
+        animationType="fade"
+        transparent
+        visible={lightboxVisible && galleryPhotos.length > 0}
+        onRequestClose={() => setLightboxVisible(false)}
+      >
+        <View style={styles.lightboxBackdrop}>
+          <View style={styles.lightboxHeader}>
+            <Text style={styles.lightboxCounter}>
+              {safePhotoIndex + 1} / {galleryPhotos.length}
+            </Text>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Close photo preview"
+              onPress={() => setLightboxVisible(false)}
+              style={styles.lightboxClose}
+            >
+              <Ionicons name="close" size={24} color="#FFFFFF" />
+            </Pressable>
+          </View>
+          {activePhoto ? (
+            <Image
+              source={{ uri: activePhoto.resolvedUrl }}
+              style={styles.lightboxImage}
+              contentFit="contain"
+            />
+          ) : null}
+          {activePhoto?.caption ? (
+            <Text style={styles.lightboxCaption}>{activePhoto.caption}</Text>
+          ) : null}
+          {galleryPhotos.length > 1 ? (
+            <View style={styles.lightboxControls}>
+              <AppButton
+                label="Previous"
+                accessibilityLabel="Previous photo"
+                variant="secondary"
+                size="sm"
+                disabled={safePhotoIndex === 0}
+                onPress={() => jumpToPhoto(safePhotoIndex - 1)}
+                style={styles.lightboxBtn}
+              />
+              <AppButton
+                label="Next"
+                accessibilityLabel="Next photo"
+                variant="secondary"
+                size="sm"
+                disabled={safePhotoIndex >= galleryPhotos.length - 1}
+                onPress={() => jumpToPhoto(safePhotoIndex + 1)}
+                style={styles.lightboxBtn}
+              />
+            </View>
+          ) : null}
+        </View>
+      </Modal>
     </View>
   );
 }
@@ -545,10 +724,89 @@ const styles = StyleSheet.create({
     overflow: "hidden",
   },
   heroMediaWrap: {
-    height: 196,
+    height: 216,
     backgroundColor: Colors.surfaceMuted,
+    position: "relative",
   },
+  heroSlide: { height: 216 },
   heroMedia: { width: "100%", height: "100%" },
+  photoCounter: {
+    position: "absolute",
+    top: Spacing.sm,
+    right: Spacing.sm,
+    backgroundColor: "rgba(12, 24, 17, 0.72)",
+    paddingHorizontal: Spacing.sm,
+    paddingVertical: 4,
+    borderRadius: Radius.pill,
+  },
+  photoCounterText: { ...Typography.caption, color: "#FFFFFF" },
+  captionBar: {
+    position: "absolute",
+    left: 0,
+    right: 0,
+    bottom: 24,
+    backgroundColor: "rgba(12, 24, 17, 0.65)",
+    paddingHorizontal: Spacing.md,
+    paddingVertical: 6,
+  },
+  captionBarText: { ...Typography.caption, color: "#FFFFFF" },
+  dotsRow: {
+    position: "absolute",
+    left: 0,
+    right: 0,
+    bottom: 8,
+    flexDirection: "row",
+    justifyContent: "center",
+    gap: 6,
+  },
+  dot: {
+    width: 7,
+    height: 7,
+    borderRadius: 4,
+    backgroundColor: "rgba(255, 255, 255, 0.5)",
+  },
+  dotActive: {
+    backgroundColor: "#FFFFFF",
+    width: 18,
+  },
+  lightboxBackdrop: {
+    flex: 1,
+    backgroundColor: "rgba(9, 16, 12, 0.94)",
+    padding: Spacing.lg,
+    justifyContent: "space-between",
+  },
+  lightboxHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingTop: Spacing.lg,
+  },
+  lightboxCounter: { ...Typography.bodyStrong, color: "#FFFFFF" },
+  lightboxClose: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: "rgba(255, 255, 255, 0.16)",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  lightboxImage: {
+    flex: 1,
+    width: "100%",
+    marginVertical: Spacing.md,
+  },
+  lightboxCaption: {
+    ...Typography.body,
+    color: "#FFFFFF",
+    textAlign: "center",
+    marginBottom: Spacing.sm,
+  },
+  lightboxControls: {
+    flexDirection: "row",
+    gap: Spacing.md,
+    paddingBottom: Spacing.md,
+  },
+  lightboxBtn: { flex: 1 },
   heroBody: {
     padding: Spacing.lg,
     gap: Spacing.xs,
