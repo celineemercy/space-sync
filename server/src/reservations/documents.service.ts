@@ -3,7 +3,6 @@ import { randomUUID } from 'node:crypto';
 import { createReadStream, type ReadStream } from 'node:fs';
 import {
   chmod,
-  copyFile,
   mkdir,
   open,
   readdir,
@@ -176,35 +175,34 @@ export class DocumentsService {
       );
     }
 
-    if (actualSize > 32) {
-      if (mime === 'application/pdf' && !tail.toString('latin1').includes('%%EOF')) {
-        throw new ApiException(
-          400,
-          'INVALID_DOCUMENT',
-          'The attached PDF file is incomplete or invalid.',
-        );
-      }
-      if (
-        mime === 'image/png' &&
-        (header.subarray(12, 16).toString('latin1') !== 'IHDR' ||
-          !tail.includes(Buffer.from('IEND')))
-      ) {
-        throw new ApiException(
-          400,
-          'INVALID_DOCUMENT',
-          'The attached PNG image is incomplete or invalid.',
-        );
-      }
-      if (
-        mime === 'image/jpeg' &&
-        !tail.includes(Buffer.from([0xff, 0xd9]))
-      ) {
-        throw new ApiException(
-          400,
-          'INVALID_DOCUMENT',
-          'The attached JPEG image is incomplete or invalid.',
-        );
-      }
+    if (mime === 'application/pdf' && !tail.toString('latin1').includes('%%EOF')) {
+      throw new ApiException(
+        400,
+        'INVALID_DOCUMENT',
+        'The attached PDF file is incomplete or invalid.',
+      );
+    }
+    if (
+      mime === 'image/png' &&
+      (actualSize < 24 ||
+        header.subarray(12, 16).toString('latin1') !== 'IHDR' ||
+        !tail.includes(Buffer.from('IEND')))
+    ) {
+      throw new ApiException(
+        400,
+        'INVALID_DOCUMENT',
+        'The attached PNG image is incomplete or invalid.',
+      );
+    }
+    if (
+      mime === 'image/jpeg' &&
+      (actualSize < 4 || !tail.includes(Buffer.from([0xff, 0xd9])))
+    ) {
+      throw new ApiException(
+        400,
+        'INVALID_DOCUMENT',
+        'The attached JPEG image is incomplete or invalid.',
+      );
     }
 
     return mime;
@@ -212,6 +210,9 @@ export class DocumentsService {
 
   async save(file: Express.Multer.File, prevalidatedMime?: string) {
     const mime = prevalidatedMime ?? (await this.validate(file));
+    const verifiedSize = file.buffer
+      ? file.buffer.length
+      : (await stat(file.path)).size;
     const key = randomUUID();
     const destination = this.resolveKeyPath(key);
     await mkdir(this.directory, { recursive: true, mode: 0o700 });
@@ -220,8 +221,16 @@ export class DocumentsService {
         await rename(file.path, destination);
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code === 'EXDEV') {
-          await copyFile(file.path, destination);
-          await unlink(file.path).catch(() => undefined);
+          const tempDestination = `${destination}.tmp-${randomUUID()}`;
+          try {
+            const bytes = await readFile(file.path);
+            await writeFile(tempDestination, bytes, { flag: 'wx', mode: 0o600 });
+            await rename(tempDestination, destination);
+            await unlink(file.path).catch(() => undefined);
+          } catch (copyError) {
+            await unlink(tempDestination).catch(() => undefined);
+            throw copyError;
+          }
         } else {
           throw error;
         }
@@ -234,7 +243,7 @@ export class DocumentsService {
       documentKey: key,
       documentName: sanitizeDocumentName(file.originalname, mime),
       documentMime: mime,
-      documentSize: file.size,
+      documentSize: verifiedSize,
     };
   }
 
@@ -298,6 +307,37 @@ export class DocumentsService {
         if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
           /* Skip files concurrently moved or removed by active uploads. */
         }
+      }
+    }
+    return removed;
+  }
+
+  async cleanupOrphanedFiles(
+    referencedKeys: Set<string>,
+    maxAgeMs = 60 * 60 * 1000,
+  ): Promise<number> {
+    let entries: string[];
+    try {
+      entries = await readdir(this.directory);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return 0;
+      throw error;
+    }
+    const cutoff = Date.now() - maxAgeMs;
+    const uuidPattern =
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    let removed = 0;
+    for (const entry of entries) {
+      if (!uuidPattern.test(entry) || referencedKeys.has(entry)) continue;
+      const fullPath = join(this.directory, entry);
+      try {
+        const info = await stat(fullPath);
+        if (info.isFile() && info.mtimeMs < cutoff) {
+          await unlink(fullPath);
+          removed += 1;
+        }
+      } catch {
+        /* Ignore files concurrently removed. */
       }
     }
     return removed;

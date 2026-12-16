@@ -42,6 +42,6 @@ export class CreateReservationDto {
   @Type(() => Number)
   @IsInt()
   @Min(1)
-  @Max(1000)
+  @Max(10_000)
   expectedAttendees?: number;
 }

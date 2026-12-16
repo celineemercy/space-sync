@@ -199,8 +199,15 @@ export class ReservationsController {
         if (!stream.destroyed) stream.destroy();
       });
       stream.on('error', () => {
-        if (!response.headersSent) response.status(404).end();
-        else response.end();
+        if (!response.headersSent) {
+          response.removeHeader('Content-Length');
+          response.removeHeader('Content-Type');
+          response.removeHeader('Content-Disposition');
+          response.setHeader('Cache-Control', 'no-store');
+          response.status(404).end();
+        } else {
+          response.end();
+        }
       });
       stream.pipe(response);
       return;

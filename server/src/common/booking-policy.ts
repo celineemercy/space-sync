@@ -1,6 +1,7 @@
 import { ApiException } from './api-exception.js';
 
 export const MAX_BOOKING_HORIZON_MS = 30 * 24 * 60 * 60 * 1000;
+export const MIN_BOOKING_DURATION_MS = 15 * 60 * 1000;
 export const MAX_BOOKING_DURATION_MS = 8 * 60 * 60 * 1000;
 export const MAX_PENDING_PER_STUDENT = 3;
 export const PENDING_EXPIRY_MS = 24 * 60 * 60 * 1000;
@@ -10,9 +11,13 @@ export const CHECK_IN_GRACE_MS = 15 * 60 * 1000;
 export function isWithinCheckInWindow(
   startsAt: Date,
   now = Date.now(),
+  endsAt?: Date,
 ): boolean {
   const startMs = startsAt.getTime();
-  return now >= startMs - CHECK_IN_EARLY_MS && now <= startMs + CHECK_IN_GRACE_MS;
+  const graceEnd = endsAt
+    ? Math.min(startMs + CHECK_IN_GRACE_MS, endsAt.getTime())
+    : startMs + CHECK_IN_GRACE_MS;
+  return now >= startMs - CHECK_IN_EARLY_MS && now <= graceEnd;
 }
 
 export function validateBookingWindow(
@@ -33,6 +38,16 @@ export function validateBookingWindow(
       400,
       'BOOKING_HORIZON',
       'Choose a date within the next 30 days.',
+    );
+  }
+  if (
+    mode === 'booking' &&
+    endsAt.getTime() - startsAt.getTime() < MIN_BOOKING_DURATION_MS
+  ) {
+    throw new ApiException(
+      400,
+      'BOOKING_DURATION',
+      'A reservation must last at least 15 minutes.',
     );
   }
   if (endsAt.getTime() - startsAt.getTime() > MAX_BOOKING_DURATION_MS) {

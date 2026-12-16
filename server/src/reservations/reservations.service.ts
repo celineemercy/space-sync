@@ -88,11 +88,28 @@ export class ReservationsService implements OnModuleInit, OnModuleDestroy {
         });
       }
       const removedStaging = await this.documents.cleanupStaleStaging?.() ?? 0;
+      let removedOrphans = 0;
+      if (
+        typeof this.documents.cleanupOrphanedFiles === 'function' &&
+        this.prisma.reservation?.findMany
+      ) {
+        const referenced = await this.prisma.reservation.findMany({
+          where: { documentKey: { not: null } },
+          select: { documentKey: true },
+        });
+        const keys = new Set(
+          referenced
+            .map((row) => row.documentKey)
+            .filter((key): key is string => Boolean(key)),
+        );
+        removedOrphans = await this.documents.cleanupOrphanedFiles(keys);
+      }
       if (
         expiredPending > 0 ||
         releasedNoShows > 0 ||
-        expired.length > 0 ||
-        removedStaging > 0
+        removedIds.length > 0 ||
+        removedStaging > 0 ||
+        removedOrphans > 0
       ) {
         this.logger.log(
           JSON.stringify({
@@ -101,6 +118,7 @@ export class ReservationsService implements OnModuleInit, OnModuleDestroy {
             releasedNoShows,
             removedDocuments: removedIds.length,
             removedStaging,
+            removedOrphans,
             rssMb: Math.round(process.memoryUsage().rss / (1024 * 1024)),
           }),
         );
@@ -266,7 +284,11 @@ export class ReservationsService implements OnModuleInit, OnModuleDestroy {
     } finally {
       if (file?.path) {
         await unlink(file.path).catch((error: NodeJS.ErrnoException) => {
-          if (error.code !== 'ENOENT') throw error;
+          if (error.code !== 'ENOENT') {
+            this.logger.warn(
+              JSON.stringify({ event: 'staging_unlink_failed', code: error.code }),
+            );
+          }
         });
       }
     }
@@ -491,7 +513,7 @@ export class ReservationsService implements OnModuleInit, OnModuleDestroy {
       );
     }
     const now = new Date();
-    if (!isWithinCheckInWindow(reservation.startsAt, now.getTime())) {
+    if (!isWithinCheckInWindow(reservation.startsAt, now.getTime(), reservation.endsAt)) {
       throw new ApiException(
         409,
         'OUTSIDE_CHECK_IN_WINDOW',
@@ -535,6 +557,7 @@ export class ReservationsService implements OnModuleInit, OnModuleDestroy {
         status: ReservationStatus.CONFIRMED,
         checkedInAt: null,
         startsAt: { gte: earliestStart, lte: latestStart },
+        endsAt: { gt: now },
         room: { code: normalized },
       },
       include: reservationWithRoom,
