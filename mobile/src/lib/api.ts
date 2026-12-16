@@ -61,7 +61,7 @@ function isStateChanging(method: string): boolean {
   return !["GET", "HEAD", "OPTIONS"].includes(method.toUpperCase());
 }
 
-function apiUrl(): string {
+export function getApiBaseUrl(): string {
   const value = process.env.EXPO_PUBLIC_API_URL?.replace(/\/$/, "");
   if (!value) {
     throw new ApiClientError(
@@ -71,6 +71,10 @@ function apiUrl(): string {
     );
   }
   return value;
+}
+
+function apiUrl(): string {
+  return getApiBaseUrl();
 }
 
 export async function apiRequest<T>(
@@ -97,8 +101,21 @@ export async function apiRequest<T>(
   }
 
   const controller = new AbortController();
+  const callerSignal = fetchOptions.signal;
+  let timedOut = false;
+  const onCallerAbort = () => controller.abort();
+  if (callerSignal) {
+    if (callerSignal.aborted) {
+      controller.abort();
+    } else {
+      callerSignal.addEventListener("abort", onCallerAbort, { once: true });
+    }
+  }
   const timeout = setTimeout(
-    () => controller.abort(),
+    () => {
+      timedOut = true;
+      controller.abort();
+    },
     fetchOptions.body instanceof FormData ? 30_000 : 12_000,
   );
 
@@ -123,17 +140,23 @@ export async function apiRequest<T>(
     });
 
     let body: unknown;
-    try {
-      body = await response.json();
-    } catch {
-      if (response.ok) {
-        throw new ApiClientError(
-          "The server returned invalid JSON. Please try again.",
-          response.status,
-          "INVALID_JSON",
-        );
+    const contentLength = response.headers?.get?.("content-length");
+    const isEmptyBody = response.status === 204 || contentLength === "0";
+    if (isEmptyBody) {
+      body = undefined;
+    } else {
+      try {
+        body = await response.json();
+      } catch {
+        if (response.ok) {
+          throw new ApiClientError(
+            "The server returned invalid JSON. Please try again.",
+            response.status,
+            "INVALID_JSON",
+          );
+        }
+        body = {};
       }
-      body = {};
     }
     if (!response.ok) {
       const error = body as ApiErrorBody;
@@ -171,6 +194,9 @@ export async function apiRequest<T>(
       throw error;
     }
     if (error instanceof Error && error.name === "AbortError") {
+      if (!timedOut && callerSignal?.aborted) {
+        throw error;
+      }
       logRuntime("warn", "api_request_failed", {
         method,
         route,
@@ -196,5 +222,6 @@ export async function apiRequest<T>(
     );
   } finally {
     clearTimeout(timeout);
+    callerSignal?.removeEventListener("abort", onCallerAbort);
   }
 }

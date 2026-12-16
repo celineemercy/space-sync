@@ -15,6 +15,7 @@ const NONCE_LENGTH_BYTES = 12;
 
 let cachedKey: Uint8Array | null = null;
 let keyInitPromise: Promise<Uint8Array> | null = null;
+let keyGeneration = 0;
 
 function secureStoreOptions(): SecureStore.SecureStoreOptions | undefined {
   const accessibility = SecureStore.AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY;
@@ -36,8 +37,12 @@ function parseHexKey(value: string | null | undefined): Uint8Array | null {
 export async function getOrCreateCacheEncryptionKey(): Promise<Uint8Array> {
   if (cachedKey) return cachedKey;
   if (keyInitPromise) return keyInitPromise;
-  keyInitPromise = (async () => {
+  const generation = keyGeneration;
+  const promise = (async () => {
     const stored = await SecureStore.getItemAsync(CACHE_KEY_NAME);
+    if (generation !== keyGeneration) {
+      throw new Error("Cache encryption key initialization cancelled.");
+    }
     const existing = parseHexKey(stored);
     if (existing) {
       cachedKey = existing;
@@ -50,19 +55,35 @@ export async function getOrCreateCacheEncryptionKey(): Promise<Uint8Array> {
     } else {
       await SecureStore.setItemAsync(CACHE_KEY_NAME, bytesToHex(generated));
     }
+    if (generation !== keyGeneration) {
+      await SecureStore.deleteItemAsync(CACHE_KEY_NAME).catch(() => undefined);
+      throw new Error("Cache encryption key initialization cancelled.");
+    }
     cachedKey = generated;
     return generated;
   })();
+  keyInitPromise = promise;
   try {
-    return await keyInitPromise;
+    return await promise;
   } finally {
-    keyInitPromise = null;
+    if (keyInitPromise === promise) {
+      keyInitPromise = null;
+    }
   }
 }
 
 export async function getExistingCacheEncryptionKey(): Promise<Uint8Array | null> {
   if (cachedKey) return cachedKey;
+  if (keyInitPromise) {
+    try {
+      return await keyInitPromise;
+    } catch {
+      return null;
+    }
+  }
+  const generation = keyGeneration;
   const stored = await SecureStore.getItemAsync(CACHE_KEY_NAME);
+  if (generation !== keyGeneration) return null;
   const existing = parseHexKey(stored);
   if (existing) {
     cachedKey = existing;
@@ -71,13 +92,16 @@ export async function getExistingCacheEncryptionKey(): Promise<Uint8Array | null
 }
 
 export async function deleteCacheEncryptionKey(): Promise<void> {
+  keyGeneration += 1;
   cachedKey = null;
   keyInitPromise = null;
   await SecureStore.deleteItemAsync(CACHE_KEY_NAME);
 }
 
 export function resetInMemoryCacheKeyForTests(): void {
+  keyGeneration += 1;
   cachedKey = null;
+  keyInitPromise = null;
 }
 
 export async function encryptCachePayload(plaintext: string): Promise<string> {
