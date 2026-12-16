@@ -309,6 +309,7 @@ export async function clearCachedAvailability(userId: string) {
 }
 
 export async function clearAllCachedUserData() {
+  privateTools.clear();
   const local = localStore();
   const session = sessionStore();
   scrubLegacyReservationStorage(local);
@@ -322,4 +323,25 @@ export async function clearAllCachedUserData() {
       local.removeItem(key);
     }
   }
+}
+
+const privateTools = new Map<string, { value: unknown; updatedAt: string }>();
+export async function cachePrivateTools<T>(
+  userId: string,
+  key: string,
+  value: T,
+) {
+  privateTools.set(`${userId}:${key}`, {
+    value,
+    updatedAt: new Date().toISOString(),
+  });
+}
+export async function readPrivateTools<T>(
+  userId: string,
+  key: string,
+): Promise<{ value: T; updatedAt: string } | null> {
+  return (
+    (privateTools.get(`${userId}:${key}`) as
+      { value: T; updatedAt: string } | undefined) ?? null
+  );
 }

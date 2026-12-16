@@ -1,3 +1,4 @@
+import { useRouter } from "expo-router";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
@@ -11,6 +12,7 @@ import { DecisionPushControl } from "@/features/notifications/decision-push-cont
 import { useAuth } from "@/providers/auth-provider";
 
 export default function ProfileScreen() {
+  const router = useRouter();
   const { user, signOut, isSigningOut } = useAuth();
   const [confirmSignOut, setConfirmSignOut] = useState(false);
   const [error, setError] = useState<Error | null>(null);
@@ -67,6 +69,7 @@ export default function ProfileScreen() {
           </View>
         </View>
 
+        <AppButton label="Laporan Saya" variant="secondary" onPress={() => router.push("/(app)/facility-issues")} />
         <DecisionPushControl />
 
         {error ? <StatusMessage error={error} /> : null}

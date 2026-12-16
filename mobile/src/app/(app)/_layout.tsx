@@ -96,6 +96,7 @@ export default function AppLayout() {
         />
         <Stack.Screen name="change-reservation" options={{ title: "Ubah reservasi" }} />
         <Stack.Screen name="admin-changes" options={{ title: "Perubahan reservasi" }} />
+        <Stack.Screen name="facility-issues" options={{ title: "Laporan fasilitas" }} />
         <Stack.Screen name="scan" options={{ title: "Scan room" }} />
       </Stack>
     </>

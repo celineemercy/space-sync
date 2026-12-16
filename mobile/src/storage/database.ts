@@ -651,5 +651,43 @@ export async function clearAllCachedUserData() {
       "DELETE FROM cache_metadata WHERE key LIKE 'availability:%'",
     );
   });
+  await database.runAsync("DELETE FROM cache_metadata WHERE key LIKE 'private-tools:%'");
   await deleteCacheEncryptionKey();
+}
+
+export async function cachePrivateTools<T>(
+  userId: string,
+  key: string,
+  value: T,
+) {
+  const database = await databasePromise;
+  const payload = await encryptCachePayload(
+    JSON.stringify({ value, updatedAt: new Date().toISOString() }),
+  );
+  await database.runAsync(
+    "INSERT OR REPLACE INTO cache_metadata (key, value) VALUES (?, ?)",
+    `private-tools:${userId}:${key}`,
+    payload,
+  );
+}
+export async function readPrivateTools<T>(
+  userId: string,
+  key: string,
+): Promise<{ value: T; updatedAt: string } | null> {
+  const database = await databasePromise;
+  const row = await database.getFirstAsync<{ value: string }>(
+    "SELECT value FROM cache_metadata WHERE key = ?",
+    `private-tools:${userId}:${key}`,
+  );
+  if (!row) return null;
+  const payload = await decryptCachePayload(row.value);
+  if (!payload) return null;
+  try {
+    const parsed = JSON.parse(payload);
+    return Date.now() - Date.parse(parsed.updatedAt) < 30 * 86400000
+      ? parsed
+      : null;
+  } catch {
+    return null;
+  }
 }

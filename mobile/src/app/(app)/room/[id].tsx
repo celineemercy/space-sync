@@ -412,6 +412,18 @@ export default function RoomDetailScreen() {
               <RoomStatusBadge status={roomStatus} />
             </View>
             <Text style={styles.title}>{room.name}</Text>
+            {!isAdmin ? (
+              <AppButton
+                label="Laporkan masalah fasilitas"
+                variant="secondary"
+                onPress={() =>
+                  router.push({
+                    pathname: "/(app)/facility-issues",
+                    params: { roomId: room.id, roomName: room.name },
+                  })
+                }
+              />
+            ) : null}
             <View style={styles.metaRow}>
               <Ionicons name="location-outline" size={16} color={Colors.textMuted} />
               <Text style={styles.location}>{room.location}</Text>
