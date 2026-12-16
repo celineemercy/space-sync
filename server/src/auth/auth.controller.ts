@@ -42,10 +42,11 @@ export class AuthController {
   @Throttle({ default: { limit: 5, ttl: 60_000 } })
   login(
     @Body() input: LoginDto,
+    @Req() request: Request,
     @Res({ passthrough: true }) response: Response,
   ) {
     this.setNoStore(response);
-    return this.auth.login(input);
+    return this.auth.login(input, request.ip);
   }
 
   @Post('register')
@@ -87,8 +88,11 @@ export class AuthController {
       );
     }
 
-    const user = await this.auth.verifyCredentials(input);
-    const previousToken = extractWebSessionToken(request);
+    const user = await this.auth.verifyCredentials(input, request.ip);
+    const previousToken = extractWebSessionToken(
+      request,
+      this.webSessions.cookieSecure,
+    );
     if (previousToken) {
       await this.webSessions.revoke(previousToken);
     }
@@ -127,7 +131,10 @@ export class AuthController {
     }
 
     const user = await this.auth.createStudent(input);
-    const previousToken = extractWebSessionToken(request);
+    const previousToken = extractWebSessionToken(
+      request,
+      this.webSessions.cookieSecure,
+    );
     if (previousToken) {
       await this.webSessions.revoke(previousToken);
     }
@@ -155,7 +162,10 @@ export class AuthController {
   ) {
     this.setNoStore(response);
     response.setHeader('Vary', 'Cookie, Origin');
-    const rawToken = extractWebSessionToken(request);
+    const rawToken = extractWebSessionToken(
+      request,
+      this.webSessions.cookieSecure,
+    );
     if (hasBearerAuthorization(request)) {
       throw new ApiException(
         401,
@@ -195,7 +205,10 @@ export class AuthController {
   ) {
     this.setNoStore(response);
     this.assertTrustedOrigin(request);
-    const rawToken = extractWebSessionToken(request);
+    const rawToken = extractWebSessionToken(
+      request,
+      this.webSessions.cookieSecure,
+    );
     if (hasBearerAuthorization(request)) {
       throw new ApiException(
         401,

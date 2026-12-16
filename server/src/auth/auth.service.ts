@@ -32,9 +32,9 @@ export class AuthService {
     @Optional() private readonly revocation?: TokenRevocationService,
   ) {}
 
-  async verifyCredentials(input: LoginDto) {
+  async verifyCredentials(input: LoginDto, clientIp?: string) {
     const email = input.email.trim().toLowerCase();
-    if (this.revocation && (await this.revocation.isLoginLocked(email))) {
+    if (this.revocation && (await this.revocation.isLoginLocked(email, clientIp))) {
       throw new ApiException(
         429,
         'TOO_MANY_LOGIN_ATTEMPTS',
@@ -47,7 +47,7 @@ export class AuthService {
     const valid = await verify(targetHash, input.password).catch(() => false);
 
     if (!user || !valid) {
-      await this.revocation?.recordLoginFailure(email);
+      await this.revocation?.recordLoginFailure(email, clientIp);
       throw new ApiException(
         401,
         'INVALID_CREDENTIALS',
@@ -55,7 +55,7 @@ export class AuthService {
       );
     }
 
-    await this.revocation?.clearLoginFailures(email);
+    await this.revocation?.clearLoginFailures(email, clientIp);
     return { id: user.id, email: user.email, role: user.role };
   }
 
@@ -84,8 +84,8 @@ export class AuthService {
     }
   }
 
-  async login(input: LoginDto) {
-    return this.sessionFor(await this.verifyCredentials(input));
+  async login(input: LoginDto, clientIp?: string) {
+    return this.sessionFor(await this.verifyCredentials(input, clientIp));
   }
 
   async register(input: RegisterDto) {
@@ -93,6 +93,13 @@ export class AuthService {
   }
 
   async logout(user: AuthUser) {
+    if (user.authType === 'web') {
+      throw new ApiException(
+        401,
+        'AMBIGUOUS_AUTH',
+        'Use /auth/web/logout to end a web session.',
+      );
+    }
     if (user.jti) {
       await this.revocation?.revoke(user.jti, user.expiresAt);
     }

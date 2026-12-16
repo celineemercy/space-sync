@@ -1,20 +1,53 @@
-import { Injectable, Optional, type OnModuleDestroy } from '@nestjs/common';
+import { Injectable, Logger, Optional, type OnModuleDestroy } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Redis } from 'ioredis';
+import { ApiException } from '../common/api-exception.js';
+import { RedisService } from '../redis/redis.service.js';
 
 const LOGIN_FAIL_LIMIT = 10;
 const LOGIN_FAIL_WINDOW_SECONDS = 15 * 60;
+const MAX_MEMORY_ENTRIES = 10_000;
+
+const recordLoginFailureScript = `
+local count = redis.call('INCR', KEYS[1])
+local ttl = redis.call('TTL', KEYS[1])
+if count == 1 or ttl < 0 then
+  redis.call('EXPIRE', KEYS[1], ARGV[1])
+end
+return count
+`;
+
+export type RevocationRedisClient = Pick<
+  Redis,
+  'set' | 'get' | 'del' | 'eval' | 'quit' | 'disconnect'
+>;
 
 @Injectable()
 export class TokenRevocationService implements OnModuleDestroy {
-  private readonly redis?: Redis;
+  private readonly logger = new Logger(TokenRevocationService.name);
+  private readonly redis?: RevocationRedisClient;
+  private readonly ownsClient: boolean;
   private readonly memoryRevoked = new Map<string, number>();
   private readonly memoryLoginFails = new Map<
     string,
     { count: number; expiresAt: number }
   >();
 
-  constructor(@Optional() config?: ConfigService) {
+  constructor(
+    @Optional() config?: ConfigService,
+    @Optional() sharedRedis?: RedisService,
+    @Optional() injectedRedis?: RevocationRedisClient,
+  ) {
+    if (injectedRedis) {
+      this.redis = injectedRedis;
+      this.ownsClient = false;
+      return;
+    }
+    if (sharedRedis?.client) {
+      this.redis = sharedRedis.client;
+      this.ownsClient = false;
+      return;
+    }
     const url = config?.get<string>('REDIS_URL');
     if (url) {
       const client = new Redis(url, {
@@ -23,18 +56,56 @@ export class TokenRevocationService implements OnModuleDestroy {
         connectTimeout: 2_000,
       });
       client.on('error', () => {
-        /* Fallback or fail-open/closed handled per operation. */
+        /* Fail-closed / fallback handled per operation. */
       });
       this.redis = client;
+      this.ownsClient = true;
+    } else {
+      this.ownsClient = false;
     }
   }
 
   async onModuleDestroy() {
-    if (!this.redis) return;
+    if (!this.ownsClient || !this.redis) return;
     try {
       await this.redis.quit();
     } catch {
       this.redis.disconnect();
+    }
+  }
+
+  private loginKey(email: string, clientIp?: string): string {
+    const scope = clientIp?.trim() || 'unknown';
+    return `login:fail:${email}:${scope}`;
+  }
+
+  private pruneRevoked(now: number) {
+    if (this.memoryRevoked.size < MAX_MEMORY_ENTRIES) return;
+    for (const [key, exp] of this.memoryRevoked) {
+      if (exp <= now) this.memoryRevoked.delete(key);
+    }
+    if (this.memoryRevoked.size >= MAX_MEMORY_ENTRIES) {
+      const excess = this.memoryRevoked.size - MAX_MEMORY_ENTRIES + 1;
+      let removed = 0;
+      for (const key of this.memoryRevoked.keys()) {
+        this.memoryRevoked.delete(key);
+        if (++removed >= excess) break;
+      }
+    }
+  }
+
+  private pruneLoginFails(now: number) {
+    if (this.memoryLoginFails.size < MAX_MEMORY_ENTRIES) return;
+    for (const [key, entry] of this.memoryLoginFails) {
+      if (entry.expiresAt <= now) this.memoryLoginFails.delete(key);
+    }
+    if (this.memoryLoginFails.size >= MAX_MEMORY_ENTRIES) {
+      const excess = this.memoryLoginFails.size - MAX_MEMORY_ENTRIES + 1;
+      let removed = 0;
+      for (const key of this.memoryLoginFails.keys()) {
+        this.memoryLoginFails.delete(key);
+        if (++removed >= excess) break;
+      }
     }
   }
 
@@ -49,10 +120,14 @@ export class TokenRevocationService implements OnModuleDestroy {
         await this.redis.set(`revoked:jwt:${jti}`, '1', 'EX', ttlSeconds);
         return;
       } catch {
-        /* Fall back to in-memory revocation if Redis is temporarily unavailable. */
+        this.logger.warn(
+          JSON.stringify({ event: 'token_revocation_redis_unavailable', op: 'revoke' }),
+        );
       }
     }
-    this.memoryRevoked.set(jti, Date.now() + ttlSeconds * 1000);
+    const now = Date.now();
+    this.pruneRevoked(now);
+    this.memoryRevoked.set(jti, now + ttlSeconds * 1000);
   }
 
   async isRevoked(jti?: string): Promise<boolean> {
@@ -62,7 +137,14 @@ export class TokenRevocationService implements OnModuleDestroy {
         const hit = await this.redis.get(`revoked:jwt:${jti}`);
         if (hit !== null) return true;
       } catch {
-        /* Check in-memory fallback below. */
+        this.logger.warn(
+          JSON.stringify({ event: 'token_revocation_redis_unavailable', op: 'isRevoked' }),
+        );
+        throw new ApiException(
+          503,
+          'AUTH_SERVICE_UNAVAILABLE',
+          'Authentication verification is temporarily unavailable.',
+        );
       }
     }
     const exp = this.memoryRevoked.get(jti);
@@ -74,8 +156,8 @@ export class TokenRevocationService implements OnModuleDestroy {
     return true;
   }
 
-  async isLoginLocked(email: string): Promise<boolean> {
-    const key = `login:fail:${email}`;
+  async isLoginLocked(email: string, clientIp?: string): Promise<boolean> {
+    const key = this.loginKey(email, clientIp);
     if (this.redis) {
       try {
         const raw = await this.redis.get(key);
@@ -93,20 +175,23 @@ export class TokenRevocationService implements OnModuleDestroy {
     return entry.count >= LOGIN_FAIL_LIMIT;
   }
 
-  async recordLoginFailure(email: string): Promise<void> {
-    const key = `login:fail:${email}`;
+  async recordLoginFailure(email: string, clientIp?: string): Promise<void> {
+    const key = this.loginKey(email, clientIp);
     if (this.redis) {
       try {
-        const count = await this.redis.incr(key);
-        if (count === 1) {
-          await this.redis.expire(key, LOGIN_FAIL_WINDOW_SECONDS);
-        }
+        await this.redis.eval(
+          recordLoginFailureScript,
+          1,
+          key,
+          LOGIN_FAIL_WINDOW_SECONDS,
+        );
         return;
       } catch {
         /* Fall back to in-memory counter. */
       }
     }
     const now = Date.now();
+    this.pruneLoginFails(now);
     const entry = this.memoryLoginFails.get(key);
     if (!entry || entry.expiresAt <= now) {
       this.memoryLoginFails.set(key, {
@@ -118,8 +203,8 @@ export class TokenRevocationService implements OnModuleDestroy {
     }
   }
 
-  async clearLoginFailures(email: string): Promise<void> {
-    const key = `login:fail:${email}`;
+  async clearLoginFailures(email: string, clientIp?: string): Promise<void> {
+    const key = this.loginKey(email, clientIp);
     this.memoryLoginFails.delete(key);
     if (this.redis) {
       try {

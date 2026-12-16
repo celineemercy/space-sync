@@ -23,7 +23,10 @@ export class JwtAuthGuard extends AuthGuard('jwt') {
       .switchToHttp()
       .getRequest<Request & { user?: AuthUser }>();
     const hasBearer = hasBearerAuthorization(request);
-    const webToken = extractWebSessionToken(request);
+    const webToken = extractWebSessionToken(
+      request,
+      this.webSessions.cookieSecure,
+    );
 
     if (hasBearer && webToken) {
       throw new ApiException(

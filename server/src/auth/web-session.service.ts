@@ -29,13 +29,18 @@ export type CreatedWebSession = ResolvedWebSession & {
 @Injectable()
 export class WebSessionService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(WebSessionService.name);
+  private readonly cachedAllowedOrigins: string[];
   private cleanupTimer?: ReturnType<typeof setInterval>;
   private cleanupRunning = false;
 
   constructor(
     private readonly prisma: PrismaService,
     private readonly config: ConfigService,
-  ) {}
+  ) {
+    this.cachedAllowedOrigins = parseAllowedOrigins(
+      this.config.get<string>('CORS_ORIGIN'),
+    );
+  }
 
   onModuleInit() {
     if (this.config.get<string>('NODE_ENV') === 'test') return;
@@ -63,8 +68,8 @@ export class WebSessionService implements OnModuleInit, OnModuleDestroy {
     return this.config.get<string>('NODE_ENV') === 'production';
   }
 
-  get allowedOrigins(): string[] {
-    return parseAllowedOrigins(this.config.get<string>('CORS_ORIGIN'));
+  get allowedOrigins(): readonly string[] {
+    return this.cachedAllowedOrigins;
   }
 
   hashToken(rawToken: string): string {

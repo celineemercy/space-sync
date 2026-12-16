@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { ConfigService } from '@nestjs/config';
 import type { PrismaService } from '../prisma/prisma.service.js';
 import { WebSessionService } from './web-session.service.js';
+import { extractWebSessionToken, parseCookies } from './web-auth.utils.js';
 
 function createConfig(overrides: Record<string, unknown> = {}): ConfigService {
   const values: Record<string, unknown> = {
@@ -152,5 +153,30 @@ describe('WebSessionService', () => {
     expect(prod.cookieSecure).toBe(true);
     expect(dev.cookieSecure).toBe(false);
     expect(explicitFalse.cookieSecure).toBe(false);
+  });
+
+  it('enforces __Host- cookie prefix when secure and uses first-wins prototype-safe cookie parsing', () => {
+    expect(
+      extractWebSessionToken(
+        { headers: { cookie: 'space_sync_session=tossed-cookie' } },
+        true,
+      ),
+    ).toBeNull();
+    expect(
+      extractWebSessionToken(
+        { headers: { cookie: '__Host-space_sync_session=real; space_sync_session=tossed' } },
+        true,
+      ),
+    ).toBe('real');
+    expect(
+      extractWebSessionToken(
+        { headers: { cookie: 'space_sync_session=dev-cookie' } },
+        false,
+      ),
+    ).toBe('dev-cookie');
+
+    const parsed = parseCookies('a=first; a=second; __proto__=bad');
+    expect(Object.getPrototypeOf(parsed)).toBeNull();
+    expect(parsed.a).toBe('first');
   });
 });

@@ -50,10 +50,46 @@ describe('student registration', () => {
       ).rejects.toMatchObject({ status: 401, response: { code: 'INVALID_CREDENTIALS' } });
     }
     await expect(
+      service.verifyCredentials(
+        {
+          email: 'locked@example.test',
+          password: 'wrong-password',
+        },
+        '10.0.0.1',
+      ),
+    ).rejects.toMatchObject({ status: 401, response: { code: 'INVALID_CREDENTIALS' } });
+
+    await expect(
       service.verifyCredentials({
         email: 'locked@example.test',
         password: 'wrong-password',
       }),
     ).rejects.toMatchObject({ status: 429, response: { code: 'TOO_MANY_LOGIN_ATTEMPTS' } });
+
+    await expect(
+      service.logout({
+        userId: 'user-1',
+        email: 'student@example.test',
+        role: 'STUDENT',
+        authType: 'web',
+        sessionId: 'sess-1',
+      }),
+    ).rejects.toMatchObject({ status: 401, response: { code: 'AMBIGUOUS_AUTH' } });
+  });
+
+  it('fails closed on isRevoked when Redis is configured and unreachable', async () => {
+    const failingRedis = {
+      get: vi.fn().mockRejectedValue(new Error('ECONNREFUSED')),
+      set: vi.fn(),
+      del: vi.fn(),
+      eval: vi.fn(),
+      quit: vi.fn(),
+      disconnect: vi.fn(),
+    };
+    const revocation = new TokenRevocationService(undefined, undefined, failingRedis);
+    await expect(revocation.isRevoked('jti-1')).rejects.toMatchObject({
+      status: 503,
+      response: { code: 'AUTH_SERVICE_UNAVAILABLE' },
+    });
   });
 });

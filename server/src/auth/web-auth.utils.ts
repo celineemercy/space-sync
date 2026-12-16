@@ -9,13 +9,16 @@ export function sessionCookieName(secure: boolean): string {
 }
 
 export function parseCookies(header?: string): Record<string, string> {
-  if (!header) return {};
-  const cookies: Record<string, string> = {};
+  const cookies: Record<string, string> = Object.create(null) as Record<
+    string,
+    string
+  >;
+  if (!header) return cookies;
   for (const part of header.split(';')) {
     const separator = part.indexOf('=');
     if (separator <= 0) continue;
     const name = part.slice(0, separator).trim();
-    if (!name) continue;
+    if (!name || name in cookies) continue;
     const rawValue = part.slice(separator + 1).trim();
     const unquoted =
       rawValue.length >= 2 && rawValue.startsWith('"') && rawValue.endsWith('"')
@@ -30,12 +33,17 @@ export function parseCookies(header?: string): Record<string, string> {
   return cookies;
 }
 
-export function extractWebSessionToken(request: Pick<Request, 'headers'>): string | null {
+export function extractWebSessionToken(
+  request: Pick<Request, 'headers'>,
+  cookieSecure?: boolean,
+): string | null {
   const header = request.headers?.cookie;
   const rawHeader = Array.isArray(header) ? header.join('; ') : header;
   const cookies = parseCookies(rawHeader);
   const token =
-    cookies[HOST_WEB_SESSION_COOKIE_NAME] ?? cookies[WEB_SESSION_COOKIE_NAME];
+    typeof cookieSecure === 'boolean'
+      ? cookies[sessionCookieName(cookieSecure)]
+      : cookies[HOST_WEB_SESSION_COOKIE_NAME] ?? cookies[WEB_SESSION_COOKIE_NAME];
   return token && token.length > 0 ? token : null;
 }
 
