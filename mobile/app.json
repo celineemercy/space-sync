@@ -6,7 +6,7 @@
     "orientation": "portrait",
     "icon": "./assets/images/space-sync-icon.png",
     "scheme": "space-sync",
-    "userInterfaceStyle": "light",
+    "userInterfaceStyle": "automatic",
     "ios": {
       "icon": "./assets/expo.icon"
     },
