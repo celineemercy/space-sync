@@ -29,6 +29,17 @@ compose() {
   docker compose --env-file "${ENV_FILE}" -f "${COMPOSE_FILE}" "$@"
 }
 
+read_env_value() {
+  local key="$1"
+  local raw
+  raw="$(sed -n "s/^${key}=//p" "${ENV_FILE}" | tail -n 1 | tr -d '\r')"
+  raw="${raw#\"}"
+  raw="${raw%\"}"
+  raw="${raw#\'}"
+  raw="${raw%\'}"
+  printf '%s' "${raw}"
+}
+
 wait_for_health() {
   local container_id="$1"
   local service_name="$2"

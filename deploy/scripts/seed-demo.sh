@@ -12,4 +12,4 @@ fi
 
 printf 'This updates the controlled space-sync demo users and reference data.\n'
 printf 'It does not run automatically during deployment.\n'
-compose run --rm server npm run db:seed
+compose run --rm -e npm_config_cache=/tmp/.npm server npm run db:seed

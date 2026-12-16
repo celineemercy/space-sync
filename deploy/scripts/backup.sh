@@ -7,6 +7,7 @@ require_command docker
 require_command gzip
 require_environment
 
+umask 077
 backup_dir="${DEPLOY_DIR}/backups"
 mkdir -p "${backup_dir}"
 chmod 700 "${backup_dir}"
@@ -24,13 +25,13 @@ trap cleanup EXIT
 
 compose exec -T db sh -c 'pg_dump --clean --if-exists --no-owner --no-privileges --username="$POSTGRES_USER" "$POSTGRES_DB"' \
   | gzip -9 > "${temporary_path}"
+chmod 600 "${temporary_path}"
 mv -- "${temporary_path}" "${backup_path}"
-chmod 600 "${backup_path}"
-compose exec -T server tar -C /app/private-documents -czf - . > "${document_temporary_path}"
+compose exec -T server tar --exclude='./staging' -C /app/private-documents -czf - . > "${document_temporary_path}"
+chmod 600 "${document_temporary_path}"
 mv -- "${document_temporary_path}" "${document_backup_path}"
-chmod 600 "${document_backup_path}"
 
-retention_days="$(sed -n 's/^BACKUP_RETENTION_DAYS=//p' "${ENV_FILE}" | tail -n 1 | tr -d '\r')"
+retention_days="$(read_env_value BACKUP_RETENTION_DAYS)"
 retention_days="${retention_days:-14}"
 [[ "${retention_days}" =~ ^[0-9]+$ ]] || fail 'BACKUP_RETENTION_DAYS must be a non-negative integer.'
 find "${backup_dir}" -maxdepth 1 -type f -name 'space-sync-*.sql.gz' -mtime "+${retention_days}" -delete

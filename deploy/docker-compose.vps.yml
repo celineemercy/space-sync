@@ -42,7 +42,11 @@ services:
       NODE_ENV: production
       PORT: 3000
       DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL in deploy/.env.vps}
-      REDIS_URL: redis://:${REDIS_PASSWORD:?Set REDIS_PASSWORD in deploy/.env.vps}@redis:6379
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?Set REDIS_PASSWORD in deploy/.env.vps}
+      TRUST_PROXY: "1"
+      npm_config_cache: /tmp/.npm
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in deploy/.env.vps}
       JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:-1h}
       WEB_SESSION_TTL_SECONDS: ${WEB_SESSION_TTL_SECONDS:-3600}
@@ -90,10 +94,13 @@ services:
 
   redis:
     image: redis:7-alpine
+    user: "999:999"
     restart: unless-stopped
     command:
       [
         "redis-server",
+        "--save",
+        "",
         "--appendonly",
         "no",
         "--maxmemory",

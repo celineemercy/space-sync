@@ -22,6 +22,7 @@ services:
     profiles: ["full"]
     build:
       context: ./server
+    command: ["sh", "-c", "./node_modules/.bin/prisma migrate deploy && exec node dist/main.js"]
     restart: unless-stopped
     environment:
       NODE_ENV: production
