@@ -8,6 +8,7 @@ import {
 import type { Reservation } from "@/types/domain";
 
 export type CreateReservationInput = {
+  offerId?: string;
   roomId: string;
   startsAt: string;
   endsAt: string;
@@ -85,6 +86,7 @@ export const reservationsRepository: ReservationsRepository = {
     const mimeType = reservationDocumentMime(input.document);
     const body = new FormData();
     body.append("roomId", input.roomId);
+    if (input.offerId) body.append("offerId", input.offerId);
     body.append("startsAt", input.startsAt);
     body.append("endsAt", input.endsAt);
     if (input.purpose?.trim()) body.append("purpose", input.purpose.trim());

@@ -260,7 +260,9 @@ describe("Room gallery CRUD & Student carousel", () => {
 
   it("renders swipeable multi-photo gallery and fullscreen lightbox in RoomDetailScreen", async () => {
     mockUserRole = "STUDENT";
-    const screen = await render(<RoomDetailScreen />);
+    const screen = await render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { gcTime: 0 }, mutations: { gcTime: 0 } } })}><RoomDetailScreen /></QueryClientProvider>,
+    );
 
     expect(screen.getByText("1 / 2")).toBeTruthy();
     expect(screen.getByText("Main projector view")).toBeTruthy();
@@ -282,3 +284,5 @@ describe("Room gallery CRUD & Student carousel", () => {
     );
   });
 });
+
+jest.mock("@/features/room-workflows/queries", () => ({ useWaitlist: () => ({ data: undefined }) }));

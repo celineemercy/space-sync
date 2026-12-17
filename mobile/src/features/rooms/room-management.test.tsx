@@ -118,13 +118,13 @@ describe("v1.3 Room preview, renovation mode, inline booking, and admin rooms ta
   });
 
   it("shows inline booking time controls on RoomDetailScreen even without Search params, and blocks renovation rooms", async () => {
-    const activeScreen = await render(<RoomDetailScreen />);
+    const activeScreen = await render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { gcTime: 0 }, mutations: { gcTime: 0 } } })}><RoomDetailScreen /></QueryClientProvider>);
     expect(activeScreen.getByText("Request this room")).toBeTruthy();
     expect(activeScreen.getByText("1 · Booking time")).toBeTruthy();
     expect(activeScreen.getByLabelText("Choose PDF or image")).toBeTruthy();
 
     mockRoomData = { room: renovationRoom, stale: false, updatedAt: null };
-    const maintenanceScreen = await render(<RoomDetailScreen />);
+    const maintenanceScreen = await render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { gcTime: 0 }, mutations: { gcTime: 0 } } })}><RoomDetailScreen /></QueryClientProvider>);
     expect(maintenanceScreen.getByText("Room under renovation")).toBeTruthy();
     expect(maintenanceScreen.getByText("New flooring until Friday")).toBeTruthy();
     expect(maintenanceScreen.queryByText("Request this room")).toBeNull();
@@ -133,7 +133,7 @@ describe("v1.3 Room preview, renovation mode, inline booking, and admin rooms ta
   it("hides student booking form for admins and handles malformed preset params safely", async () => {
     mockUserRole = "ADMIN";
     mockParams = { id: "room-1", startsAt: "not-a-date", endsAt: "also-bad" };
-    const screen = await render(<RoomDetailScreen />);
+    const screen = await render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { gcTime: 0 }, mutations: { gcTime: 0 } } })}><RoomDetailScreen /></QueryClientProvider>);
     expect(screen.getByText("Admin preview")).toBeTruthy();
     expect(screen.queryByText("Request this room")).toBeNull();
   });
@@ -169,3 +169,5 @@ describe("v1.3 Room preview, renovation mode, inline booking, and admin rooms ta
     );
   });
 });
+
+jest.mock("@/features/room-workflows/queries", () => ({ useWaitlist: () => ({ data: undefined }) }));

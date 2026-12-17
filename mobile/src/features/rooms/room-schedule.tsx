@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { AppButton } from "@/components/ui/app-button";
 import { ErrorState, LoadingState } from "@/components/ui/async-state";
 import { OfflineBanner } from "@/components/ui/status-message";
 import { Radius, Shadows, Spacing, Typography } from "@/constants/theme";
@@ -7,7 +8,11 @@ import { toCampusLabel } from "@/lib/date-time";
 import { useTheme } from "@/providers/theme-provider";
 import { useRoomSchedule } from "./schedule-queries";
 
-export function RoomScheduleSection({ roomId }: { roomId: string }) {
+export function RoomScheduleSection({ roomId, onJoinWaitlist, joiningWaitlist }: {
+  roomId: string;
+  onJoinWaitlist?: (startsAt: string, endsAt: string) => void;
+  joiningWaitlist?: boolean;
+}) {
   const { colors } = useTheme();
   const query = useRoomSchedule(roomId);
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
@@ -152,10 +157,17 @@ export function RoomScheduleSection({ roomId }: { roomId: string }) {
                       ? "Class schedule"
                       : item.kind === "pending"
                         ? "Pending request"
-                        : "Confirmed reservation"}{" "}
+                        : item.kind === "block" ? "Room unavailable"
+                          : item.kind === "offer" ? "Waitlist hold"
+                          : "Confirmed reservation"}{" "}
                     · {toCampusLabel(item.startsAt, timeZone)} –{" "}
                     {toCampusLabel(item.endsAt, timeZone)}
                   </Text>
+                  {onJoinWaitlist && !selected.stale && Date.parse(item.startsAt) > now &&
+                    ["reservation", "pending", "offer"].includes(item.kind) ? (
+                      <AppButton label="Join waitlist" variant="secondary" size="sm"
+                        loading={joiningWaitlist} onPress={() => onJoinWaitlist(item.startsAt, item.endsAt)} />
+                    ) : null}
                 </View>
               ))
             ) : (

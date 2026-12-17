@@ -22,6 +22,9 @@ import { FormField } from "@/components/ui/form-field";
 import { Screen } from "@/components/ui/screen";
 import { OfflineBanner, StatusMessage } from "@/components/ui/status-message";
 import { Radius, Shadows, Spacing, Typography } from "@/constants/theme";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { apiRequest, ApiClientError } from "@/lib/api";
+import { useWaitlist } from "@/features/room-workflows/queries";
 import { reservationDocumentMime } from "@/features/reservations/document";
 import { useCreateReservation } from "@/features/reservations/queries";
 import { resolvePreviewImageUrl } from "@/features/rooms/model";
@@ -76,9 +79,23 @@ export default function RoomDetailScreen() {
     id: string;
     startsAt?: string;
     endsAt?: string;
+    offerId?: string;
   }>();
   const router = useRouter();
-  const { user } = useAuth();
+  const { user, accessToken } = useAuth();
+  const client = useQueryClient();
+  const waitlist = useWaitlist();
+  const offerId = first(params.offerId);
+  const join = useMutation({
+    mutationFn: (slot: { roomId: string; startsAt: string; endsAt: string }) => apiRequest(
+      `/rooms/${encodeURIComponent(slot.roomId)}/waitlist`,
+      { method: "POST", body: JSON.stringify({ startsAt: slot.startsAt, endsAt: slot.endsAt }) }, accessToken,
+    ),
+    onSuccess: async () => {
+      await client.invalidateQueries({ queryKey: ["waitlist"] });
+      router.push("/(app)/waitlist");
+    },
+  });
   const { colors } = useTheme();
   const { showToast } = useToast();
   const isAdmin = user?.role === "ADMIN";
@@ -231,6 +248,7 @@ export default function RoomDetailScreen() {
     try {
       await reservation.mutateAsync({
         roomId,
+        ...(offerId ? { offerId } : {}),
         startsAt: startsAtIso,
         endsAt: endsAtIso,
         purpose: trimmedPurpose,
@@ -516,7 +534,12 @@ export default function RoomDetailScreen() {
           </View>
         </View>
 
-        <RoomScheduleSection roomId={roomId} />
+        <RoomScheduleSection roomId={roomId}
+          onJoinWaitlist={!isAdmin && waitlist.data?.enabled && !offerId
+            ? (startsAt, endsAt) => join.mutate({ roomId, startsAt, endsAt }) : undefined}
+          joiningWaitlist={join.isPending}
+        />
+        {join.error ? <StatusMessage error={join.error} /> : null}
 
         {isAdmin ? (
           <View
@@ -609,7 +632,7 @@ export default function RoomDetailScreen() {
               <Text style={[styles.bookingTitle, { color: colors.text }]}>
                 Request this room
               </Text>
-              {hasValidPresetWindow && !editingTime ? (
+              {hasValidPresetWindow && !editingTime && !offerId ? (
                 <AppButton
                   label="Change time"
                   variant="secondary"
@@ -727,6 +750,11 @@ export default function RoomDetailScreen() {
             {documentError ? (
               <StatusMessage error={new Error(documentError)} />
             ) : null}
+            {!offerId && waitlist.data?.enabled && reservation.error instanceof ApiClientError &&
+              reservation.error.code === "RESERVATION_CONFLICT" ? (
+                <AppButton label="Join waitlist" variant="secondary" loading={join.isPending}
+                  onPress={() => join.mutate({ roomId, startsAt: startsAtIso, endsAt: endsAtIso })} />
+              ) : null}
             {reservation.error ? (
               <StatusMessage error={reservation.error} />
             ) : null}

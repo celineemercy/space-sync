@@ -70,6 +70,8 @@ export function useCreateReservation() {
     onSuccess: async (_result, input) => {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["reservations"] }),
+        queryClient.invalidateQueries({ queryKey: ["waitlist"] }),
+        queryClient.invalidateQueries({ queryKey: ["availability"] }),
         queryClient.invalidateQueries({
           queryKey: ["room-schedule", input.roomId],
         }),
@@ -88,6 +90,8 @@ export function useCancelReservation() {
       try { await cancelReminder(reservationId); } catch { /* Server cancellation still succeeded. */ }
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["reservations"] }),
+        queryClient.invalidateQueries({ queryKey: ["waitlist"] }),
+        queryClient.invalidateQueries({ queryKey: ["availability"] }),
         queryClient.invalidateQueries({ queryKey: ["room-schedule"] }),
       ]);
     },
