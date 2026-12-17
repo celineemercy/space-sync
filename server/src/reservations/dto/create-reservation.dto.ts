@@ -11,6 +11,11 @@ import {
 } from 'class-validator';
 
 export class CreateReservationDto {
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  offerId?: string;
+
   @IsString()
   @MinLength(1)
   roomId!: string;

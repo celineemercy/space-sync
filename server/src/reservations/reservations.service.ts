@@ -1,3 +1,4 @@
+import { issueWaitlistOffers, reservedByWorkflow, waitlistEnabled, notify } from '../common/room-workflows.js';
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit, Optional } from '@nestjs/common';
 import { unlink } from 'node:fs/promises';
 import { verifyCheckInToken } from '../common/check-in-token.js';
@@ -56,6 +57,18 @@ export class ReservationsService implements OnModuleInit, OnModuleDestroy {
       await this.changes?.expire();
       const expiredPending = await this.expirePending();
       const releasedNoShows = await this.releaseNoShows();
+      if (waitlistEnabled()) {
+        const rooms = await this.prisma.waitlistEntry.findMany({
+          where: { startsAt: { gt: new Date() }, withdrawnAt: null, offerExpiresAt: null, reservationId: null },
+          distinct: ['roomId'], select: { roomId: true },
+        });
+        for (const { roomId } of rooms) {
+          await this.prisma.$transaction(async (tx) => {
+            await tx.$queryRaw`SELECT "id" FROM "Room" WHERE "id" = ${roomId} FOR UPDATE`;
+            await issueWaitlistOffers(tx, roomId);
+          });
+        }
+      }
       const cutoff = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
       const retentionFilter = {
         documentKey: { not: null },
@@ -202,9 +215,8 @@ export class ReservationsService implements OnModuleInit, OnModuleDestroy {
     try {
       this.student(user);
       const { startsAt, endsAt } = parseTimeRange(input.startsAt, input.endsAt);
-      validateBookingWindow(startsAt, endsAt, Date.now(), 'booking');
-
-      const validatedMime = await this.documents.validate(file);
+      if (!input.offerId) validateBookingWindow(startsAt, endsAt);
+      const validatedMime = input.offerId ? undefined : await this.documents.validate(file);
       const reservation = await this.prisma.$transaction(async (transaction) => {
         await transaction.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${user.userId} FOR UPDATE`;
         const lockedRooms = await transaction.$queryRaw<
@@ -223,6 +235,16 @@ export class ReservationsService implements OnModuleInit, OnModuleDestroy {
             'ROOM_NOT_FOUND',
             'The requested room does not exist.',
           );
+        }
+        const offer = input.offerId
+          ? await transaction.waitlistEntry.findFirst({
+              where: { id: input.offerId, userId: user.userId, roomId: input.roomId, startsAt, endsAt },
+              include: { reservation: { include: reservationWithRoom } },
+            })
+          : null;
+        if (offer?.reservation) return offer.reservation;
+        if (input.offerId && (!offer?.offerExpiresAt || offer.withdrawnAt || offer.offerExpiresAt <= new Date())) {
+          throw new ApiException(409, 'WAITLIST_OFFER_UNAVAILABLE', 'This waitlist offer is no longer available.');
         }
         const room = lockedRooms[0];
         if (room.status && room.status !== 'ACTIVE') {
@@ -246,7 +268,9 @@ export class ReservationsService implements OnModuleInit, OnModuleDestroy {
             `Expected attendees (${input.expectedAttendees}) exceeds room capacity (${room.capacity}).`,
           );
         }
+        if (!offer) await issueWaitlistOffers(transaction, input.roomId);
         const now = new Date();
+        validateBookingWindow(startsAt, endsAt, +now);
         const pendingCount = await transaction.reservation.count({
           where: {
             userId: user.userId,
@@ -276,17 +300,16 @@ export class ReservationsService implements OnModuleInit, OnModuleDestroy {
           }),
         ]);
 
-        if (scheduleConflict || reservationConflict) {
-          throw new ApiException(
-            409,
-            'RESERVATION_CONFLICT',
-            'The room is no longer available for the selected time.',
-          );
+        if (scheduleConflict || reservationConflict ||
+            await reservedByWorkflow(transaction, input.roomId, startsAt, endsAt, offer?.id)) return null;
+
+        const mime = validatedMime ?? await this.documents.validate(file);
+        savedDocument.current = await this.documents.save(file!, mime);
+        if (offer && (offer.offerExpiresAt! <= new Date() || startsAt <= new Date())) {
+          throw new ApiException(409, 'WAITLIST_OFFER_UNAVAILABLE', 'This waitlist offer is no longer available.');
         }
 
-        savedDocument.current = await this.documents.save(file!, validatedMime);
-
-        return transaction.reservation.create({
+        const created = await transaction.reservation.create({
           data: {
             userId: user.userId,
             roomId: input.roomId,
@@ -305,8 +328,13 @@ export class ReservationsService implements OnModuleInit, OnModuleDestroy {
           },
           include: reservationWithRoom,
         });
+        if (offer) {
+          await transaction.waitlistEntry.update({ where: { id: offer.id }, data: { reservationId: created.id } });
+        }
+        return created;
       });
 
+      if (!reservation) throw new ApiException(409, 'RESERVATION_CONFLICT', 'The room is no longer available for the selected time.');
       return toReservationDto(reservation);
     } catch (error) {
       if (savedDocument.current) await this.documents.remove(savedDocument.current.documentKey);
@@ -355,14 +383,14 @@ export class ReservationsService implements OnModuleInit, OnModuleDestroy {
       userId: user.userId,
       ...(query.status === 'ACTIVE'
         ? { OR: [
-            { status: ReservationStatus.CONFIRMED, endsAt: { gt: now } },
+            { status: ReservationStatus.CONFIRMED, endsAt: { gt: now }, checkedOutAt: null },
             { status: ReservationStatus.PENDING, endsAt: { gt: now }, pendingExpiresAt: { gt: now } },
           ] }
         : query.status === 'HISTORY'
         ? {
             OR: [
               { status: { notIn: [ReservationStatus.PENDING, ReservationStatus.CONFIRMED] } },
-              { status: ReservationStatus.CONFIRMED, endsAt: { lte: now } },
+              { status: ReservationStatus.CONFIRMED, OR: [{ endsAt: { lte: now } }, { checkedOutAt: { not: null } }] },
               expiredPendingWhere,
             ],
           }
@@ -459,7 +487,7 @@ export class ReservationsService implements OnModuleInit, OnModuleDestroy {
       );
     }
     if (
-      reservation.endsAt <= now ||
+      reservation.checkedOutAt || reservation.endsAt <= now ||
       (reservation.status === ReservationStatus.PENDING &&
         reservation.pendingExpiresAt !== null &&
         reservation.pendingExpiresAt <= now)
@@ -475,6 +503,7 @@ export class ReservationsService implements OnModuleInit, OnModuleDestroy {
       where: {
         id: reservationId,
         userId: user.userId,
+        checkedOutAt: null,
         endsAt: { gt: now },
         OR: [
           { status: ReservationStatus.CONFIRMED },
@@ -499,6 +528,33 @@ export class ReservationsService implements OnModuleInit, OnModuleDestroy {
       include: reservationWithRoom,
     });
     return toReservationDto(updated);
+  }
+
+  async checkout(user: AuthUser, id: string) {
+    this.student(user);
+    return this.prisma.$transaction(async (tx) => {
+      const initial = await tx.reservation.findFirst({ where: { id, userId: user.userId } });
+      if (!initial) throw new ApiException(404, 'RESERVATION_NOT_FOUND', 'Reservation not found.');
+      await tx.$queryRaw`SELECT "id" FROM "Room" WHERE "id" = ${initial.roomId} FOR UPDATE`;
+      const booking = await tx.reservation.findUniqueOrThrow({ where: { id }, include: reservationWithRoom });
+      const now = new Date();
+      if (booking.checkedOutAt) return toReservationDto(booking);
+      if (booking.roomId !== initial.roomId || booking.status !== 'CONFIRMED' ||
+          !booking.checkedInAt || booking.endsAt <= now) {
+        throw new ApiException(409, 'CHECKOUT_NOT_ALLOWED', 'Check out during your checked-in reservation.');
+      }
+      const changed = await tx.reservation.updateMany({
+        where: { id, status: 'CONFIRMED', checkedOutAt: null },
+        data: { checkedOutAt: now },
+      });
+      if (!changed.count) throw new ApiException(409, 'CHECKOUT_NOT_ALLOWED', 'This reservation changed.');
+      await tx.reservationChangeRequest.updateMany({
+        where: { reservationId: id, status: 'PENDING' },
+        data: { status: 'EXPIRED', decidedAt: now },
+      });
+      await issueWaitlistOffers(tx, booking.roomId);
+      return toReservationDto({ ...booking, checkedOutAt: now });
+    });
   }
 
   async checkIn(user: AuthUser, reservationId: string, roomCode: string, token?: string) {
@@ -796,7 +852,7 @@ export class ReservationsService implements OnModuleInit, OnModuleDestroy {
         const conflicts = await transaction.classSchedule.count({
           where: { roomId: request.roomId, startsAt: { lt: request.endsAt }, endsAt: { gt: request.startsAt } },
         });
-        if (conflicts) {
+        if (conflicts || await reservedByWorkflow(transaction, request.roomId, request.startsAt, request.endsAt)) {
           throw new ApiException(409, 'CLASS_SCHEDULE_CONFLICT',
             'This booking overlaps a class schedule and cannot be approved.');
         }
@@ -831,6 +887,7 @@ export class ReservationsService implements OnModuleInit, OnModuleDestroy {
         where: { id },
         include: reservationWithRoom,
       });
+      if (item.userId) await notify(transaction, item.userId, status, id, `reservation:${id}:${status}`);
       return toReservationDto(item);
     });
     // Notification failures must never roll back a committed reservation decision.

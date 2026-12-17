@@ -1,3 +1,5 @@
+import { RoomWorkflowsController } from '../src/reservations/room-workflows.controller.js';
+import { activeReservationOverlap } from '../src/common/active-reservation-overlap.js';
 import 'dotenv/config';
 import { issueCheckInToken } from '../src/common/check-in-token.js';
 import { ConfigService } from '@nestjs/config';
@@ -367,6 +369,108 @@ describe('Booking reliability with PostgreSQL', () => {
     } finally {
       vi.unstubAllEnvs();
     }
+  });
+
+  it('serializes a room block with bookings and allows adjacent intervals', async () => {
+    const workflows = new RoomWorkflowsController(prisma);
+    const file = {} as Express.Multer.File;
+    const results = await Promise.allSettled([
+      workflows.create(admin, room.id, { ...slot, reason: 'Maintenance' }),
+      reservations.create(user, { roomId: room.id, ...slot }, file),
+    ]);
+    expect(results.filter((result) => result.status === 'fulfilled')).toHaveLength(1);
+    const end = new Date(+endsAt + 3600000).toISOString();
+    await expect(workflows.create(admin, room.id, {
+      startsAt: slot.endsAt, endsAt: end, reason: 'Adjacent maintenance',
+    })).resolves.toMatchObject({ reason: 'Adjacent maintenance' });
+    const preview = await workflows.preview(room.id, slot);
+    expect(preview.blocks.length + preview.reservations.length).toBe(1);
+  });
+
+  it('offers the slot in FIFO order, preserves the hold, and claims it idempotently', async () => {
+    vi.stubEnv('WAITLIST_ENABLED', 'true');
+    const other = await prisma.user.create({
+      data: { email: `other-${room.id}@example.test`, passwordHash: 'unused' },
+    });
+    const student2 = { userId: other.id, email: other.email, role: 'STUDENT' as const };
+    const workflows = new RoomWorkflowsController(prisma);
+    try {
+      const original = await booking();
+      // Keep the original borrower separate from the two waitlisted students.
+      await prisma.reservation.update({ where: { id: original.id }, data: { userId: admin.userId } });
+      const first = await workflows.join(user, room.id, slot);
+      const second = await workflows.join(student2, room.id, slot);
+      await prisma.waitlistEntry.update({ where: { id: first.id }, data: { createdAt: new Date(Date.now() - 1000) } });
+      await prisma.reservation.update({ where: { id: original.id }, data: { status: 'CANCELLED' } });
+      const file = {} as Express.Multer.File;
+      await expect(reservations.create(student2, { roomId: room.id, ...slot }, file))
+        .rejects.toMatchObject({ response: { code: 'RESERVATION_CONFLICT' } });
+      const [offered, queued] = await Promise.all([
+        prisma.waitlistEntry.findUniqueOrThrow({ where: { id: first.id } }),
+        prisma.waitlistEntry.findUniqueOrThrow({ where: { id: second.id } }),
+      ]);
+      expect(offered.offerExpiresAt).toBeInstanceOf(Date);
+      expect(queued.offerExpiresAt).toBeNull();
+      expect((await workflows.inbox(student2)).items.every((item) => item.targetId !== first.id)).toBe(true);
+      const inbox = await workflows.inbox(user);
+      const notification = inbox.items.find((item) => item.targetId === first.id)!;
+      expect(notification.kind).toBe('WAITLIST_OFFER');
+      await workflows.read(student2, notification.id);
+      expect((await workflows.inbox(user)).unread).toBe(inbox.unread);
+      await workflows.read(user, notification.id);
+      expect((await workflows.inbox(user)).unread).toBe(inbox.unread - 1);
+      const claims = await Promise.all([
+        reservations.create(user, { roomId: room.id, offerId: first.id, ...slot }, file),
+        reservations.create(user, { roomId: room.id, offerId: first.id, ...slot }, file),
+      ]);
+      expect(claims[0]).toMatchObject({ id: claims[1].id, status: 'PENDING' });
+      await reservations.decide(admin, claims[0].id, 'CONFIRMED');
+      expect((await workflows.inbox(user)).items).toContainEqual(
+        expect.objectContaining({ targetId: claims[0].id, kind: 'CONFIRMED' }),
+      );
+    } finally {
+      vi.unstubAllEnvs();
+      await prisma.user.delete({ where: { id: other.id } });
+    }
+  });
+
+  it('offers an expired hold to the next eligible student', async () => {
+    vi.stubEnv('WAITLIST_ENABLED', 'true');
+    try {
+      const workflows = new RoomWorkflowsController(prisma);
+      await prisma.waitlistEntry.create({ data: {
+        userId: user.userId, roomId: room.id, ...slot, offerExpiresAt: new Date(Date.now() - 1000),
+      } });
+      const next = await prisma.waitlistEntry.create({ data: { userId: user.userId, roomId: room.id, ...slot } });
+      const maintenance = reservations as unknown as { maintain(): Promise<void> };
+      await maintenance.maintain();
+      expect((await workflows.waitlist(user)).items).toContainEqual(
+        expect.objectContaining({ id: next.id, state: 'OFFERED' }),
+      );
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it.each([-60_000, 60_000])('releases occupancy exactly once when checkout occurs around the start (%s)', async (offset) => {
+    const now = Date.now();
+    const record = await prisma.reservation.create({ data: {
+      userId: user.userId, roomId: room.id, status: 'CONFIRMED',
+      startsAt: new Date(now + offset), endsAt: new Date(now + 3600000),
+      checkedInAt: new Date(now - 60000),
+    } });
+    await expect(reservations.checkout({ ...user, userId: admin.userId }, record.id))
+      .rejects.toMatchObject({ status: 404 });
+    const [first, second] = await Promise.all([
+      reservations.checkout(user, record.id), reservations.checkout(user, record.id),
+    ]);
+    expect(first.checkedOutAt).toBe(second.checkedOutAt);
+    expect(first.endsAt).toBe(record.endsAt.toISOString());
+    expect(await prisma.reservation.count({
+      where: { id: record.id, ...activeReservationOverlap(new Date(first.checkedOutAt!), record.endsAt) },
+    })).toBe(0);
+    expect((await reservations.minePaged(user, { status: 'HISTORY' })).items)
+      .toEqual(expect.arrayContaining([expect.objectContaining({ id: record.id })]));
   });
 
   it('detaches old no-show documents and retries an interrupted orphan sweep', async () => {

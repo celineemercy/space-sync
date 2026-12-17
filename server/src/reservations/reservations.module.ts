@@ -1,3 +1,4 @@
+import { RoomWorkflowsController } from './room-workflows.controller.js';
 import { ChangesController } from './changes.controller.js';
 import { ChangesService } from './changes.service.js';
 import { IssuesController } from './issues.controller.js';
@@ -19,6 +20,7 @@ import { RoomsModule } from '../rooms/rooms.module.js';
   controllers: [ReservationsController, AdminController,
     ChangesController,
     IssuesController,
+    RoomWorkflowsController,
   ],
   providers: [
     ReservationsService,

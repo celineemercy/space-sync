@@ -1,3 +1,4 @@
+import { blockOverlap, offerOverlap, occupiedEnd } from '../common/room-workflows.js';
 import { ApiException } from '../common/api-exception.js';
 import {
   campusDate,
@@ -35,6 +36,8 @@ export class AvailabilityService {
             })),
           }
         : {}),
+      blocks: { none: blockOverlap(startsAt, endsAt) },
+      waitlist: { none: offerOverlap(startsAt, endsAt) },
       classSchedules: {
         none: { startsAt: { lt: endsAt }, endsAt: { gt: startsAt } },
       },
@@ -117,6 +120,8 @@ export class AvailabilityService {
         },
         include: {
           ...roomSummaryInclude,
+          blocks: { where: blockOverlap(opening, closing) },
+          waitlist: { where: offerOverlap(opening, closing) },
           classSchedules: {
             where: { startsAt: { lt: closing }, endsAt: { gt: opening } },
           },
@@ -133,7 +138,7 @@ export class AvailabilityService {
       const timeSuggestions: typeof suggestions = [];
       for (const room of timeRooms) {
         const duration = +endsAt - +startsAt;
-        const blocked = [...room.classSchedules, ...room.reservations];
+        const blocked = [...room.classSchedules, ...room.reservations.map(occupiedEnd), ...(room.blocks ?? []), ...(room.waitlist ?? [])];
         const candidates: number[] = [];
         for (let ms = +opening; ms + duration <= +closing; ms += 15 * 60000) {
           if (

@@ -1,3 +1,4 @@
+import { blockOverlap, offerOverlap, occupiedEnd } from '../common/room-workflows.js';
 import { Injectable, Logger, Optional } from '@nestjs/common';
 import { unlink } from 'node:fs/promises';
 import type { AuthUser } from '../auth/auth-user.js';
@@ -1006,7 +1007,7 @@ export class RoomsService {
     const day = campusDay(date);
     const now = new Date();
     const overlap = { roomId, startsAt: { lt: day.endsAt }, endsAt: { gt: day.startsAt } };
-    const [room, classes, reservations] = await Promise.all([
+    const [room, classes, reservations, blocks, offers] = await Promise.all([
       this.prisma.room.findUnique({ where: { id: roomId }, select: { id: true } }),
       this.prisma.classSchedule.findMany({
         where: overlap,
@@ -1024,13 +1025,21 @@ export class RoomsService {
             },
           ],
         },
-        select: { id: true, startsAt: true, endsAt: true, status: true },
+        select: { id: true, startsAt: true, endsAt: true, status: true, checkedOutAt: true },
+      }),
+      this.prisma.roomBlock?.findMany({
+        where: { roomId, ...blockOverlap(day.startsAt, day.endsAt) },
+        select: { id: true, startsAt: true, endsAt: true },
+      }),
+      this.prisma.waitlistEntry?.findMany({
+        where: { roomId, ...offerOverlap(day.startsAt, day.endsAt) },
+        select: { id: true, startsAt: true, endsAt: true },
       }),
     ]);
     if (!room) throw new ApiException(404, 'ROOM_NOT_FOUND', 'The requested room does not exist.');
     const entry = (
       item: { id: string; startsAt: Date; endsAt: Date },
-      kind: 'class' | 'reservation' | 'pending',
+      kind: 'class' | 'reservation' | 'pending' | 'block' | 'offer',
     ) => ({
       id: item.id,
       kind,
@@ -1042,7 +1051,9 @@ export class RoomsService {
       timeZone: campusTimeZone(),
       items: [
         ...classes.map((item) => entry(item, 'class')),
-        ...reservations.map((item) =>
+        ...(blocks ?? []).map((item) => entry(item, 'block')),
+        ...(offers ?? []).map((item) => entry(item, 'offer')),
+        ...reservations.map(occupiedEnd).filter((item) => item.endsAt > day.startsAt && item.endsAt > item.startsAt).map((item) =>
           entry(
             item,
             item.status === ReservationStatus.PENDING ? 'pending' : 'reservation',
@@ -1074,7 +1085,7 @@ export class RoomsService {
     const days = dates.map((date) => campusDay(date));
     const end = days[days.length - 1].endsAt;
     const overlap = { roomId, startsAt: { lt: end }, endsAt: { gt: first.startsAt } };
-    const [room, classes, reservations] = await Promise.all([
+    const [room, classes, reservations, blocks, offers] = await Promise.all([
       this.prisma.room.findUnique({ where: { id: roomId }, select: { id: true } }),
       this.prisma.classSchedule.findMany({
         where: overlap,
@@ -1092,16 +1103,24 @@ export class RoomsService {
             },
           ],
         },
-        select: { id: true, startsAt: true, endsAt: true, status: true },
+        select: { id: true, startsAt: true, endsAt: true, status: true, checkedOutAt: true },
+      }),
+      this.prisma.roomBlock?.findMany({
+        where: { roomId, ...blockOverlap(first.startsAt, end) },
+        select: { id: true, startsAt: true, endsAt: true },
+      }),
+      this.prisma.waitlistEntry?.findMany({
+        where: { roomId, ...offerOverlap(first.startsAt, end) },
+        select: { id: true, startsAt: true, endsAt: true },
       }),
     ]);
     if (!room) throw new ApiException(404, 'ROOM_NOT_FOUND', 'The requested room does not exist.');
     return days.map((day) => {
       const inDay = (item: { startsAt: Date; endsAt: Date }) =>
-        item.startsAt < day.endsAt && item.endsAt > day.startsAt;
+        item.startsAt < day.endsAt && item.endsAt > day.startsAt && item.endsAt > item.startsAt;
       const entry = (
         item: { id: string; startsAt: Date; endsAt: Date },
-        kind: 'class' | 'reservation' | 'pending',
+        kind: 'class' | 'reservation' | 'pending' | 'block' | 'offer',
       ) => ({
         id: item.id,
         kind,
@@ -1113,7 +1132,10 @@ export class RoomsService {
         timeZone: campusTimeZone(),
         items: [
           ...classes.filter(inDay).map((item) => entry(item, 'class')),
+          ...(blocks ?? []).filter(inDay).map((item) => entry(item, 'block')),
+          ...(offers ?? []).filter(inDay).map((item) => entry(item, 'offer')),
           ...reservations
+            .map(occupiedEnd)
             .filter(inDay)
             .map((item) =>
               entry(

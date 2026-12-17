@@ -218,7 +218,7 @@ describe('Booking boundary dates, long bookings, and pending expiry', () => {
     );
     expect(overlap).toEqual({
       OR: [
-        { status: 'CONFIRMED' },
+        { status: 'CONFIRMED', OR: [{ checkedOutAt: null }, { checkedOutAt: { gt: new Date('2026-12-14T09:00:00.000Z') } }] },
         { status: 'PENDING', pendingExpiresAt: { gt: now } },
       ],
       startsAt: { lt: new Date('2026-12-14T10:00:00.000Z') },

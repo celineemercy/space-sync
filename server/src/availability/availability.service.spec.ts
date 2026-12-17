@@ -16,7 +16,7 @@ describe('pending slot blocking', () => {
           reservations: { none: activeReservationOverlap(startsAt, endsAt) },
         }) }));
         expect(activeReservationOverlap(startsAt, endsAt)).toEqual({
-          OR: [{ status: 'CONFIRMED' }, { status: 'PENDING', pendingExpiresAt: { gt: new Date(now) } }],
+          OR: [{ status: 'CONFIRMED', OR: [{ checkedOutAt: null }, { checkedOutAt: { gt: startsAt } }] }, { status: 'PENDING', pendingExpiresAt: { gt: new Date(now) } }],
           startsAt: { lt: endsAt }, endsAt: { gt: startsAt },
         });
       } finally { vi.useRealTimers(); }

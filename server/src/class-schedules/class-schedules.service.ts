@@ -1,3 +1,4 @@
+import { reservedByWorkflow } from '../common/room-workflows.js';
 import { Injectable } from '@nestjs/common';
 import { ApiException } from '../common/api-exception.js';
 import { activeReservationOverlap } from '../common/active-reservation-overlap.js';
@@ -141,7 +142,10 @@ export class ClassSchedulesService {
         },
       });
 
-      if (affectedReservations) {
+      const workflow = await Promise.all(occurrences.map((slot) =>
+        reservedByWorkflow(tx, slot.roomId, slot.startsAt, slot.endsAt),
+      ));
+      if (affectedReservations || workflow.some(Boolean)) {
         throw new ApiException(409, 'RESERVATION_CONFLICT',
           'This class schedule overlaps an active student booking. Choose another room or time.');
       }
@@ -195,7 +199,7 @@ export class ClassSchedulesService {
       const reservationConflict = await tx.reservation.count({
         where: { roomId: nextRoomId, ...activeReservationOverlap(startsAt, endsAt) },
       });
-      if (reservationConflict) {
+      if (await reservedByWorkflow(tx, nextRoomId, startsAt, endsAt) || reservationConflict) {
         throw new ApiException(409, 'RESERVATION_CONFLICT',
           'This class schedule overlaps an active student booking. Choose another room or time.');
       }
@@ -350,7 +354,10 @@ export class ClassSchedulesService {
         },
       });
 
-      if (affectedReservations) {
+      const workflow = await Promise.all(occurrences.map((slot) =>
+        reservedByWorkflow(tx, slot.roomId, slot.startsAt, slot.endsAt),
+      ));
+      if (affectedReservations || workflow.some(Boolean)) {
         throw new ApiException(409, 'RESERVATION_CONFLICT',
           'This class schedule overlaps an active student booking. Choose another room or time.');
       }

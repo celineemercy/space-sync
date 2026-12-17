@@ -23,7 +23,7 @@ it('combines classes, confirmed reservations, and pending holds by campus day wi
         { status: 'PENDING', endsAt: { gt: expect.any(Date) }, pendingExpiresAt: { gt: expect.any(Date) } },
       ],
     },
-    select: { id: true, startsAt: true, endsAt: true, status: true },
+    select: { id: true, startsAt: true, endsAt: true, status: true, checkedOutAt: true },
   });
 });
 it('returns every overlapping entry beyond the former query cap for day and week', async () => {

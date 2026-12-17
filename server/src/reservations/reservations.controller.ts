@@ -229,6 +229,11 @@ export class ReservationsController {
     return this.reservations.checkIn(user, reservationId, body.roomCode, body.checkInToken);
   }
 
+  @Post(':reservationId/check-out')
+  checkout(@CurrentUser() user: AuthUser, @Param('reservationId') id: string) {
+    return this.reservations.checkout(user, id);
+  }
+
   @Patch(':reservationId/cancel')
   cancel(
     @CurrentUser() user: AuthUser,

@@ -1,3 +1,4 @@
+import { notify, reservedByWorkflow } from '../common/room-workflows.js';
 import { Injectable, Logger } from '@nestjs/common';
 import { unlink } from 'node:fs/promises';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -136,7 +137,7 @@ export class ChangesService {
         },
       }),
     ]);
-    if (classes || reservations)
+    if (classes || reservations || await reservedByWorkflow(tx, roomId, startsAt, endsAt))
       throw new ApiException(
         409,
         'RESERVATION_CONFLICT',
@@ -356,6 +357,9 @@ export class ChangesService {
             decidedById: user.userId,
           },
         });
+      }
+      if (action !== 'WITHDRAWN') {
+        await notify(tx, r.userId, `CHANGE_${action}`, r.id, `change:${changeId}:${action}`);
       }
       await tx.reservationChangeRequest.update({
         where: { id: changeId },

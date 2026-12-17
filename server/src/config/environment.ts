@@ -27,6 +27,7 @@ const environmentSchema = z.object({
   ),
   REDIS_PASSWORD: optionalString,
   CHECK_IN_QR_SECRET: z.preprocess(emptyToUndefined, z.string().min(32).optional()),
+  WAITLIST_ENABLED: optionalBooleanString,
   CHECK_IN_QR_REQUIRED: optionalBooleanString,
   JWT_SECRET: z.string().min(32),
   JWT_EXPIRES_IN: z
