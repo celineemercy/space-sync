@@ -37,6 +37,9 @@ model User {
   pushTokenExpiresAt DateTime?
   createdAt          DateTime      @default(now())
   updatedAt          DateTime      @updatedAt
+  notifications      InboxNotification[]
+  waitlist           WaitlistEntry[]
+  roomBlocks         RoomBlock[]
   reservations       Reservation[]
   decisions          Reservation[] @relation("ReservationDecision")
   webSessions        WebSession[]
@@ -77,6 +80,8 @@ model Room {
   changeRequests ReservationChangeRequest[]
   facilityIssues FacilityIssue[]
   classSchedules ClassSchedule[]
+  blocks         RoomBlock[]
+  waitlist       WaitlistEntry[]
   reservations   Reservation[]
 
   @@index([capacity])
@@ -137,6 +142,8 @@ model Reservation {
   status      ReservationStatus @default(PENDING)
   cancelledAt DateTime?
   checkedInAt DateTime?
+  checkedOutAt DateTime?
+  claimedOffer WaitlistEntry?
   noShowAt    DateTime?
   createdAt   DateTime          @default(now())
   updatedAt   DateTime          @updatedAt
@@ -234,4 +241,48 @@ model FacilityIssueUpdate {
   issue FacilityIssue @relation(fields: [issueId], references: [id], onDelete: Cascade)
   actor User @relation(fields: [actorId], references: [id], onDelete: Restrict)
   @@index([issueId, createdAt])
+}
+
+
+model RoomBlock {
+  id String @id @default(cuid())
+  roomId String
+  creatorId String
+  startsAt DateTime
+  endsAt DateTime
+  reason String
+  cancelledAt DateTime?
+  room Room @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  creator User @relation(fields: [creatorId], references: [id], onDelete: Restrict)
+  @@index([roomId, startsAt, endsAt, cancelledAt])
+}
+
+model WaitlistEntry {
+  id String @id @default(cuid())
+  userId String
+  roomId String
+  startsAt DateTime
+  endsAt DateTime
+  createdAt DateTime @default(now())
+  offerExpiresAt DateTime?
+  withdrawnAt DateTime?
+  reservationId String? @unique
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  room Room @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  reservation Reservation? @relation(fields: [reservationId], references: [id], onDelete: Cascade)
+  @@index([roomId, startsAt, endsAt, offerExpiresAt])
+  @@index([userId, createdAt])
+}
+
+model InboxNotification {
+  id String @id @default(cuid())
+  userId String
+  kind String
+  targetId String
+  eventKey String @unique
+  createdAt DateTime @default(now())
+  readAt DateTime?
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@index([userId, createdAt, id])
+  @@index([userId, readAt])
 }
