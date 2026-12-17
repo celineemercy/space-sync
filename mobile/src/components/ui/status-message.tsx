@@ -2,6 +2,7 @@ import Ionicons from "@expo/vector-icons/Ionicons";
 import { StyleSheet, Text, View } from "react-native";
 import { ApiClientError } from "@/lib/api";
 import { Radius, Spacing, Typography } from "@/constants/theme";
+import { useI18n } from "@/providers/language-provider";
 import { useTheme } from "@/providers/theme-provider";
 
 export function StatusMessage({ error }: { error: unknown }) {
@@ -36,6 +37,7 @@ export function StatusMessage({ error }: { error: unknown }) {
 
 export function OfflineBanner({ updatedAt }: { updatedAt?: string | null }) {
   const { colors } = useTheme();
+  const { t } = useI18n();
   return (
     <View
       style={[
@@ -53,7 +55,7 @@ export function OfflineBanner({ updatedAt }: { updatedAt?: string | null }) {
         style={styles.icon}
       />
       <Text style={[styles.offlineText, { color: colors.warning }]}>
-        Offline data
+        {t("offlineData")}
         {updatedAt
           ? ` · updated ${new Date(updatedAt).toLocaleString()}`
           : ""}

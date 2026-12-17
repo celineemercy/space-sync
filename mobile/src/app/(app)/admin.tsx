@@ -18,6 +18,7 @@ import { ConfirmationDialog } from "@/components/ui/confirmation-dialog";
 import { FormField } from "@/components/ui/form-field";
 import { Screen } from "@/components/ui/screen";
 import { StatusMessage } from "@/components/ui/status-message";
+import { LanguageSelector } from "@/components/ui/language-selector";
 import { ThemeSelector } from "@/components/ui/theme-selector";
 import {
   Radius,
@@ -680,6 +681,16 @@ export default function AdminScreen() {
                 {user.email}
               </Text>
               <AppButton
+                label="Review reservation changes"
+                variant="secondary"
+                onPress={() => router.push("/(app)/admin-changes")}
+              />
+              <AppButton
+                label="Facility issue reports"
+                variant="secondary"
+                onPress={() => router.push("/(app)/facility-issues")}
+              />
+              <AppButton
                 label="Manage admin accounts"
                 onPress={() => router.push("/(app)/admin-users")}
               />
@@ -693,6 +704,8 @@ export default function AdminScreen() {
             </View>
 
             <ThemeSelector />
+
+            <LanguageSelector />
 
             <View
               style={[

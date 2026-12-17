@@ -12,6 +12,7 @@ import { Screen } from "@/components/ui/screen";
 import { RoomCardSkeletonList } from "@/components/ui/skeleton";
 import { OfflineBanner, StatusMessage } from "@/components/ui/status-message";
 import { Radius, Shadows, Spacing, Typography } from "@/constants/theme";
+import { Alternatives } from "@/features/booking-tools/alternatives";
 import { useAvailabilitySearch, useRooms } from "@/features/rooms/queries";
 import {
   combineDateAndTime,
@@ -20,12 +21,14 @@ import {
   isValidRange,
   toCampusInstant,
 } from "@/lib/date-time";
+import { useI18n } from "@/providers/language-provider";
 import { useTheme } from "@/providers/theme-provider";
 import type { AvailabilityInput, Room } from "@/types/domain";
 
 export default function SearchScreen() {
   const router = useRouter();
   const { colors } = useTheme();
+  const { t } = useI18n();
   const [initial] = useState(defaultSearchRange);
   const [date, setDate] = useState(initial.date);
   const [startsAt, setStartsAt] = useState(initial.startsAt);
@@ -145,9 +148,9 @@ export default function SearchScreen() {
   return (
     <View style={[styles.page, { backgroundColor: colors.background }]}>
       <AppHeader
-        title="Find a room"
-        description="Search open campus spaces up to 30 days ahead"
-        actionLabel="Scan QR"
+        title={t("searchTitle")}
+        description={t("searchDescription")}
+        actionLabel={t("scanQr")}
         actionIcon="qr-code-outline"
         onAction={() => router.push("/(app)/scan")}
       />
@@ -439,11 +442,28 @@ export default function SearchScreen() {
             ]}
           >
             <Text style={[styles.emptyTitle, { color: colors.text }]}>
-              No rooms found
+              {t("noRoomsFound")}
             </Text>
             <Text style={[styles.emptyText, { color: colors.textMuted }]}>
-              Try another time, keyword, smaller capacity, or fewer facilities.
+              {t("noRoomsHint")}
             </Text>
+            {searchedInput ? (
+              <View style={{ marginTop: Spacing.sm, width: "100%" }}>
+                <Alternatives
+                  input={searchedInput}
+                  onSelect={(suggestion) =>
+                    router.push({
+                      pathname: "/(app)/room/[id]",
+                      params: {
+                        id: suggestion.room.id,
+                        startsAt: suggestion.startsAt,
+                        endsAt: suggestion.endsAt,
+                      },
+                    })
+                  }
+                />
+              </View>
+            ) : null}
           </View>
         ) : (
           visibleRooms.map((room) => (

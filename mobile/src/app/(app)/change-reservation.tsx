@@ -14,16 +14,18 @@ import { Alternatives } from "@/features/booking-tools/alternatives";
 import { reservationDocumentMime } from "@/features/reservations/document";
 import { reservationsRepository } from "@/features/reservations/repository";
 import { useAuth } from "@/providers/auth-provider";
+import { useTheme } from "@/providers/theme-provider";
 import {
   fromCampusInstant,
   toCampusInstant,
   combineDateAndTime,
   toCampusLabel,
 } from "@/lib/date-time";
-import { Colors, Spacing, Typography } from "@/constants/theme";
+import { Spacing, Typography } from "@/constants/theme";
 import type { Reservation } from "@/types/domain";
 export default function ChangeReservationScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
+  const { colors } = useTheme();
   const query = useReservation(id);
   return (
     <Screen>
@@ -34,7 +36,9 @@ export default function ChangeReservationScreen() {
         />
       ) : (
         <>
-          <Text>Hubungkan ke internet untuk memuat reservasi terbaru.</Text>
+          <Text style={{ ...Typography.body, color: colors.textSecondary }}>
+            Hubungkan ke internet untuk memuat reservasi terbaru.
+          </Text>
           {query.error ? <StatusMessage error={query.error} /> : null}
           <AppButton label="Muat ulang" onPress={() => void query.refetch()} />
         </>
@@ -44,6 +48,7 @@ export default function ChangeReservationScreen() {
 }
 function ChangeForm({ reservation: r }: { reservation: Reservation }) {
   const { accessToken, user } = useAuth();
+  const { colors } = useTheme();
   const client = useQueryClient();
   const router = useRouter();
   const rooms = useRooms();
@@ -111,14 +116,14 @@ function ChangeForm({ reservation: r }: { reservation: Reservation }) {
   ];
   return (
     <View style={{ gap: Spacing.md }}>
-      <Text style={{ ...Typography.headline, color: Colors.text }}>
+      <Text style={{ ...Typography.headline, color: colors.text }}>
         Ubah reservasi
       </Text>
-      <Text>
+      <Text style={{ ...Typography.body, color: colors.textSecondary }}>
         Semula: {r.room.code} · {toCampusLabel(r.startsAt)} –{" "}
         {toCampusLabel(r.endsAt)}
       </Text>
-      <Text>
+      <Text style={{ ...Typography.caption, color: colors.textMuted }}>
         {r.status === "PENDING"
           ? "Pengajuan akan diperbarui dan tetap menunggu persetujuan. Masa tunggu tidak diperpanjang."
           : "Reservasi lama tetap berlaku sampai admin menyetujui. Slot tujuan tetap terbuka."}
@@ -131,7 +136,7 @@ function ChangeForm({ reservation: r }: { reservation: Reservation }) {
         onStartChange={setStart}
         onEndChange={setEnd}
       />
-      <Text style={Typography.bodyStrong}>Fasilitas yang diperlukan</Text>
+      <Text style={{ ...Typography.bodyStrong, color: colors.text }}>Fasilitas yang diperlukan</Text>
       {facilities.map((f) => (
         <AppButton
           key={f.id}
@@ -146,7 +151,7 @@ function ChangeForm({ reservation: r }: { reservation: Reservation }) {
           }
         />
       ))}
-      <Text style={Typography.bodyStrong}>
+      <Text style={{ ...Typography.bodyStrong, color: colors.text }}>
         Pilih ruangan · minimal {r.expectedAttendees ?? 1} peserta
       </Text>
       {rooms.error ? <StatusMessage error={rooms.error} /> : null}
@@ -183,7 +188,7 @@ function ChangeForm({ reservation: r }: { reservation: Reservation }) {
           setEnd(fromCampusInstant(new Date(s.endsAt)));
         }}
       />
-      <Text>
+      <Text style={{ ...Typography.body, color: colors.textSecondary }}>
         Usulan:{" "}
         {(rooms.data?.rooms ?? []).find((room) => room.id === roomId)?.code ??
           r.room.code}{" "}
@@ -198,11 +203,11 @@ function ChangeForm({ reservation: r }: { reservation: Reservation }) {
         variant="secondary"
         onPress={() => void pick()}
       />
-      <Text>PDF, JPG, PNG · maksimum 10 MB.</Text>
+      <Text style={{ ...Typography.caption, color: colors.textMuted }}>PDF, JPG, PNG · maksimum 10 MB.</Text>
       {error || mutation.error ? (
         <StatusMessage error={error ?? mutation.error!} />
       ) : null}
-      {!eligible ? <Text>Reservasi ini sudah tidak dapat diubah.</Text> : null}
+      {!eligible ? <Text style={{ ...Typography.body, color: colors.danger }}>Reservasi ini sudah tidak dapat diubah.</Text> : null}
       <AppButton
         label={
           r.status === "PENDING"

@@ -1,5 +1,6 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { useMutation } from "@tanstack/react-query";
+import { useRouter } from "expo-router";
 import { useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { AppButton } from "@/components/ui/app-button";
@@ -8,18 +9,22 @@ import { ConfirmationDialog } from "@/components/ui/confirmation-dialog";
 import { FormField } from "@/components/ui/form-field";
 import { Screen } from "@/components/ui/screen";
 import { StatusMessage } from "@/components/ui/status-message";
+import { LanguageSelector } from "@/components/ui/language-selector";
 import { ThemeSelector } from "@/components/ui/theme-selector";
 import { Radius, Shadows, Spacing, Typography } from "@/constants/theme";
 import { authRepository } from "@/features/auth/repository";
 import { DecisionPushControl } from "@/features/notifications/decision-push-control";
 import { useAuth } from "@/providers/auth-provider";
+import { useI18n } from "@/providers/language-provider";
 import { useTheme } from "@/providers/theme-provider";
 import { useToast } from "@/providers/toast-provider";
 
 export default function ProfileScreen() {
+  const router = useRouter();
   const { user, accessToken, signOut, isSigningOut, updateAccessToken } =
     useAuth();
   const { colors } = useTheme();
+  const { t } = useI18n();
   const { showToast } = useToast();
   const [confirmSignOut, setConfirmSignOut] = useState(false);
   const [error, setError] = useState<Error | null>(null);
@@ -32,7 +37,7 @@ export default function ProfileScreen() {
   );
 
   const isAdmin = user?.role === "ADMIN";
-  const minPasswordLen = isAdmin ? 12 : 8;
+  const minPasswordLen = isAdmin ? 12 : 10;
 
   const changePasswordMutation = useMutation({
     mutationFn: () =>
@@ -42,7 +47,11 @@ export default function ProfileScreen() {
       ),
     onSuccess: async (result) => {
       if (result.accessToken) {
-        await updateAccessToken?.(result.accessToken);
+        if (result.refreshToken !== undefined) {
+          await updateAccessToken?.(result.accessToken, result.refreshToken);
+        } else {
+          await updateAccessToken?.(result.accessToken);
+        }
       }
       setCurrentPassword("");
       setNewPassword("");
@@ -95,8 +104,8 @@ export default function ProfileScreen() {
   return (
     <View style={[styles.page, { backgroundColor: colors.background }]}>
       <AppHeader
-        title="Profile"
-        description="Account details, appearance, and notifications"
+        title={t("profileTitle")}
+        description={t("profileDescription")}
       />
       <Screen bottomInset={false} contentContainerStyle={styles.content}>
         <View
@@ -121,7 +130,7 @@ export default function ProfileScreen() {
             </View>
             <View style={styles.flex}>
               <Text style={[styles.name, { color: colors.text }]}>
-                {isAdmin ? "Administrator account" : "Student account"}
+                {isAdmin ? t("adminAccount") : t("studentAccount")}
               </Text>
               <Text
                 selectable
@@ -134,7 +143,7 @@ export default function ProfileScreen() {
           <View style={[styles.divider, { backgroundColor: colors.border }]} />
           <View style={styles.metaRow}>
             <Text style={[styles.label, { color: colors.textMuted }]}>
-              Role
+              {t("roleLabel")}
             </Text>
             <View
               style={[
@@ -143,7 +152,7 @@ export default function ProfileScreen() {
               ]}
             >
               <Text style={[styles.roleText, { color: colors.primary }]}>
-                {isAdmin ? "Administrator" : "Student"}
+                {isAdmin ? t("adminRole") : t("studentRole")}
               </Text>
             </View>
           </View>
@@ -151,7 +160,17 @@ export default function ProfileScreen() {
 
         <ThemeSelector />
 
+        <LanguageSelector />
+
         <DecisionPushControl />
+
+        {!isAdmin ? (
+          <AppButton
+            label={t("myReports")}
+            variant="secondary"
+            onPress={() => router.push("/(app)/facility-issues")}
+          />
+        ) : null}
 
         <View
           style={[
@@ -161,14 +180,13 @@ export default function ProfileScreen() {
           ]}
         >
           <Text style={[styles.name, { color: colors.text }]}>
-            Change password
+            {t("changePasswordTitle")}
           </Text>
           <Text style={[styles.hint, { color: colors.textMuted }]}>
-            Use at least {minPasswordLen} characters. Other active sessions will
-            be signed out.
+            {t("changePasswordHint", { min: minPasswordLen })}
           </Text>
           <FormField
-            label="Current password"
+            label={t("currentPassword")}
             value={currentPassword}
             onChangeText={(value) => {
               setPasswordFormError(null);
@@ -179,7 +197,7 @@ export default function ProfileScreen() {
             autoCorrect={false}
           />
           <FormField
-            label="New password"
+            label={t("newPassword")}
             value={newPassword}
             onChangeText={(value) => {
               setPasswordFormError(null);
@@ -188,10 +206,10 @@ export default function ProfileScreen() {
             secureTextEntry
             autoCapitalize="none"
             autoCorrect={false}
-            placeholder={`At least ${minPasswordLen} characters`}
+            placeholder={t("atLeastChars", { min: minPasswordLen })}
           />
           <FormField
-            label="Confirm new password"
+            label={t("confirmNewPassword")}
             value={confirmPassword}
             onChangeText={(value) => {
               setPasswordFormError(null);
@@ -208,26 +226,26 @@ export default function ProfileScreen() {
             <StatusMessage error={changePasswordMutation.error} />
           ) : null}
           <AppButton
-            label="Update password"
+            label={t("updatePassword")}
             loading={changePasswordMutation.isPending}
-            loadingLabel="Updating..."
+            loadingLabel={t("updating")}
             onPress={handleChangePassword}
           />
         </View>
 
         {error ? <StatusMessage error={error} /> : null}
         <AppButton
-          label="Sign out"
+          label={t("signOut")}
           variant="danger"
           onPress={() => setConfirmSignOut(true)}
         />
       </Screen>
       <ConfirmationDialog
         visible={confirmSignOut}
-        title="Sign out of space-sync?"
-        description="You will need to sign in again to manage your reservations."
-        confirmLabel="Sign out"
-        cancelLabel="Stay signed in"
+        title={t("signOutTitle")}
+        description={t("signOutDescription")}
+        confirmLabel={t("signOut")}
+        cancelLabel={t("staySignedIn")}
         tone="danger"
         loading={isSigningOut}
         error={error}

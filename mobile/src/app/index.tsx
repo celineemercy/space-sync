@@ -1,10 +1,11 @@
 import { Redirect } from "expo-router";
 import { ActivityIndicator, StyleSheet, View } from "react-native";
 import { AuthGateScreen } from "@/components/auth/auth-gate-screen";
-import { Colors } from "@/constants/theme";
 import { useAuth } from "@/providers/auth-provider";
+import { useTheme } from "@/providers/theme-provider";
 
 export default function IndexRoute() {
+  const { colors } = useTheme();
   const {
     isAuthenticated,
     user,
@@ -19,8 +20,8 @@ export default function IndexRoute() {
 
   if (isRestoring) {
     return (
-      <View style={styles.center}>
-        <ActivityIndicator color={Colors.primary} size="large" />
+      <View style={[styles.center, { backgroundColor: colors.background }]}>
+        <ActivityIndicator color={colors.primary} size="large" />
       </View>
     );
   }

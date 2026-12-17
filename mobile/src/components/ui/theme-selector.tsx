@@ -7,20 +7,22 @@ import {
   Typography,
   type ThemeMode,
 } from "@/constants/theme";
+import { useI18n } from "@/providers/language-provider";
 import { useTheme } from "@/providers/theme-provider";
 
 const OPTIONS: {
   id: ThemeMode;
-  label: string;
+  labelKey: "themeSystem" | "themeLight" | "themeDark";
   icon: keyof typeof Ionicons.glyphMap;
 }[] = [
-  { id: "system", label: "System", icon: "phone-portrait-outline" },
-  { id: "light", label: "Light", icon: "sunny-outline" },
-  { id: "dark", label: "Dark", icon: "moon-outline" },
+  { id: "system", labelKey: "themeSystem", icon: "phone-portrait-outline" },
+  { id: "light", labelKey: "themeLight", icon: "sunny-outline" },
+  { id: "dark", labelKey: "themeDark", icon: "moon-outline" },
 ];
 
 export function ThemeSelector() {
   const { mode, setMode, colors } = useTheme();
+  const { t } = useI18n();
 
   return (
     <View
@@ -30,9 +32,11 @@ export function ThemeSelector() {
         { backgroundColor: colors.surface, borderColor: colors.border },
       ]}
     >
-      <Text style={[styles.title, { color: colors.text }]}>Appearance</Text>
+      <Text style={[styles.title, { color: colors.text }]}>
+        {t("appearanceTitle")}
+      </Text>
       <Text style={[styles.subtitle, { color: colors.textMuted }]}>
-        Choose light, dark, or match your device theme.
+        {t("appearanceSubtitle")}
       </Text>
       <View
         style={[styles.bar, { backgroundColor: colors.surfaceMuted }]}
@@ -41,11 +45,12 @@ export function ThemeSelector() {
       >
         {OPTIONS.map((option) => {
           const selected = mode === option.id;
+          const label = t(option.labelKey);
           return (
             <Pressable
               key={option.id}
               accessibilityRole="radio"
-              accessibilityLabel={`Theme ${option.label}`}
+              accessibilityLabel={`Theme ${label}`}
               accessibilityState={{ checked: selected }}
               onPress={() => setMode(option.id)}
               style={[
@@ -68,7 +73,7 @@ export function ThemeSelector() {
                   { color: selected ? colors.primary : colors.textMuted },
                 ]}
               >
-                {option.label}
+                {label}
               </Text>
             </Pressable>
           );

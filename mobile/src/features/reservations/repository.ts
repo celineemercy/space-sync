@@ -1,3 +1,4 @@
+import { Platform } from "react-native";
 import { apiRequest } from "@/lib/api";
 import { reservationDocumentMime } from "./document";
 import {
@@ -94,7 +95,18 @@ export const reservationsRepository: ReservationsRepository = {
     if (input.expectedAttendees !== undefined) {
       body.append("expectedAttendees", String(input.expectedAttendees));
     }
-    body.append("document", input.document.file ?? ({ uri: input.document.uri, name: input.document.name, type: mimeType } as unknown as Blob));
+    const nativeUri = input.document.uri.startsWith("/")
+      ? `file://${input.document.uri}`
+      : input.document.uri;
+    const uploadPart =
+      Platform.OS === "web" && input.document.file
+        ? input.document.file
+        : ({
+            uri: nativeUri,
+            name: input.document.name || "document",
+            type: mimeType,
+          } as unknown as Blob);
+    body.append("document", uploadPart);
     return apiRequest<Reservation>("/reservations", { method: "POST", body }, accessToken);
   },
   cancel: (reservationId, accessToken) =>

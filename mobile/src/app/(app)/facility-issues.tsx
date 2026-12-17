@@ -23,14 +23,16 @@ import { reservationDocumentMime } from "@/features/reservations/document";
 import { isOfflineError } from "@/features/reservations/use-cases";
 import { cachePrivateTools, readPrivateTools } from "@/storage/database";
 import { useAuth } from "@/providers/auth-provider";
+import { useTheme } from "@/providers/theme-provider";
 import { toCampusLabel } from "@/lib/date-time";
-import { Colors, Spacing, Typography } from "@/constants/theme";
+import { Radius, Spacing, Typography } from "@/constants/theme";
 export default function FacilityIssuesScreen() {
   const { roomId, roomName } = useLocalSearchParams<{
     roomId?: string;
     roomName?: string;
   }>();
   const { user, accessToken } = useAuth();
+  const { colors } = useTheme();
   const client = useQueryClient();
   const router = useRouter();
   const [description, setDescription] = useState("");
@@ -106,12 +108,12 @@ export default function FacilityIssuesScreen() {
   return (
     <Screen>
       <View style={{ gap: Spacing.md }}>
-        <Text style={Typography.headline}>
+        <Text style={[Typography.headline, { color: colors.text }]}>
           {user?.role === "ADMIN" ? "Laporan fasilitas" : "Laporan Saya"}
         </Text>
         {roomId && user?.role === "STUDENT" ? (
           <>
-            <Text style={Typography.title}>
+            <Text style={[Typography.title, { color: colors.text }]}>
               Laporkan masalah · {roomName || roomId}
             </Text>
             <FormField
@@ -137,7 +139,7 @@ export default function FacilityIssuesScreen() {
                 onPress={() => setPhoto(undefined)}
               />
             ) : null}
-            <Text>
+            <Text style={{ ...Typography.caption, color: colors.textMuted }}>
               Laporan diperiksa admin; ketersediaan ruangan tidak berubah
               otomatis.
             </Text>
@@ -169,7 +171,7 @@ export default function FacilityIssuesScreen() {
             />
           ))}
         </View>
-        {query.isLoading ? <Text>Memuat laporan...</Text> : null}
+        {query.isLoading ? <Text style={{ color: colors.textMuted }}>Memuat laporan...</Text> : null}
         {query.error ? <StatusMessage error={query.error} /> : null}
         {stale ? (
           <OfflineBanner updatedAt={query.data?.pages[0].updatedAt ?? null} />
@@ -186,7 +188,7 @@ export default function FacilityIssuesScreen() {
             <IssueCard key={issue.id} issue={issue} stale={Boolean(stale)} />
           ))}
         {query.data?.pages[0].items.length === 0 ? (
-          <Text>Belum ada laporan pada status ini.</Text>
+          <Text style={{ ...Typography.body, color: colors.textMuted }}>Belum ada laporan pada status ini.</Text>
         ) : null}
         {query.hasNextPage ? (
           <AppButton
@@ -201,6 +203,7 @@ export default function FacilityIssuesScreen() {
 }
 function IssueCard({ issue, stale }: { issue: FacilityIssue; stale: boolean }) {
   const { user, accessToken } = useAuth();
+  const { colors } = useTheme();
   const client = useQueryClient();
   const router = useRouter();
   const [note, setNote] = useState("");
@@ -218,17 +221,17 @@ function IssueCard({ issue, stale }: { issue: FacilityIssue; stale: boolean }) {
       style={{
         gap: Spacing.sm,
         padding: Spacing.md,
-        backgroundColor: Colors.surface,
+        backgroundColor: colors.surface,
         borderWidth: 1,
-        borderColor: Colors.border,
-        borderRadius: 12,
+        borderColor: colors.border,
+        borderRadius: Radius.md,
       }}
     >
-      <Text style={Typography.title}>
+      <Text style={[Typography.title, { color: colors.text }]}>
         {issue.room.code} · {issueLabels[issue.status]}
       </Text>
-      <Text>{issue.description}</Text>
-      <Text>{toCampusLabel(issue.createdAt)}</Text>
+      <Text style={{ ...Typography.body, color: colors.textSecondary }}>{issue.description}</Text>
+      <Text style={{ ...Typography.caption, color: colors.textMuted }}>{toCampusLabel(issue.createdAt)}</Text>
       {issue.photo ? (
         <AppButton
           label="Buka foto laporan"
@@ -245,7 +248,7 @@ function IssueCard({ issue, stale }: { issue: FacilityIssue; stale: boolean }) {
         />
       ) : null}
       {issue.updates.map((update) => (
-        <Text key={update.id}>
+        <Text key={update.id} style={{ ...Typography.caption, color: colors.textSecondary }}>
           {toCampusLabel(update.createdAt)} · {issueLabels[update.status]}
           {update.note ? `: ${update.note}` : ""}
         </Text>

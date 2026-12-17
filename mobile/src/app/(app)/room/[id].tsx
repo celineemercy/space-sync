@@ -22,6 +22,7 @@ import { FormField } from "@/components/ui/form-field";
 import { Screen } from "@/components/ui/screen";
 import { OfflineBanner, StatusMessage } from "@/components/ui/status-message";
 import { Radius, Shadows, Spacing, Typography } from "@/constants/theme";
+import { Alternatives } from "@/features/booking-tools/alternatives";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiRequest, ApiClientError } from "@/lib/api";
 import { useWaitlist } from "@/features/room-workflows/queries";
@@ -45,6 +46,7 @@ import {
 } from "@/lib/date-time";
 import { logRuntime } from "@/lib/runtime-log";
 import { useAuth } from "@/providers/auth-provider";
+import { useI18n } from "@/providers/language-provider";
 import { useTheme } from "@/providers/theme-provider";
 import { useToast } from "@/providers/toast-provider";
 import type { RoomImage } from "@/types/domain";
@@ -97,6 +99,7 @@ export default function RoomDetailScreen() {
     },
   });
   const { colors } = useTheme();
+  const { t } = useI18n();
   const { showToast } = useToast();
   const isAdmin = user?.role === "ADMIN";
   const roomId = first(params.id);
@@ -122,7 +125,7 @@ export default function RoomDetailScreen() {
   const [date, setDate] = useState(initial.date);
   const [startTime, setStartTime] = useState(initial.startsAt);
   const [endTime, setEndTime] = useState(initial.endsAt);
-  const [editingTime, setEditingTime] = useState(!hasValidPresetWindow);
+  const [editingTime, setEditingTime] = useState(!offerId);
   const [timeError, setTimeError] = useState<string | null>(null);
 
   const roomQuery = useRoom(roomId);
@@ -159,12 +162,14 @@ export default function RoomDetailScreen() {
     }
   }, [activePhotoIndex, carouselWidth, loadedGalleryCount]);
 
-  const computedStart = editingTime
-    ? toCampusInstant(combineDateAndTime(date, startTime))
-    : new Date(paramStartsAt);
-  const computedEnd = editingTime
-    ? toCampusInstant(combineDateAndTime(date, endTime))
-    : new Date(paramEndsAt);
+  const computedStart =
+    offerId && hasValidPresetWindow
+      ? new Date(paramStartsAt)
+      : toCampusInstant(combineDateAndTime(date, startTime));
+  const computedEnd =
+    offerId && hasValidPresetWindow
+      ? new Date(paramEndsAt)
+      : toCampusInstant(combineDateAndTime(date, endTime));
 
   const startsAtIso = Number.isFinite(computedStart.getTime())
     ? computedStart.toISOString()
@@ -268,6 +273,7 @@ export default function RoomDetailScreen() {
       setExpectedAttendees("");
       setDocumentError(null);
       setDetailsError(null);
+      setEditingTime(false);
       setDialog("success");
     } catch {
       logRuntime("warn", "booking_failed");
@@ -534,7 +540,20 @@ export default function RoomDetailScreen() {
           </View>
         </View>
 
-        <RoomScheduleSection roomId={roomId}
+        <RoomScheduleSection
+          roomId={roomId}
+          focusedDate={
+            hasValidPresetWindow && startsAtIso
+              ? new Date(Date.parse(startsAtIso) + 7 * 3_600_000)
+                  .toISOString()
+                  .slice(0, 10)
+              : undefined
+          }
+          focusedTimeRange={
+            hasValidPresetWindow && startsAtIso && endsAtIso
+              ? `${new Date(Date.parse(startsAtIso) + 7 * 3_600_000).toISOString().slice(11, 16)}–${new Date(Date.parse(endsAtIso) + 7 * 3_600_000).toISOString().slice(11, 16)} WIB`
+              : undefined
+          }
           onJoinWaitlist={!isAdmin && waitlist.data?.enabled && !offerId
             ? (startsAt, endsAt) => join.mutate({ roomId, startsAt, endsAt }) : undefined}
           joiningWaitlist={join.isPending}
@@ -630,11 +649,11 @@ export default function RoomDetailScreen() {
           >
             <View style={styles.bookingHeader}>
               <Text style={[styles.bookingTitle, { color: colors.text }]}>
-                Request this room
+                {t("requestRoomTitle")}
               </Text>
-              {hasValidPresetWindow && !editingTime && !offerId ? (
+              {!editingTime && !offerId ? (
                 <AppButton
-                  label="Change time"
+                  label={t("changeTime")}
                   variant="secondary"
                   size="sm"
                   onPress={() => setEditingTime(true)}
@@ -642,8 +661,7 @@ export default function RoomDetailScreen() {
               ) : null}
             </View>
             <Text style={[styles.helperText, { color: colors.textMuted }]}>
-              Choose a time slot (up to 30 days ahead, max 8 hours) and attach
-              your permission document.
+              {t("requestRoomHelper")}
             </Text>
 
             <Text style={[styles.stepLabel, { color: colors.primary }]}>
@@ -668,7 +686,11 @@ export default function RoomDetailScreen() {
               <View
                 style={[
                   styles.timeSummary,
-                  { backgroundColor: colors.primarySurface },
+                  {
+                    backgroundColor: colors.primarySurface,
+                    borderWidth: 1,
+                    borderColor: colors.primaryBorder,
+                  },
                 ]}
               >
                 <Text style={[styles.timeValue, { color: colors.text }]}>
@@ -719,7 +741,7 @@ export default function RoomDetailScreen() {
               3 · Permission document (required)
             </Text>
             <AppButton
-              label={document ? "Change document" : "Choose PDF or image"}
+              label={document ? t("changeDocument") : t("attachDocument")}
               variant="secondary"
               size="sm"
               onPress={() => void chooseDocument()}
@@ -760,7 +782,7 @@ export default function RoomDetailScreen() {
             ) : null}
 
             <AppButton
-              label="Review request"
+              label={t("reviewRequest")}
               disabled={
                 !document || purpose.trim().length < 3 || !expectedAttendees
               }
@@ -783,6 +805,26 @@ export default function RoomDetailScreen() {
                 setDialog("confirm");
               }}
             />
+            {reservation.error && startsAtIso && endsAtIso ? (
+              <Alternatives
+                input={{
+                  roomId: room.id,
+                  startsAt: startsAtIso,
+                  endsAt: endsAtIso,
+                  minCapacity: room.capacity,
+                }}
+                onSelect={(suggestion) =>
+                  router.push({
+                    pathname: "/(app)/room/[id]",
+                    params: {
+                      id: suggestion.room.id,
+                      startsAt: suggestion.startsAt,
+                      endsAt: suggestion.endsAt,
+                    },
+                  })
+                }
+              />
+            ) : null}
           </View>
         )}
 
@@ -794,13 +836,13 @@ export default function RoomDetailScreen() {
           ]}
         >
           <Text style={[styles.sectionTitle, { color: colors.text }]}>
-            About this room
+            {t("aboutRoom")}
           </Text>
           <Text style={[styles.description, { color: colors.textSecondary }]}>
             {room.description ?? "No description is available."}
           </Text>
           <Text style={[styles.label, { color: colors.textMuted }]}>
-            Facilities
+            {t("facilities")}
           </Text>
           <View
             style={styles.chips}
@@ -835,12 +877,25 @@ export default function RoomDetailScreen() {
             {saveRoom.error ? <StatusMessage error={saveRoom.error} /> : null}
             <AppButton
               disabled={savedRooms.isLoading}
-              label={isSaved ? "View saved rooms" : "Save room locally"}
+              label={isSaved ? t("viewSavedRooms") : t("saveRoom")}
               loading={saveRoom.isPending}
               onPress={() => void saveLocally()}
               variant="secondary"
               size="sm"
             />
+            {!isAdmin ? (
+              <AppButton
+                label={t("reportIssue")}
+                onPress={() =>
+                  router.push({
+                    pathname: "/(app)/facility-issues",
+                    params: { roomId: room.id, roomName: room.name },
+                  })
+                }
+                variant="secondary"
+                size="sm"
+              />
+            ) : null}
           </View>
         </View>
       </Screen>
@@ -863,7 +918,6 @@ export default function RoomDetailScreen() {
         error={dialog === "success" ? null : reservation.error}
         onClose={() => {
           setDialog(null);
-          reservation.reset();
         }}
         onConfirm={
           dialog === "success"

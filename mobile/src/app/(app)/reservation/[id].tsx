@@ -6,11 +6,12 @@ import { ConfirmationDialog } from "@/components/ui/confirmation-dialog";
 import { cancelReminder } from "@/features/reminders/reminders";
 import { apiRequest } from "@/lib/api";
 import { useAuth } from "@/providers/auth-provider";
+import { useTheme } from "@/providers/theme-provider";
 import { AppButton } from "@/components/ui/app-button";
 import { ErrorState, LoadingState } from "@/components/ui/async-state";
 import { Screen } from "@/components/ui/screen";
 import { OfflineBanner } from "@/components/ui/status-message";
-import { Colors, Spacing, Typography } from "@/constants/theme";
+import { Radius, Spacing, Typography } from "@/constants/theme";
 import { useReservation } from "@/features/reservations/queries";
 import { ChangeList } from "@/features/booking-tools/change-list";
 import { toCampusLabel } from "@/lib/date-time";
@@ -20,6 +21,7 @@ export default function ReservationDetailScreen() {
   const id = Array.isArray(params.id) ? (params.id[0] ?? "") : (params.id ?? "");
   const router = useRouter();
   const { accessToken } = useAuth();
+  const { colors } = useTheme();
   const query = useReservation(id);
   const client = useQueryClient();
   const [confirmCheckout, setConfirmCheckout] = useState(false);
@@ -67,9 +69,9 @@ export default function ReservationDetailScreen() {
         <ErrorState error={query.error} retrying={query.isFetching} onRetry={() => void query.refetch()} />
       ) :
         !reservation ? (
-        <Text style={styles.message}>This reservation is unavailable for this account.</Text>
+        <Text style={[styles.message, { color: colors.text }]}>This reservation is unavailable for this account.</Text>
       ) : (
-          <View style={styles.card}>
+          <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>
             {query.data?.stale ? (
             <OfflineBanner updatedAt={query.data.updatedAt} />
           ) : null}
@@ -89,34 +91,34 @@ export default function ReservationDetailScreen() {
             />
           ) : null}
           <ChangeList reservationId={reservation.id} />
-          <Text style={styles.eyebrow}>RESERVATION</Text>
-            <Text style={styles.title}>{reservation.room.name}</Text>
-            <Text style={styles.text}>Room {reservation.room.code} · {reservation.room.location}</Text>
-            <Text style={styles.text}>{toCampusLabel(reservation.startsAt)} to {" "}
+          <Text style={[styles.eyebrow, { color: colors.accent }]}>RESERVATION</Text>
+            <Text style={[styles.title, { color: colors.text }]}>{reservation.room.name}</Text>
+            <Text style={[styles.text, { color: colors.textSecondary }]}>Room {reservation.room.code} · {reservation.room.location}</Text>
+            <Text style={[styles.text, { color: colors.textSecondary }]}>{toCampusLabel(reservation.startsAt)} to {" "}
             {toCampusLabel(reservation.endsAt)}</Text>
             {reservation.purpose ? (
-            <Text style={styles.text}>Purpose: {reservation.purpose}</Text>
+            <Text style={[styles.text, { color: colors.textSecondary }]}>Purpose: {reservation.purpose}</Text>
           ) : null}
             {reservation.organization ? (
-            <Text style={styles.text}>Organization: {reservation.organization}</Text>
+            <Text style={[styles.text, { color: colors.textSecondary }]}>Organization: {reservation.organization}</Text>
           ) : null}
             {reservation.expectedAttendees != null ? (
-            <Text style={styles.text}>Attendees: {reservation.expectedAttendees} / {" "}
+            <Text style={[styles.text, { color: colors.textSecondary }]}>Attendees: {reservation.expectedAttendees} / {" "}
               {reservation.room.capacity}</Text>
           ) : null}
-            <Text style={styles.status}>Status: {reservation.checkedOutAt ? "checked out" : reservation.status.toLowerCase().replace("_", " ")}</Text>
+            <Text style={[styles.status, { color: colors.primary }]}>Status: {reservation.checkedOutAt ? "checked out" : reservation.status.toLowerCase().replace("_", " ")}</Text>
             {reservation.checkedInAt ? (
-              <Text style={styles.text}>Checked in: {toCampusLabel(reservation.checkedInAt)}</Text>
+              <Text style={[styles.text, { color: colors.textSecondary }]}>Checked in: {toCampusLabel(reservation.checkedInAt)}</Text>
             ) : null}
             {reservation.checkedOutAt ? (
-              <Text style={styles.text}>Checked out: {toCampusLabel(reservation.checkedOutAt)}</Text>
+              <Text style={[styles.text, { color: colors.textSecondary }]}>Checked out: {toCampusLabel(reservation.checkedOutAt)}</Text>
             ) : null}
             {!query.data?.stale && reservation.status === "CONFIRMED" && reservation.checkedInAt &&
               !reservation.checkedOutAt && nowMs < endMs ? (
               <AppButton label="Finish using room" onPress={() => { checkout.reset(); setConfirmCheckout(true); }} />
             ) : null}
             {showCheckInReminder ? (
-              <Text style={styles.text}>Check in from 15 minutes before until 15 minutes after the start time to keep this booking.</Text>
+              <Text style={[styles.text, { color: colors.textMuted }]}>Check in from 15 minutes before until 15 minutes after the start time to keep this booking.</Text>
             ) : null}
             {canCheckIn ? (
               <AppButton
@@ -130,7 +132,7 @@ export default function ReservationDetailScreen() {
               />
             ) : null}
             {reservation.status === "REJECTED" && reservation.rejectionReason ? (
-            <Text style={styles.text}>Reason: {reservation.rejectionReason}</Text>
+            <Text style={[styles.text, { color: colors.danger }]}>Reason: {reservation.rejectionReason}</Text>
           ) : null}
           </View>
         )}
@@ -144,11 +146,10 @@ export default function ReservationDetailScreen() {
 
 const styles = StyleSheet.create({
   content: { paddingTop: Spacing.xl },
-  card: { gap: Spacing.md, padding: Spacing.xl, backgroundColor: Colors.surface, borderWidth: 1, borderColor: Colors.border, borderRadius: 18,
-  },
-  eyebrow: { ...Typography.overline, color: Colors.accent },
-  title: { ...Typography.headline, color: Colors.text },
-  text: { ...Typography.body, color: Colors.text },
-  status: { ...Typography.bodyStrong, color: Colors.primary },
-  message: { ...Typography.body, color: Colors.text },
+  card: { gap: Spacing.md, padding: Spacing.xl, borderWidth: 1, borderRadius: Radius.lg },
+  eyebrow: { ...Typography.overline },
+  title: { ...Typography.headline },
+  text: { ...Typography.body },
+  status: { ...Typography.bodyStrong },
+  message: { ...Typography.body },
 });

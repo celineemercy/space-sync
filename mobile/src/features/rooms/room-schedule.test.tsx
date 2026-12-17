@@ -25,3 +25,20 @@ it("provides a retry when schedule loading fails", async () => {
   await fireEvent.press(screen.getByLabelText("Try again"));
   expect(mockRefetch).toHaveBeenCalledTimes(1);
 });
+
+it("focuses on the searched date with a read-only 7-day overview when focusedDate is provided", async () => {
+  const screen = await render(
+    <RoomScheduleSection
+      roomId="r"
+      focusedDate="2030-01-02"
+      focusedTimeRange="09:00–11:00 WIB"
+    />,
+  );
+  expect(screen.getByText("Room availability")).toBeTruthy();
+  expect(screen.getByText("Wednesday, Jan 2")).toBeTruthy();
+  expect(screen.getByText("Requested window · 09:00–11:00 WIB")).toBeTruthy();
+  expect(screen.getByText("7-day overview")).toBeTruthy();
+  expect(screen.getByText("No classes or confirmed bookings listed for this day.")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /Tue 1/i })).toBeNull();
+  expect(screen.queryByRole("button", { name: /Wed 2/i })).toBeNull();
+});

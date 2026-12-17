@@ -7,6 +7,7 @@ import { FormField } from "@/components/ui/form-field";
 import { StatusMessage } from "@/components/ui/status-message";
 import { Radius, Shadows, Spacing, Typography } from "@/constants/theme";
 import { useAuth } from "@/providers/auth-provider";
+import { useI18n } from "@/providers/language-provider";
 import { useTheme } from "@/providers/theme-provider";
 import type { User } from "@/types/domain";
 import type { LoginRole } from "./repository";
@@ -21,6 +22,7 @@ export function LoginForm({
 }) {
   const { signIn, sessionNotice } = useAuth();
   const { colors } = useTheme();
+  const { t } = useI18n();
   const isAdmin = role === "ADMIN";
   const {
     control,
@@ -57,7 +59,7 @@ export function LoginForm({
       ]}
     >
       <Text style={[styles.cardTitle, { color: colors.text }]}>
-        {isAdmin ? "Admin sign in" : "Sign in"}
+        {isAdmin ? t("adminSignInTitle") : t("signInTitle")}
       </Text>
       {sessionNotice ? (
         <StatusMessage error={new Error(sessionNotice)} />
@@ -67,7 +69,7 @@ export function LoginForm({
         name="email"
         render={({ field: { onBlur, onChange, value } }) => (
           <FormField
-            label="Email"
+            label={t("emailLabel")}
             value={value}
             onBlur={onBlur}
             onChangeText={onChange}
@@ -84,11 +86,11 @@ export function LoginForm({
         name="password"
         render={({ field: { onBlur, onChange, value } }) => (
           <FormField
-            label="Password"
+            label={t("passwordLabel")}
             value={value}
             onBlur={onBlur}
             onChangeText={onChange}
-            placeholder="Enter your password"
+            placeholder={t("passwordPlaceholder")}
             secureTextEntry
             autoComplete="password"
             error={errors.password?.message}
@@ -99,9 +101,9 @@ export function LoginForm({
         <StatusMessage error={new Error(errors.root.message)} />
       ) : null}
       <AppButton
-        label={isAdmin ? "Sign in as admin" : "Sign in"}
+        label={isAdmin ? t("signInAsAdminButton") : t("signInButton")}
         loading={isSubmitting}
-        loadingLabel="Signing in..."
+        loadingLabel={t("signingIn")}
         onPress={() => {
           void submit();
         }}

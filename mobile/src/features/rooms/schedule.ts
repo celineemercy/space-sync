@@ -51,13 +51,16 @@ export async function loadDailySchedule(roomId: string, date: string, token?: st
   }
 }
 
-async function fetchWeek(roomId: string, token?: string | null) {
+async function fetchWeek(roomId: string, token?: string | null, start?: string) {
   const path = `/rooms/${encodeURIComponent(roomId)}/schedule`;
+  const weekUrl = start ? `${path}/week?start=${encodeURIComponent(start)}` : `${path}/week`;
   try {
-    return await apiRequest<RoomSchedule[]>(`${path}/week`, {}, token);
+    return await apiRequest<RoomSchedule[]>(weekUrl, {}, token);
   } catch (error) {
     if (!(error instanceof ApiClientError) || error.statusCode !== 404) throw error;
-    const first = await apiRequest<RoomSchedule>(path, {}, token);
+    const first = start
+      ? await repository.fetch(roomId, start, token)
+      : await apiRequest<RoomSchedule>(path, {}, token);
     const rest = await Promise.all(datesFrom(first.date).slice(1).map((date) =>
       repository.fetch(roomId, date, token),
     ));
@@ -65,9 +68,9 @@ async function fetchWeek(roomId: string, token?: string | null) {
   }
 }
 
-export async function loadWeekSchedule(roomId: string, token?: string | null) {
+export async function loadWeekSchedule(roomId: string, token?: string | null, start?: string) {
   try {
-    const schedules = await fetchWeek(roomId, token);
+    const schedules = await fetchWeek(roomId, token, start);
     if (!Array.isArray(schedules) || schedules.length !== 7) {
       throw new Error("The room schedule response is incomplete.");
     }
@@ -81,7 +84,9 @@ export async function loadWeekSchedule(roomId: string, token?: string | null) {
     }
     const updatedAt = new Date().toISOString();
     const week = schedules.map((schedule) => ({ schedule, updatedAt, stale: false }));
-    await cacheRoomWeek(roomId, week).catch(() => logRuntime("warn", "schedule_cache_write_failed"));
+    if (!start) {
+      await cacheRoomWeek(roomId, week).catch(() => logRuntime("warn", "schedule_cache_write_failed"));
+    }
     return week;
   } catch (error) {
     if (error instanceof ApiClientError && ["NETWORK_ERROR", "NETWORK_TIMEOUT"].includes(error.code)) {

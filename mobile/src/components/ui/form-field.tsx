@@ -21,7 +21,7 @@ export function FormField({
   multiline,
   ...props
 }: Props) {
-  const { colors } = useTheme();
+  const { colors, resolvedScheme } = useTheme();
   const errorId = `${useId()}-error`;
   const [hidden, setHidden] = useState(Boolean(secureTextEntry));
   const showToggle = Boolean(secureTextEntry);
@@ -29,14 +29,25 @@ export function FormField({
   return (
     <View style={styles.wrapper}>
       <Text style={[styles.label, { color: colors.textSecondary }]}>
-        {label}
+        {label.includes("*")
+          ? label.split(/(\*)/).map((part, index) =>
+              part === "*" ? (
+                <Text key={index} style={{ color: colors.danger }}>
+                  *
+                </Text>
+              ) : (
+                part
+              ),
+            )
+          : label}
       </Text>
       <View
         style={[
           styles.inputWrap,
           {
             borderColor: error ? colors.danger : colors.borderStrong,
-            backgroundColor: colors.surface,
+            backgroundColor:
+              resolvedScheme === "dark" ? colors.background : colors.surface,
           },
           multiline && styles.multilineWrap,
         ]}

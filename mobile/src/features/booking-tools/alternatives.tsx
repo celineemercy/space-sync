@@ -6,14 +6,11 @@ import { AppButton } from "@/components/ui/app-button";
 
 import { StatusMessage } from "@/components/ui/status-message";
 
-import { Colors, Spacing, Typography } from "@/constants/theme";
-
+import { Radius, Spacing, Typography } from "@/constants/theme";
 import { useAuth } from "@/providers/auth-provider";
-
+import { useTheme } from "@/providers/theme-provider";
 import { toCampusLabel } from "@/lib/date-time";
-
 import type { AvailabilityInput } from "@/types/domain";
-
 import { bookingTools, type Suggestion } from "./repository";
 
 export function Alternatives({
@@ -24,6 +21,7 @@ export function Alternatives({
   onSelect: (suggestion: Suggestion) => void;
 }) {
   const { accessToken } = useAuth();
+  const { colors } = useTheme();
 
   const query = useMutation({
     mutationFn: () => bookingTools.alternatives(input, accessToken),
@@ -38,7 +36,7 @@ export function Alternatives({
         onPress={() => query.mutate()}
       />
 
-      <Text style={{ ...Typography.caption, color: Colors.textSecondary }}>
+      <Text style={{ ...Typography.caption, color: colors.textSecondary }}>
         Hari yang sama · waktu alternatif 08.00–20.00 · slot diperiksa ulang
         saat dikirim.
       </Text>
@@ -46,7 +44,7 @@ export function Alternatives({
       {query.error ? <StatusMessage error={query.error} /> : null}
 
       {query.data?.suggestions.length === 0 ? (
-        <Text>
+        <Text style={{ ...Typography.body, color: colors.textMuted }}>
           Tidak ada alternatif yang sesuai. Coba ubah tanggal atau kebutuhan.
         </Text>
       ) : null}
@@ -57,21 +55,21 @@ export function Alternatives({
           style={{
             padding: Spacing.md,
             gap: Spacing.sm,
-            backgroundColor: Colors.surface,
+            backgroundColor: colors.surface,
             borderWidth: 1,
-            borderColor: Colors.border,
-            borderRadius: 12,
+            borderColor: colors.border,
+            borderRadius: Radius.md,
           }}
         >
-          <Text style={{ ...Typography.bodyStrong, color: Colors.text }}>
+          <Text style={{ ...Typography.bodyStrong, color: colors.text }}>
             {s.room.code} · {s.room.name}
           </Text>
 
-          <Text>
+          <Text style={{ ...Typography.body, color: colors.textSecondary }}>
             {toCampusLabel(s.startsAt)} – {toCampusLabel(s.endsAt)}
           </Text>
 
-          <Text>
+          <Text style={{ ...Typography.caption, color: colors.textMuted }}>
             {s.kind === "ROOM"
               ? "Ruangan lain pada waktu yang sama"
               : "Waktu lain pada hari yang sama"}

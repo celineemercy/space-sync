@@ -2,11 +2,13 @@ import Ionicons from "@expo/vector-icons/Ionicons";
 import { Redirect, Tabs } from "expo-router";
 import { Spacing, Typography } from "@/constants/theme";
 import { useAuth } from "@/providers/auth-provider";
+import { useI18n } from "@/providers/language-provider";
 import { useTheme } from "@/providers/theme-provider";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 export default function TabsLayout() {
   const { user } = useAuth();
+  const { t } = useI18n();
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
   if (user?.role === "ADMIN") return <Redirect href="/(app)/admin" />;
@@ -30,8 +32,8 @@ export default function TabsLayout() {
       <Tabs.Screen
         name="search"
         options={{
-          title: "Find a room",
-          tabBarLabel: "Search",
+          title: t("searchTitle"),
+          tabBarLabel: t("tabSearch"),
           tabBarAccessibilityLabel: "Search rooms",
           tabBarIcon: ({ color, focused, size }) => (
             <Ionicons
@@ -45,8 +47,8 @@ export default function TabsLayout() {
       <Tabs.Screen
         name="saved"
         options={{
-          title: "Saved Rooms",
-          tabBarLabel: "Saved",
+          title: t("savedTitle"),
+          tabBarLabel: t("tabSaved"),
           tabBarAccessibilityLabel: "Saved rooms",
           tabBarIcon: ({ color, focused, size }) => (
             <Ionicons
@@ -61,7 +63,7 @@ export default function TabsLayout() {
         name="reservations"
         options={{
           title: "My Reservations",
-          tabBarLabel: "Bookings",
+          tabBarLabel: t("tabBookings"),
           tabBarAccessibilityLabel: "My reservations",
           tabBarIcon: ({ color, focused, size }) => (
             <Ionicons
@@ -75,8 +77,8 @@ export default function TabsLayout() {
       <Tabs.Screen
         name="profile"
         options={{
-          title: "Profile",
-          tabBarLabel: "Profile",
+          title: t("profileTitle"),
+          tabBarLabel: t("tabProfile"),
           tabBarAccessibilityLabel: "Profile and settings",
           tabBarIcon: ({ color, focused, size }) => (
             <Ionicons name={focused ? "person-circle" : "person-circle-outline"} size={size} color={String(color)} />

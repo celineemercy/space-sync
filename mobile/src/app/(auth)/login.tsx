@@ -6,16 +6,21 @@ import { Screen } from "@/components/ui/screen";
 import { Radius, Shadows, Spacing, Typography } from "@/constants/theme";
 import { LoginForm } from "@/features/auth/login-form";
 import { authRepository, type LoginRole } from "@/features/auth/repository";
+import { useI18n } from "@/providers/language-provider";
 import { useTheme } from "@/providers/theme-provider";
 
-const ROLE_OPTIONS: { value: LoginRole; label: string }[] = [
-  { value: "STUDENT", label: "Student" },
-  { value: "ADMIN", label: "Admin" },
+const ROLE_OPTIONS: {
+  value: LoginRole;
+  labelKey: "roleStudent" | "roleAdmin";
+}[] = [
+  { value: "STUDENT", labelKey: "roleStudent" },
+  { value: "ADMIN", labelKey: "roleAdmin" },
 ];
 
 export default function LoginScreen() {
   const router = useRouter();
   const { colors } = useTheme();
+  const { t } = useI18n();
   const [role, setRole] = useState<LoginRole>("STUDENT");
   const [canSetupAdmin, setCanSetupAdmin] = useState<boolean | null>(null);
 
@@ -57,7 +62,7 @@ export default function LoginScreen() {
         </View>
         <Text style={[styles.title, { color: colors.text }]}>space-sync</Text>
         <Text style={[styles.subtitle, { color: colors.textMuted }]}>
-          Campus room booking for students and administrators.
+          {t("loginSubtitle")}
         </Text>
       </View>
 
@@ -87,7 +92,7 @@ export default function LoginScreen() {
                   { color: selected ? "#FFFFFF" : colors.textMuted },
                 ]}
               >
-                {option.label}
+                {t(option.labelKey)}
               </Text>
             </Pressable>
           );
@@ -110,9 +115,9 @@ export default function LoginScreen() {
           style={styles.registerLink}
         >
           <Text style={[styles.registerText, { color: colors.textMuted }]}>
-            New to space-sync?{" "}
+            {t("newToApp")}{" "}
             <Text style={[styles.registerAction, { color: colors.primary }]}>
-              Create an account
+              {t("createAccount")}
             </Text>
           </Text>
         </Pressable>
@@ -123,15 +128,15 @@ export default function LoginScreen() {
           style={styles.registerLink}
         >
           <Text style={[styles.registerText, { color: colors.textMuted }]}>
-            No administrator account yet?{" "}
+            {t("noAdminYet")}{" "}
             <Text style={[styles.registerAction, { color: colors.primary }]}>
-              Set up first admin
+              {t("setupFirstAdmin")}
             </Text>
           </Text>
         </Pressable>
       ) : canSetupAdmin === false ? (
         <Text style={[styles.adminHint, { color: colors.textMuted }]}>
-          Need an admin account? Ask an existing administrator.
+          {t("adminHint")}
         </Text>
       ) : null}
     </Screen>

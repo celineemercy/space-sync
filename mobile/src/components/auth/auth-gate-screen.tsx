@@ -2,7 +2,8 @@ import { StyleSheet, Text, View } from "react-native";
 import { AppButton } from "@/components/ui/app-button";
 import { Screen } from "@/components/ui/screen";
 import { StatusMessage } from "@/components/ui/status-message";
-import { Colors, Radius, Spacing, Typography } from "@/constants/theme";
+import { Radius, Shadows, Spacing, Typography } from "@/constants/theme";
+import { useTheme } from "@/providers/theme-provider";
 
 type AuthGateScreenProps = {
   title: string;
@@ -21,10 +22,17 @@ export function AuthGateScreen({
   loadingLabel,
   onAction,
 }: AuthGateScreenProps) {
+  const { colors } = useTheme();
   return (
     <Screen contentContainerStyle={styles.container}>
-      <View style={styles.card}>
-        <Text style={styles.title}>{title}</Text>
+      <View
+        style={[
+          styles.card,
+          Shadows.card,
+          { backgroundColor: colors.surface, borderColor: colors.border },
+        ]}
+      >
+        <Text style={[styles.title, { color: colors.text }]}>{title}</Text>
         <StatusMessage error={new Error(message)} />
         <AppButton
           label={actionLabel}
@@ -44,10 +52,8 @@ const styles = StyleSheet.create({
     padding: Spacing.xl,
   },
   card: {
-    backgroundColor: Colors.surface,
     borderRadius: Radius.lg,
     borderWidth: 1,
-    borderColor: Colors.border,
     padding: Spacing.xl,
     gap: Spacing.lg,
     maxWidth: 440,
@@ -56,6 +62,5 @@ const styles = StyleSheet.create({
   },
   title: {
     ...Typography.title,
-    color: Colors.text,
   },
 });

@@ -12,20 +12,29 @@ import * as SplashScreen from "expo-splash-screen";
 import { useEffect } from "react";
 import { StatusBar } from "expo-status-bar";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
+import { BrandSplash } from "@/components/brand-splash";
+import { ErrorBoundary } from "@/components/error-boundary";
 import { Fonts } from "@/constants/theme";
 import { AppProviders } from "@/providers/app-providers";
+import { useAuth } from "@/providers/auth-provider";
 import { useTheme } from "@/providers/theme-provider";
 import { RuntimeDiagnostics } from "@/components/runtime-diagnostics";
 import "@/features/reminders/reminders";
 
 void SplashScreen.preventAutoHideAsync();
+try {
+  SplashScreen.setOptions({ duration: 350, fade: true });
+} catch {
+  /* setOptions may be unavailable on web or older native runtimes. */
+}
 
 function RootStack() {
   const { colors, resolvedScheme } = useTheme();
+  const { isRestoring } = useAuth();
   return (
     <>
       <RuntimeDiagnostics />
-      <StatusBar style={resolvedScheme === "dark" ? "light" : "dark"} />
+      <StatusBar style={isRestoring || resolvedScheme === "dark" ? "light" : "dark"} />
       <Stack
         screenOptions={{
           headerStyle: { backgroundColor: colors.surface },
@@ -39,6 +48,7 @@ function RootStack() {
         <Stack.Screen name="(auth)" options={{ headerShown: false }} />
         <Stack.Screen name="(app)" options={{ headerShown: false }} />
       </Stack>
+      <BrandSplash visible={isRestoring} />
     </>
   );
 }
@@ -61,9 +71,11 @@ export default function RootLayout() {
 
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
-      <AppProviders>
-        <RootStack />
-      </AppProviders>
+      <ErrorBoundary>
+        <AppProviders>
+          <RootStack />
+        </AppProviders>
+      </ErrorBoundary>
     </GestureHandlerRootView>
   );
 }

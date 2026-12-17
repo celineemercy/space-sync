@@ -20,12 +20,14 @@ import {
   useUpdateSavedRoom,
 } from "@/features/saved-rooms/queries";
 import { logRuntime } from "@/lib/runtime-log";
+import { useI18n } from "@/providers/language-provider";
 import { useTheme } from "@/providers/theme-provider";
 import { useToast } from "@/providers/toast-provider";
 
 export default function SavedRoomsScreen() {
   const router = useRouter();
   const { colors } = useTheme();
+  const { t } = useI18n();
   const { showToast } = useToast();
   const savedRooms = useSavedRooms();
   const updateSavedRoom = useUpdateSavedRoom();
@@ -83,8 +85,8 @@ export default function SavedRoomsScreen() {
   return (
     <View style={[styles.page, { backgroundColor: colors.background }]}>
       <AppHeader
-        title="Saved rooms"
-        description="Your personal offline shortlist and notes"
+        title={t("savedTitle")}
+        description={t("savedDescription")}
       />
       <Screen
         bottomInset={false}
@@ -113,51 +115,82 @@ export default function SavedRoomsScreen() {
         </View>
 
         <View style={styles.sortRow}>
-          <View
-            style={[
-              styles.segmentBar,
-              { backgroundColor: colors.surfaceMuted },
-            ]}
-          >
-            {(["recent", "code", "capacity"] as const).map((option) => {
-              const label =
-                option === "recent"
-                  ? "Recent"
-                  : option === "code"
-                    ? "Code"
-                    : "Capacity";
-              const active = sort === option;
+          <View style={styles.sortHeader}>
+            <View style={styles.sortTitleWrap}>
+              <Ionicons
+                name="swap-vertical-outline"
+                size={14}
+                color={colors.textMuted}
+              />
+              <Text style={[styles.sortLabel, { color: colors.textMuted }]}>
+                {t("sortBy")}
+              </Text>
+            </View>
+            <Text style={[styles.countText, { color: colors.textMuted }]}>
+              {filteredRooms.length} saved{" "}
+              {filteredRooms.length === 1 ? "room" : "rooms"}
+            </Text>
+          </View>
+          <View style={styles.sortChips}>
+            {(
+              [
+                {
+                  id: "recent",
+                  label: t("sortNewest"),
+                  icon: "time-outline",
+                },
+                {
+                  id: "code",
+                  label: t("sortCode"),
+                  icon: "text-outline",
+                },
+                {
+                  id: "capacity",
+                  label: t("sortLargest"),
+                  icon: "people-outline",
+                },
+              ] as const
+            ).map((option) => {
+              const active = sort === option.id;
               return (
                 <Pressable
-                  key={option}
+                  key={option.id}
                   accessibilityRole="button"
-                  accessibilityLabel={label}
+                  accessibilityLabel={`Sort by ${option.label}`}
                   accessibilityState={{ selected: active }}
-                  onPress={() => setSort(option)}
+                  onPress={() => setSort(option.id)}
                   style={[
-                    styles.segmentItem,
-                    active && [
-                      styles.segmentItemActive,
-                      { backgroundColor: colors.surface },
-                    ],
+                    styles.sortChip,
+                    {
+                      backgroundColor: active
+                        ? colors.primarySurface
+                        : colors.surfaceMuted,
+                      borderColor: active ? colors.primary : colors.border,
+                    },
                   ]}
                 >
+                  <Ionicons
+                    name={option.icon}
+                    size={14}
+                    color={active ? colors.primary : colors.textMuted}
+                  />
                   <Text
                     style={[
-                      styles.segmentText,
-                      { color: active ? colors.primary : colors.textMuted },
+                      styles.sortChipText,
+                      { color: active ? colors.primary : colors.textSecondary },
                     ]}
                   >
-                    {label}
+                    {option.label}
                   </Text>
                 </Pressable>
               );
             })}
           </View>
-          <Text style={[styles.countText, { color: colors.textMuted }]}>
-            {filteredRooms.length} saved{" "}
-            {filteredRooms.length === 1 ? "room" : "rooms"}
-          </Text>
+          {filteredRooms.length === 1 ? (
+            <Text style={[styles.sortHint, { color: colors.textMuted }]}>
+              {t("sortHintOne")}
+            </Text>
+          ) : null}
         </View>
 
         {deleteSavedRoom.error ? (
@@ -307,7 +340,7 @@ export default function SavedRoomsScreen() {
                 : "No saved rooms yet"}
             </Text>
             <Text style={[styles.emptyText, { color: colors.textMuted }]}>
-              Open a room from Search and choose Save room locally.
+              {t("savedEmptyHint")}
             </Text>
           </View>
         )}
@@ -346,22 +379,35 @@ const styles = StyleSheet.create({
     minHeight: 46,
   },
   search: { flex: 1, ...Typography.body },
-  sortRow: { gap: Spacing.sm },
-  segmentBar: {
+  sortRow: { gap: Spacing.xs },
+  sortHeader: {
     flexDirection: "row",
-    borderRadius: Radius.md,
-    padding: 4,
+    alignItems: "center",
+    justifyContent: "space-between",
+  },
+  sortTitleWrap: {
+    flexDirection: "row",
+    alignItems: "center",
     gap: 4,
   },
-  segmentItem: {
+  sortLabel: { ...Typography.caption },
+  sortChips: {
+    flexDirection: "row",
+    gap: Spacing.sm,
+  },
+  sortChip: {
     flex: 1,
+    flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    minHeight: 34,
-    borderRadius: Radius.sm,
+    gap: 5,
+    minHeight: 36,
+    paddingHorizontal: Spacing.sm,
+    borderRadius: Radius.pill,
+    borderWidth: 1,
   },
-  segmentItemActive: { ...Shadows.subtle },
-  segmentText: { ...Typography.caption },
+  sortChipText: { ...Typography.caption },
+  sortHint: { ...Typography.caption, fontSize: 11 },
   countText: { ...Typography.caption },
   card: {
     borderRadius: Radius.lg,

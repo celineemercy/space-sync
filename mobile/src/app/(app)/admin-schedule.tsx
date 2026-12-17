@@ -8,7 +8,8 @@ import { ErrorState, LoadingState } from "@/components/ui/async-state";
 import { FormField } from "@/components/ui/form-field";
 import { Screen } from "@/components/ui/screen";
 import { StatusMessage } from "@/components/ui/status-message";
-import { Colors, Radius, Shadows, Spacing, Typography } from "@/constants/theme";
+import { Radius, Shadows, Spacing, Typography, type ThemeColors } from "@/constants/theme";
+import { useTheme } from "@/providers/theme-provider";
 import { parseClassScheduleCsv } from "@/features/admin/csv-schedule";
 import {
   createClassSchedule,
@@ -23,6 +24,8 @@ import {
 import { useAuth } from "@/providers/auth-provider";
 
 export default function AdminScheduleScreen() {
+  const { colors } = useTheme();
+  const styles = makeStyles(colors);
   const router = useRouter();
   const queryClient = useQueryClient();
   const { accessToken, isAuthenticated, user } = useAuth();
@@ -289,59 +292,61 @@ export default function AdminScheduleScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  content: { gap: Spacing.md, paddingBottom: Spacing.xl },
-  title: { ...Typography.headline, color: Colors.text },
-  subtitle: { ...Typography.body, color: Colors.textSecondary },
-  body: { ...Typography.body, color: Colors.text },
-  modeRow: { flexDirection: "row", gap: Spacing.sm },
-  modePill: {
-    flex: 1,
-    paddingVertical: 10,
-    borderRadius: Radius.md,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    backgroundColor: Colors.surface,
-    alignItems: "center",
-  },
-  modePillActive: {
-    borderColor: Colors.primary,
-    backgroundColor: Colors.primarySurface,
-  },
-  modeLabel: { ...Typography.label, color: Colors.textSecondary },
-  modeLabelActive: { color: Colors.primary },
-  card: {
-    backgroundColor: Colors.surface,
-    borderRadius: Radius.lg,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    padding: Spacing.lg,
-    gap: Spacing.md,
-  },
-  label: { ...Typography.label, color: Colors.textSecondary },
-  helper: { ...Typography.caption, color: Colors.textMuted },
-  roomChips: { flexDirection: "row", flexWrap: "wrap", gap: Spacing.xs },
-  chip: {
-    paddingHorizontal: Spacing.md,
-    paddingVertical: 8,
-    borderRadius: Radius.pill,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    backgroundColor: Colors.surfaceMuted,
-  },
-  chipActive: {
-    borderColor: Colors.primary,
-    backgroundColor: Colors.primarySurface,
-  },
-  chipText: { ...Typography.label, color: Colors.textSecondary },
-  chipTextActive: { color: Colors.primary },
-  successBox: {
-    padding: Spacing.md,
-    borderRadius: Radius.md,
-    borderWidth: 1,
-    borderColor: Colors.successBorder,
-    backgroundColor: Colors.successSurface,
-    gap: Spacing.sm,
-  },
-  successText: { ...Typography.bodyStrong, color: Colors.success },
-});
+function makeStyles(colors: ThemeColors) {
+  return StyleSheet.create({
+    content: { gap: Spacing.md, paddingBottom: Spacing.xl },
+    title: { ...Typography.headline, color: colors.text },
+    subtitle: { ...Typography.body, color: colors.textSecondary },
+    body: { ...Typography.body, color: colors.text },
+    modeRow: { flexDirection: "row", gap: Spacing.sm },
+    modePill: {
+      flex: 1,
+      paddingVertical: 10,
+      borderRadius: Radius.md,
+      borderWidth: 1,
+      borderColor: colors.border,
+      backgroundColor: colors.surface,
+      alignItems: "center",
+    },
+    modePillActive: {
+      borderColor: colors.primary,
+      backgroundColor: colors.primarySurface,
+    },
+    modeLabel: { ...Typography.label, color: colors.textSecondary },
+    modeLabelActive: { color: colors.primary },
+    card: {
+      backgroundColor: colors.surface,
+      borderRadius: Radius.lg,
+      borderWidth: 1,
+      borderColor: colors.border,
+      padding: Spacing.lg,
+      gap: Spacing.md,
+    },
+    label: { ...Typography.label, color: colors.textSecondary },
+    helper: { ...Typography.caption, color: colors.textMuted },
+    roomChips: { flexDirection: "row", flexWrap: "wrap", gap: Spacing.xs },
+    chip: {
+      paddingHorizontal: Spacing.md,
+      paddingVertical: 8,
+      borderRadius: Radius.pill,
+      borderWidth: 1,
+      borderColor: colors.border,
+      backgroundColor: colors.surfaceMuted,
+    },
+    chipActive: {
+      borderColor: colors.primary,
+      backgroundColor: colors.primarySurface,
+    },
+    chipText: { ...Typography.label, color: colors.textSecondary },
+    chipTextActive: { color: colors.primary },
+    successBox: {
+      padding: Spacing.md,
+      borderRadius: Radius.md,
+      borderWidth: 1,
+      borderColor: colors.successBorder,
+      backgroundColor: colors.successSurface,
+      gap: Spacing.sm,
+    },
+    successText: { ...Typography.bodyStrong, color: colors.success },
+  });
+}

@@ -23,6 +23,7 @@ import {
 } from "@/features/reservations/queries";
 import { toCampusLabel } from "@/lib/date-time";
 import { logRuntime } from "@/lib/runtime-log";
+import { useI18n } from "@/providers/language-provider";
 import { useTheme } from "@/providers/theme-provider";
 import { useToast } from "@/providers/toast-provider";
 import type { Reservation } from "@/types/domain";
@@ -85,6 +86,7 @@ function statusPillStyle(
 export default function ReservationsScreen() {
   const router = useRouter();
   const { colors } = useTheme();
+  const { t } = useI18n();
   const { showToast } = useToast();
   const reservationsQuery = useReservations();
   const inbox = useInbox();
@@ -158,11 +160,11 @@ export default function ReservationsScreen() {
   return (
     <View style={[styles.page, { backgroundColor: colors.background }]}>
       <AppHeader
-        title="Bookings"
+        title={t("bookingsTitle")}
         description={
           pending.length
             ? `${pending.length} of 3 pending requests in review`
-            : "Track upcoming bookings and past activity"
+            : t("bookingsDescription")
         }
       />
       <Screen

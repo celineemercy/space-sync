@@ -7,8 +7,9 @@ import { StatusMessage } from "@/components/ui/status-message";
 import { bookingTools, type ChangeRequest } from "./repository";
 import { openPermissionDocument } from "@/features/admin/open-document";
 import { useAuth } from "@/providers/auth-provider";
+import { useTheme } from "@/providers/theme-provider";
 import { toCampusLabel } from "@/lib/date-time";
-import { Colors, Spacing, Typography } from "@/constants/theme";
+import { Radius, Spacing, Typography } from "@/constants/theme";
 const labels = {
   PENDING: "Menunggu persetujuan",
   APPROVED: "Disetujui",
@@ -18,6 +19,7 @@ const labels = {
 };
 export function ChangeList({ reservationId }: { reservationId?: string }) {
   const { accessToken, user } = useAuth();
+  const { colors } = useTheme();
   const [pendingOnly, setPendingOnly] = useState(!reservationId);
   const query = useInfiniteQuery({
     queryKey: ["reservation-changes", user?.id, reservationId, pendingOnly],
@@ -28,9 +30,9 @@ export function ChangeList({ reservationId }: { reservationId?: string }) {
   });
   return (
     <View style={{ gap: Spacing.md }}>
-      <Text style={Typography.title}>Permintaan perubahan</Text>
+      <Text style={[Typography.title, { color: colors.text }]}>Permintaan perubahan</Text>
       {!reservationId ? <AppButton label={pendingOnly ? "Tampilkan semua riwayat" : "Tampilkan yang menunggu"} variant="secondary" onPress={() => setPendingOnly(value => !value)} /> : null}
-      {query.isLoading ? <Text>Memuat perubahan...</Text> : null}
+      {query.isLoading ? <Text style={{ color: colors.textMuted }}>Memuat perubahan...</Text> : null}
       {query.error ? (
         <>
           <StatusMessage error={query.error} />
@@ -41,7 +43,7 @@ export function ChangeList({ reservationId }: { reservationId?: string }) {
         </>
       ) : null}
       {query.data?.pages[0].items.length === 0 ? (
-        <Text>Belum ada permintaan perubahan.</Text>
+        <Text style={{ color: colors.textMuted }}>Belum ada permintaan perubahan.</Text>
       ) : null}
       {query.data?.pages.flatMap(page => page.items).map((c) => (
         <ChangeCard key={c.id} change={c} />
@@ -52,6 +54,7 @@ export function ChangeList({ reservationId }: { reservationId?: string }) {
 }
 function ChangeCard({ change: c }: { change: ChangeRequest }) {
   const { accessToken, user } = useAuth();
+  const { colors } = useTheme();
   const client = useQueryClient();
   const [reason, setReason] = useState("");
   const [error, setError] = useState<Error | null>(null);
@@ -71,23 +74,23 @@ function ChangeCard({ change: c }: { change: ChangeRequest }) {
     <View
       style={{
         gap: Spacing.sm,
-        backgroundColor: Colors.surface,
+        backgroundColor: colors.surface,
         borderWidth: 1,
-        borderColor: Colors.border,
-        borderRadius: 12,
+        borderColor: colors.border,
+        borderRadius: Radius.md,
         padding: Spacing.md,
       }}
     >
-      <Text style={Typography.bodyStrong}>{labels[c.status]}</Text>
-      <Text>
+      <Text style={[Typography.bodyStrong, { color: colors.text }]}>{labels[c.status]}</Text>
+      <Text style={{ ...Typography.body, color: colors.textSecondary }}>
         Semula: {c.originalRoomCode} · {toCampusLabel(c.originalStartsAt)} –{" "}
         {toCampusLabel(c.originalEndsAt)}
       </Text>
-      <Text>
+      <Text style={{ ...Typography.body, color: colors.textSecondary }}>
         Usulan: {c.room.code} · {toCampusLabel(c.startsAt)} –{" "}
         {toCampusLabel(c.endsAt)}
       </Text>
-      {c.rejectionReason ? <Text>Alasan: {c.rejectionReason}</Text> : null}
+      {c.rejectionReason ? <Text style={{ ...Typography.body, color: colors.danger }}>Alasan: {c.rejectionReason}</Text> : null}
       <AppButton
         label="Buka dokumen izin baru"
         variant="secondary"
@@ -104,7 +107,7 @@ function ChangeCard({ change: c }: { change: ChangeRequest }) {
       {c.status === "PENDING" ? (
         user?.role === "ADMIN" ? (
           <>
-            <Text>Slot tujuan akan diperiksa ulang saat disetujui.</Text>
+            <Text style={{ ...Typography.caption, color: colors.textMuted }}>Slot tujuan akan diperiksa ulang saat disetujui.</Text>
             <AppButton
               label="Setujui perubahan"
               loading={mutation.isPending}

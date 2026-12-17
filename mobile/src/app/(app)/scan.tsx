@@ -5,7 +5,8 @@ import { Linking, Pressable, StyleSheet, Text, View } from "react-native";
 import { AppButton } from "@/components/ui/app-button";
 import { ErrorState, LoadingState } from "@/components/ui/async-state";
 import { Screen } from "@/components/ui/screen";
-import { Colors, Radius, Spacing, Typography } from "@/constants/theme";
+import { Radius, Spacing, Typography, type ThemeColors } from "@/constants/theme";
+import { useTheme } from "@/providers/theme-provider";
 import {
   useCheckInByRoom,
   useCheckInReservation,
@@ -14,6 +15,8 @@ import { useRooms } from "@/features/rooms/queries";
 import { resolveScannedRoom, scannedRoomCode } from "@/features/rooms/scan-code";
 
 export default function ScanRoomScreen() {
+  const { colors } = useTheme();
+  const styles = makeStyles(colors);
   const params = useLocalSearchParams<{ reservationId?: string }>();
   const reservationId = Array.isArray(params.reservationId)
     ? params.reservationId[0]
@@ -163,29 +166,31 @@ export default function ScanRoomScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  content: { paddingTop: Spacing.xl, gap: Spacing.lg },
-  eyebrow: { ...Typography.overline, color: Colors.accent },
-  title: { ...Typography.headline, color: Colors.text },
-  help: { ...Typography.body, color: Colors.textMuted },
-  panel: { padding: Spacing.lg, gap: Spacing.md, borderRadius: Radius.lg, backgroundColor: Colors.surface, borderWidth: 1, borderColor: Colors.border },
-  cameraFrame: { height: 360, width: "100%", borderRadius: Radius.lg, overflow: "hidden" },
-  camera: { flex: 1 },
-  message: { gap: Spacing.md },
-  modeRow: { flexDirection: "row", gap: Spacing.sm },
-  modePill: {
-    flex: 1,
-    paddingVertical: 10,
-    borderRadius: Radius.md,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    backgroundColor: Colors.surface,
-    alignItems: "center",
-  },
-  modePillActive: {
-    borderColor: Colors.primary,
-    backgroundColor: Colors.primarySurface,
-  },
-  modeText: { ...Typography.label, color: Colors.textSecondary },
-  modeTextActive: { color: Colors.primary },
-});
+function makeStyles(colors: ThemeColors) {
+  return StyleSheet.create({
+    content: { paddingTop: Spacing.xl, gap: Spacing.lg },
+    eyebrow: { ...Typography.overline, color: colors.accent },
+    title: { ...Typography.headline, color: colors.text },
+    help: { ...Typography.body, color: colors.textMuted },
+    panel: { padding: Spacing.lg, gap: Spacing.md, borderRadius: Radius.lg, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border },
+    cameraFrame: { height: 360, width: "100%", borderRadius: Radius.lg, overflow: "hidden" },
+    camera: { flex: 1 },
+    message: { gap: Spacing.md },
+    modeRow: { flexDirection: "row", gap: Spacing.sm },
+    modePill: {
+      flex: 1,
+      paddingVertical: 10,
+      borderRadius: Radius.md,
+      borderWidth: 1,
+      borderColor: colors.border,
+      backgroundColor: colors.surface,
+      alignItems: "center",
+    },
+    modePillActive: {
+      borderColor: colors.primary,
+      backgroundColor: colors.primarySurface,
+    },
+    modeText: { ...Typography.label, color: colors.textSecondary },
+    modeTextActive: { color: colors.primary },
+  });
+}

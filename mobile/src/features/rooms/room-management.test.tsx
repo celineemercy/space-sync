@@ -121,7 +121,7 @@ describe("v1.3 Room preview, renovation mode, inline booking, and admin rooms ta
     const activeScreen = await render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { gcTime: 0 }, mutations: { gcTime: 0 } } })}><RoomDetailScreen /></QueryClientProvider>);
     expect(activeScreen.getByText("Request this room")).toBeTruthy();
     expect(activeScreen.getByText("1 · Booking time")).toBeTruthy();
-    expect(activeScreen.getByLabelText("Choose PDF or image")).toBeTruthy();
+    expect(activeScreen.getByLabelText("Attach PDF or image")).toBeTruthy();
 
     mockRoomData = { room: renovationRoom, stale: false, updatedAt: null };
     const maintenanceScreen = await render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { gcTime: 0 }, mutations: { gcTime: 0 } } })}><RoomDetailScreen /></QueryClientProvider>);

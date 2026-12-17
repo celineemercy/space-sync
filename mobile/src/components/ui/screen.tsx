@@ -1,4 +1,6 @@
+import { useEffect, useState } from "react";
 import {
+  Keyboard,
   KeyboardAvoidingView,
   Platform,
   RefreshControl,
@@ -32,6 +34,26 @@ export function Screen({
   onRefresh,
 }: Props) {
   const { colors } = useTheme();
+  const [androidKeyboardHeight, setAndroidKeyboardHeight] = useState(0);
+
+  useEffect(() => {
+    if (Platform.OS !== "android") return;
+    const showSub = Keyboard.addListener("keyboardDidShow", (event) => {
+      setAndroidKeyboardHeight(event.endCoordinates?.height ?? 0);
+    });
+    const hideSub = Keyboard.addListener("keyboardDidHide", () => {
+      setAndroidKeyboardHeight(0);
+    });
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+    };
+  }, []);
+
+  const extraBottomPadding =
+    Platform.OS === "android" && androidKeyboardHeight > 0
+      ? androidKeyboardHeight + Spacing.xxl * 2
+      : Spacing.xl;
 
   return (
     <SafeAreaView
@@ -39,12 +61,12 @@ export function Screen({
       style={[styles.safe, { backgroundColor: colors.background }]}
     >
       <KeyboardAvoidingView
-        behavior={Platform.OS === "ios" ? "padding" : "height"}
-        keyboardVerticalOffset={Platform.OS === "ios" ? 0 : 24}
+        behavior={Platform.OS === "ios" ? "padding" : undefined}
         style={styles.flex}
       >
         {scroll ? (
           <ScrollView
+            automaticallyAdjustKeyboardInsets
             keyboardDismissMode="on-drag"
             keyboardShouldPersistTaps="handled"
             refreshControl={
@@ -61,6 +83,7 @@ export function Screen({
               styles.content,
               style,
               contentContainerStyle,
+              { paddingBottom: extraBottomPadding },
             ]}
           >
             {children}

@@ -9,14 +9,17 @@ import { ConfirmationDialog } from "@/components/ui/confirmation-dialog";
 import { FormField } from "@/components/ui/form-field";
 import { Screen } from "@/components/ui/screen";
 import { StatusMessage } from "@/components/ui/status-message";
-import { Colors, Radius, Shadows, Spacing, Typography } from "@/constants/theme";
+import { Radius, Shadows, Spacing, Typography, type ThemeColors } from "@/constants/theme";
 import { openPermissionDocument } from "@/features/admin/open-document";
 import { decideRequest, getAdminRequest } from "@/features/admin/repository";
 import { toCampusLabel } from "@/lib/date-time";
 import { logRuntime } from "@/lib/runtime-log";
 import { useAuth } from "@/providers/auth-provider";
+import { useTheme } from "@/providers/theme-provider";
 
 export default function AdminRequestScreen() {
+  const { colors } = useTheme();
+  const styles = makeStyles(colors);
   const params = useLocalSearchParams<{ id?: string | string[] }>();
   const id = Array.isArray(params.id) ? (params.id[0] ?? "") : (params.id ?? "");
   const { accessToken, isAuthenticated, user } = useAuth();
@@ -126,7 +129,7 @@ export default function AdminRequestScreen() {
 
         {item.policyReviewRequired ? (
           <View style={styles.policyBox}>
-            <Ionicons name="warning-outline" size={18} color={Colors.warning} />
+            <Ionicons name="warning-outline" size={18} color={colors.warning} />
             <Text style={styles.review}>
               Policy exception: this older request exceeds the new booking horizon or eight hour limit. Review before deciding.
             </Text>
@@ -214,29 +217,33 @@ export default function AdminRequestScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  headerBlock: { gap: 2 },
-  code: { ...Typography.overline, color: Colors.primary },
-  title: { ...Typography.headline, color: Colors.text },
-  card: {
-    backgroundColor: Colors.surface,
-    borderRadius: Radius.lg,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    padding: Spacing.lg,
-    gap: Spacing.sm,
-  },
-  label: { ...Typography.caption, color: Colors.textMuted, marginTop: Spacing.xs },
-  value: { ...Typography.bodyStrong, color: Colors.text },
-  subvalue: { ...Typography.body, color: Colors.textSecondary },
-  reasonText: { ...Typography.body, color: Colors.danger },
-  policyBox: {
-    flexDirection: "row",
-    alignItems: "flex-start",
-    gap: Spacing.sm,
-    backgroundColor: Colors.warningSurface,
-    borderRadius: Radius.md,
-    padding: Spacing.md,
-  },
-  review: { flex: 1, ...Typography.body, color: Colors.warning },
-});
+function makeStyles(colors: ThemeColors) {
+  return StyleSheet.create({
+    headerBlock: { gap: 2 },
+    code: { ...Typography.overline, color: colors.primary },
+    title: { ...Typography.headline, color: colors.text },
+    card: {
+      backgroundColor: colors.surface,
+      borderRadius: Radius.lg,
+      borderWidth: 1,
+      borderColor: colors.border,
+      padding: Spacing.lg,
+      gap: Spacing.sm,
+    },
+    label: { ...Typography.caption, color: colors.textMuted, marginTop: Spacing.xs },
+    value: { ...Typography.bodyStrong, color: colors.text },
+    subvalue: { ...Typography.body, color: colors.textSecondary },
+    reasonText: { ...Typography.body, color: colors.danger },
+    policyBox: {
+      flexDirection: "row",
+      alignItems: "flex-start",
+      gap: Spacing.sm,
+      backgroundColor: colors.warningSurface,
+      borderRadius: Radius.md,
+      borderWidth: 1,
+      borderColor: colors.warningBorder,
+      padding: Spacing.md,
+    },
+    review: { flex: 1, ...Typography.body, color: colors.warning },
+  });
+}
