@@ -2,6 +2,7 @@ import { Logger, type OnModuleDestroy } from '@nestjs/common';
 import type { ThrottlerStorage } from '@nestjs/throttler';
 import { Redis } from 'ioredis';
 import { ApiException } from './api-exception.js';
+import { BASE_REDIS_OPTIONS } from '../redis/redis.service.js';
 
 const incrementScript = `
 local hits = redis.call('INCR', KEYS[1])
@@ -15,18 +16,27 @@ return {hits, remaining}
 
 export type RedisEvalClient = Pick<Redis, 'eval' | 'quit' | 'disconnect'>;
 
+export type RedisThrottlerStorageOptions = {
+  /** Optional key prefix (e.g. "read:") that falls back to a bounded in-memory counter when Redis fails. */
+  failOpenKeyPrefix?: string;
+};
+
+const MAX_FALLBACK_ENTRIES = 10_000;
+
 export class RedisThrottlerStorage implements ThrottlerStorage, OnModuleDestroy {
   private readonly logger = new Logger(RedisThrottlerStorage.name);
   private readonly redis: RedisEvalClient;
   private readonly ownsClient: boolean;
+  private readonly failOpenKeyPrefix?: string;
+  private readonly fallback = new Map<string, { hits: number; expiresAt: number }>();
 
-  constructor(urlOrClient: string | RedisEvalClient) {
+  constructor(
+    urlOrClient: string | RedisEvalClient,
+    options?: RedisThrottlerStorageOptions,
+  ) {
+    this.failOpenKeyPrefix = options?.failOpenKeyPrefix;
     if (typeof urlOrClient === 'string') {
-      const client = new Redis(urlOrClient, {
-        enableOfflineQueue: false,
-        maxRetriesPerRequest: 1,
-        connectTimeout: 2_000,
-      });
+      const client = new Redis(urlOrClient, BASE_REDIS_OPTIONS);
       client.on('error', () => {
         /* Requests fail closed below when Redis is unavailable. */
       });
@@ -74,11 +84,40 @@ export class RedisThrottlerStorage implements ThrottlerStorage, OnModuleDestroy 
       this.logger.warn(
         JSON.stringify({ event: 'rate_limiter_unavailable', name }),
       );
+      if (this.failOpenKeyPrefix && key.includes(this.failOpenKeyPrefix)) {
+        return this.incrementFallback(`${name}:${key}`, ttl, limit);
+      }
       throw new ApiException(
         503,
         'RATE_LIMIT_UNAVAILABLE',
         'Rate limiting is temporarily unavailable.',
       );
     }
+  }
+
+  private incrementFallback(fullKey: string, ttl: number, limit: number) {
+    const now = Date.now();
+    if (this.fallback.size >= MAX_FALLBACK_ENTRIES) {
+      for (const [entryKey, entry] of this.fallback) {
+        if (entry.expiresAt <= now) this.fallback.delete(entryKey);
+      }
+      if (this.fallback.size >= MAX_FALLBACK_ENTRIES) {
+        const oldest = this.fallback.keys().next().value;
+        if (oldest !== undefined) this.fallback.delete(oldest);
+      }
+    }
+    const existing = this.fallback.get(fullKey);
+    const entry =
+      !existing || existing.expiresAt <= now
+        ? { hits: 1, expiresAt: now + ttl }
+        : { hits: existing.hits + 1, expiresAt: existing.expiresAt };
+    this.fallback.set(fullKey, entry);
+    const seconds = Math.max(1, Math.ceil((entry.expiresAt - now) / 1000));
+    return {
+      totalHits: entry.hits,
+      timeToExpire: seconds,
+      isBlocked: entry.hits > limit,
+      timeToBlockExpire: entry.hits > limit ? seconds : 0,
+    };
   }
 }

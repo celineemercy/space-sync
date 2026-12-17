@@ -3,7 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { randomUUID } from 'node:crypto';
 import { Redis } from 'ioredis';
 import { ApiException } from './api-exception.js';
-import { RedisService } from '../redis/redis.service.js';
+import { BASE_REDIS_OPTIONS, RedisService } from '../redis/redis.service.js';
 
 export const UPLOAD_HOURLY_LIMIT = 5;
 export const UPLOAD_HOURLY_WINDOW_MS = 60 * 60 * 1000;
@@ -63,11 +63,7 @@ export class UploadLimiterService implements OnModuleDestroy {
     }
     const url = config?.get<string>('REDIS_URL');
     if (url) {
-      const client = new Redis(url, {
-        enableOfflineQueue: false,
-        maxRetriesPerRequest: 1,
-        connectTimeout: 2_000,
-      });
+      const client = new Redis(url, BASE_REDIS_OPTIONS);
       client.on('error', () => {
         /* Requests fail closed below when Redis is unavailable. */
       });

@@ -2,10 +2,11 @@ import { Injectable, Optional, type OnModuleDestroy } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Redis, type RedisOptions } from 'ioredis';
 
-const BASE_REDIS_OPTIONS: RedisOptions = {
+export const BASE_REDIS_OPTIONS: RedisOptions = {
   enableOfflineQueue: false,
   maxRetriesPerRequest: 1,
   connectTimeout: 2_000,
+  family: 0,
 };
 
 @Injectable()

@@ -6,12 +6,13 @@ import {
   campusTimeZone,
 } from '../common/campus-date.js';
 import type { AuthUser } from '../auth/auth-user.js';
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { validateBookingWindow } from '../common/booking-policy.js';
 import { parseTimeRange } from '../common/time-range.js';
 import { activeReservationOverlap } from '../common/active-reservation-overlap.js';
 import { RoomStatus } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { CacheService } from '../redis/cache.service.js';
 import { roomSummaryInclude, toRoomDto } from '../rooms/room.mapper.js';
 import type {
   AlternativeQueryDto,
@@ -19,9 +20,14 @@ import type {
   AvailabilityQueryDto,
 } from './dto/availability-query.dto.js';
 
+const AVAILABILITY_CACHE_TTL_SECONDS = 10;
+
 @Injectable()
 export class AvailabilityService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() private readonly cache?: CacheService,
+  ) {}
 
   private buildWhere(query: AvailabilityQueryDto, startsAt: Date, endsAt: Date,
   ) {
@@ -124,12 +130,14 @@ export class AvailabilityService {
           waitlist: { where: offerOverlap(opening, closing) },
           classSchedules: {
             where: { startsAt: { lt: closing }, endsAt: { gt: opening } },
+            select: { startsAt: true, endsAt: true },
           },
           reservations: {
             where: {
               ...activeReservationOverlap(opening, closing),
               ...(excludedId ? { id: { not: excludedId } } : {}),
             },
+            select: { startsAt: true, endsAt: true },
           },
         },
         orderBy: { code: 'asc' },
@@ -182,6 +190,20 @@ export class AvailabilityService {
   async search(query: AvailabilityQueryDto) {
     const { startsAt, endsAt } = parseTimeRange(query.startsAt, query.endsAt);
     validateBookingWindow(startsAt, endsAt, Date.now(), 'search');
+    const cacheKey = JSON.stringify({
+      op: 'search',
+      s: startsAt.toISOString(),
+      e: endsAt.toISOString(),
+      c: query.minCapacity ?? null,
+      f: [...new Set(query.facilityIds ?? [])].sort(),
+    });
+    const cached = await this.cache?.getJson<{
+      startsAt: string;
+      endsAt: string;
+      rooms: ReturnType<typeof toRoomDto>[];
+    }>('availability', cacheKey);
+    if (cached) return cached;
+
     const rooms = await this.prisma.room.findMany({
       where: this.buildWhere(query, startsAt, endsAt),
       include: roomSummaryInclude,
@@ -189,11 +211,18 @@ export class AvailabilityService {
       take: 200,
     });
 
-    return {
+    const result = {
       startsAt: startsAt.toISOString(),
       endsAt: endsAt.toISOString(),
       rooms: rooms.map(toRoomDto),
     };
+    await this.cache?.setJson(
+      'availability',
+      cacheKey,
+      result,
+      AVAILABILITY_CACHE_TTL_SECONDS,
+    );
+    return result;
   }
 
   async searchPaged(query: AvailabilityPagedQueryDto) {
@@ -201,6 +230,26 @@ export class AvailabilityService {
     validateBookingWindow(startsAt, endsAt, Date.now(), 'search');
     const page = query.page ?? 1;
     const limit = query.limit ?? 20;
+    const cacheKey = JSON.stringify({
+      op: 'searchPaged',
+      s: startsAt.toISOString(),
+      e: endsAt.toISOString(),
+      c: query.minCapacity ?? null,
+      f: [...new Set(query.facilityIds ?? [])].sort(),
+      p: page,
+      l: limit,
+    });
+    const cached = await this.cache?.getJson<{
+      startsAt: string;
+      endsAt: string;
+      items: ReturnType<typeof toRoomDto>[];
+      total: number;
+      page: number;
+      limit: number;
+      hasMore: boolean;
+    }>('availability', cacheKey);
+    if (cached) return cached;
+
     const where = this.buildWhere(query, startsAt, endsAt);
     const [rooms, total] = await Promise.all([
       this.prisma.room.findMany({
@@ -213,7 +262,7 @@ export class AvailabilityService {
       this.prisma.room.count({ where }),
     ]);
 
-    return {
+    const result = {
       startsAt: startsAt.toISOString(),
       endsAt: endsAt.toISOString(),
       items: rooms.map(toRoomDto),
@@ -222,5 +271,12 @@ export class AvailabilityService {
       limit,
       hasMore: page * limit < total,
     };
+    await this.cache?.setJson(
+      'availability',
+      cacheKey,
+      result,
+      AVAILABILITY_CACHE_TTL_SECONDS,
+    );
+    return result;
   }
 }
