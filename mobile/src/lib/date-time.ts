@@ -1,12 +1,12 @@
 const CAMPUS_TIME_ZONE = "Asia/Jakarta";
 
-export function toCampusLabel(value: string | Date): string {
+export function toCampusLabel(value: string | Date, timeZone = CAMPUS_TIME_ZONE): string {
   const date = typeof value === "string" ? new Date(value) : value;
   if (!Number.isFinite(date.getTime())) return "Invalid date";
   return new Intl.DateTimeFormat("en-ID", {
     dateStyle: "medium",
     timeStyle: "short",
-    timeZone: CAMPUS_TIME_ZONE,
+    timeZone,
   }).format(date);
 }
 

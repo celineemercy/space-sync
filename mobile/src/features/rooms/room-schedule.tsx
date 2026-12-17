@@ -22,6 +22,7 @@ export function RoomScheduleSection({ roomId }: { roomId: string }) {
   const days = query.data ?? [];
   const selected =
     days.find(({ schedule }) => schedule.date === selectedDate) ?? days[0];
+  const timeZone = selected?.schedule.timeZone;
   const items =
     selected?.schedule.items.filter((item) => Date.parse(item.endsAt) > now) ??
     [];
@@ -152,8 +153,8 @@ export function RoomScheduleSection({ roomId }: { roomId: string }) {
                       : item.kind === "pending"
                         ? "Pending request"
                         : "Confirmed reservation"}{" "}
-                    · {toCampusLabel(item.startsAt)} –{" "}
-                    {toCampusLabel(item.endsAt)}
+                    · {toCampusLabel(item.startsAt, timeZone)} –{" "}
+                    {toCampusLabel(item.endsAt, timeZone)}
                   </Text>
                 </View>
               ))

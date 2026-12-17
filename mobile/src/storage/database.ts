@@ -129,6 +129,22 @@ export async function cacheRoomSchedule(
   );
 }
 
+export async function cacheRoomWeek(roomId: string, week: CachedRoomSchedule[]) {
+  const db = await getDatabase();
+  await db.runAsync(
+    "INSERT OR REPLACE INTO cache_metadata (key, value) VALUES (?, ?)",
+    `room-week:${roomId}`, JSON.stringify(week),
+  );
+}
+
+export async function getCachedRoomWeek(roomId: string): Promise<CachedRoomSchedule[]> {
+  const db = await getDatabase();
+  const row = await db.getFirstAsync<{ value: string }>(
+    "SELECT value FROM cache_metadata WHERE key = ?", `room-week:${roomId}`,
+  );
+  return row ? JSON.parse(row.value) : [];
+}
+
 export async function cacheRoomSchedules(
   roomId: string,
   schedules: RoomSchedule[],

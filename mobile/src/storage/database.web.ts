@@ -152,6 +152,15 @@ export async function cacheRoomSchedule(
   );
 }
 
+export async function cacheRoomWeek(roomId: string, week: CachedRoomSchedule[]) {
+  safeSetItem(localStore(), `space-sync.room-week:${roomId}`, JSON.stringify(week));
+}
+
+export async function getCachedRoomWeek(roomId: string): Promise<CachedRoomSchedule[]> {
+  const value = localStore()?.getItem(`space-sync.room-week:${roomId}`);
+  return value ? JSON.parse(value) : [];
+}
+
 export async function cacheRoomSchedules(
   roomId: string,
   schedules: RoomSchedule[],

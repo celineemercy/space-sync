@@ -2,17 +2,28 @@ import { apiRequest, ApiClientError } from "@/lib/api";
 import { logRuntime } from "@/lib/runtime-log";
 import {
   cacheRoomSchedule,
-  cacheRoomSchedules,
+  cacheRoomWeek,
+  getCachedRoomWeek,
   getCachedRoomSchedule,
 } from "@/storage/database";
 import type { CachedRoomSchedule, RoomSchedule } from "@/types/domain";
 
 export const SCHEDULE_TTL = 5 * 60_000;
-export function upcomingScheduleDates(now = Date.now()) {
-  const date = new Date(now + 7 * 3_600_000);
-  date.setUTCHours(0, 0, 0, 0);
-  return Array.from({ length: 7 }, (_, index) => new Date(date.getTime() + index * 86_400_000).toISOString().slice(0, 10));
+function datesFrom(start: string) {
+  const midnight = Date.parse(`${start}T00:00:00Z`);
+  return Array.from({ length: 7 }, (_, index) =>
+    new Date(midnight + index * 86_400_000).toISOString().slice(0, 10),
+  );
 }
+
+export function upcomingScheduleDates(now = Date.now(), timeZone = "Asia/Jakarta") {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone, year: "numeric", month: "2-digit", day: "2-digit",
+  }).formatToParts(now);
+  const part = (type: string) => parts.find((item) => item.type === type)?.value;
+  return datesFrom(`${part("year")}-${part("month")}-${part("day")}`);
+}
+
 type ScheduleRepository = {
   fetch: (roomId: string, date: string, token?: string | null) => Promise<RoomSchedule>;
   read: (roomId: string, date: string) => Promise<CachedRoomSchedule | null>;
@@ -40,25 +51,50 @@ export async function loadDailySchedule(roomId: string, date: string, token?: st
   }
 }
 
-export async function loadWeekSchedule(roomId: string, dates: string[], token?: string | null) {
-  if (dates.length !== 7) throw new Error("A schedule week must contain seven dates.");
+async function fetchWeek(roomId: string, token?: string | null) {
+  const path = `/rooms/${encodeURIComponent(roomId)}/schedule`;
   try {
-    const schedules = await apiRequest<RoomSchedule[]>(`/rooms/${encodeURIComponent(roomId)}/schedule/week?start=${encodeURIComponent(dates[0])}`, {}, token);
-    if (!Array.isArray(schedules) || schedules.length !== 7 || schedules.some((item, index) => item.date !== dates[index])) {
+    return await apiRequest<RoomSchedule[]>(`${path}/week`, {}, token);
+  } catch (error) {
+    if (!(error instanceof ApiClientError) || error.statusCode !== 404) throw error;
+    const first = await apiRequest<RoomSchedule>(path, {}, token);
+    const rest = await Promise.all(datesFrom(first.date).slice(1).map((date) =>
+      repository.fetch(roomId, date, token),
+    ));
+    return [first, ...rest];
+  }
+}
+
+export async function loadWeekSchedule(roomId: string, token?: string | null) {
+  try {
+    const schedules = await fetchWeek(roomId, token);
+    if (!Array.isArray(schedules) || schedules.length !== 7) {
+      throw new Error("The room schedule response is incomplete.");
+    }
+    const dates = datesFrom(schedules[0].date);
+    const zone = schedules[0].timeZone;
+    upcomingScheduleDates(Date.now(), zone);
+    if (!zone || schedules.some((item, index) =>
+      item.date !== dates[index] || item.timeZone !== zone || !Array.isArray(item.items),
+    )) {
       throw new Error("The room schedule response is incomplete.");
     }
     const updatedAt = new Date().toISOString();
-    await cacheRoomSchedules(roomId, schedules, updatedAt).catch(() =>
-      logRuntime("warn", "schedule_cache_write_failed"),
-    );
-    return schedules.map((schedule) => ({ schedule, updatedAt, stale: false }));
+    const week = schedules.map((schedule) => ({ schedule, updatedAt, stale: false }));
+    await cacheRoomWeek(roomId, week).catch(() => logRuntime("warn", "schedule_cache_write_failed"));
+    return week;
   } catch (error) {
-    if (error instanceof ApiClientError && error.statusCode === 404) {
-      return Promise.all(dates.map((date) => loadDailySchedule(roomId, date, token)));
-    }
     if (error instanceof ApiClientError && ["NETWORK_ERROR", "NETWORK_TIMEOUT"].includes(error.code)) {
-      const cached = await Promise.all(dates.map((date) => getCachedRoomSchedule(roomId, date).catch(() => null)));
-      if (cached.every((item) => item !== null)) return cached.map((item) => ({ ...item!, stale: true }));
+      const cached = await getCachedRoomWeek(roomId).catch(() => []);
+      const zone = cached[0]?.schedule?.timeZone;
+      if (zone) {
+        const dates = upcomingScheduleDates(Date.now(), zone);
+        if (cached.length === 7 && dates.every((date, index) =>
+          cached[index]?.schedule?.date === date && cached[index].schedule.timeZone === zone,
+        )) {
+          return cached.map((item) => ({ ...item, stale: true }));
+        }
+      }
     }
     throw error;
   }
