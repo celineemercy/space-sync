@@ -122,6 +122,13 @@ describe('Web cookie authentication, CSRF, CORS, and Bearer coexistence', () => 
           }
           return null;
         }),
+        count: vi.fn(async ({ where }: { where?: { role?: 'STUDENT' | 'ADMIN' } }) => {
+          let total = 0;
+          for (const user of users.values()) {
+            if (!where?.role || user.role === where.role) total += 1;
+          }
+          return total;
+        }),
         create: vi.fn(
           async ({
             data,
@@ -177,6 +184,13 @@ describe('Web cookie authentication, CSRF, CORS, and Bearer coexistence', () => 
         }),
       },
     } as unknown as PrismaService;
+    (prismaMock as unknown as { $transaction: unknown }).$transaction = vi.fn(
+      async (fn: (tx: unknown) => unknown) =>
+        fn({
+          $queryRaw: vi.fn().mockResolvedValue([]),
+          user: (prismaMock as unknown as { user: unknown }).user,
+        }),
+    );
 
     const moduleRef = await Test.createTestingModule({
       imports: [
@@ -190,6 +204,7 @@ describe('Web cookie authentication, CSRF, CORS, and Bearer coexistence', () => 
               JWT_EXPIRES_IN: '1h',
               WEB_SESSION_TTL_SECONDS: 3600,
               CORS_ORIGIN: trustedOrigin,
+              ADMIN_SETUP_TOKEN: 'web-setup-token-with-16-plus-chars',
             }),
           ],
         }),
@@ -479,5 +494,70 @@ describe('Web cookie authentication, CSRF, CORS, and Bearer coexistence', () => 
       .expect(200);
     expect(retry.body).toEqual({ ok: true });
     expect(extractCookie(retry)).toContain('Max-Age=0');
+  });
+
+  it('rejects web login when expectedRole does not match without setting a cookie', async () => {
+    const res = await request(app.getHttpServer())
+      .post('/api/v1/auth/web/login')
+      .set('Origin', trustedOrigin)
+      .send({
+        email: 'student@example.test',
+        password: 'student-password-123',
+        expectedRole: 'ADMIN',
+      })
+      .expect(403);
+    expect(res.body.error?.code ?? res.body.code).toBe('ROLE_MISMATCH');
+    expect(res.headers['set-cookie']).toBeUndefined();
+  });
+
+  it('creates the first admin via web/admin-setup with token and enforces origin/Bearer checks', async () => {
+    users.delete('admin-1');
+
+    const status = await request(app.getHttpServer())
+      .get('/api/v1/auth/admin-setup/status')
+      .expect(200);
+    expect(status.body).toEqual({ canSetup: true, requiresToken: true });
+
+    await request(app.getHttpServer())
+      .post('/api/v1/auth/web/admin-setup')
+      .set('Origin', untrustedOrigin)
+      .send({
+        email: 'first.admin@example.test',
+        password: 'first-admin-password-123',
+        setupToken: 'web-setup-token-with-16-plus-chars',
+      })
+      .expect(403);
+
+    await request(app.getHttpServer())
+      .post('/api/v1/auth/web/admin-setup')
+      .set('Origin', trustedOrigin)
+      .set('Authorization', 'Bearer some-token')
+      .send({
+        email: 'first.admin@example.test',
+        password: 'first-admin-password-123',
+        setupToken: 'web-setup-token-with-16-plus-chars',
+      })
+      .expect(401);
+
+    const created = await request(app.getHttpServer())
+      .post('/api/v1/auth/web/admin-setup')
+      .set('Origin', trustedOrigin)
+      .send({
+        email: 'first.admin@example.test',
+        password: 'first-admin-password-123',
+        setupToken: 'web-setup-token-with-16-plus-chars',
+      })
+      .expect(201);
+    expect(created.body.user).toMatchObject({
+      email: 'first.admin@example.test',
+      role: 'ADMIN',
+    });
+    expect(typeof created.body.csrfToken).toBe('string');
+    expect(extractCookie(created)).toContain('__Host-space_sync_session=');
+
+    const afterStatus = await request(app.getHttpServer())
+      .get('/api/v1/auth/admin-setup/status')
+      .expect(200);
+    expect(afterStatus.body).toEqual({ canSetup: false, requiresToken: false });
   });
 });

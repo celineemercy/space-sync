@@ -188,3 +188,192 @@ describe('student registration', () => {
     ).resolves.toMatchObject({ userId: 'u1', role: 'STUDENT' });
   });
 });
+
+describe('role-checked login and first-time admin setup', () => {
+  const makeConfig = (values: Record<string, string | undefined>) =>
+    ({
+      get: vi.fn((key: string) => values[key]),
+    }) as unknown as ConfigService;
+
+  const makeTxPrisma = (adminCount: number, createImpl?: ReturnType<typeof vi.fn>) => {
+    const queryRaw = vi.fn().mockResolvedValue([]);
+    const count = vi.fn().mockResolvedValue(adminCount);
+    const create =
+      createImpl ??
+      vi.fn().mockImplementation(async ({ data }) => ({
+        id: 'admin-1',
+        email: data.email,
+        role: data.role,
+      }));
+    const prisma = {
+      user: { count, create },
+      $transaction: vi.fn(
+        async (fn: (tx: { $queryRaw: typeof queryRaw; user: { count: typeof count; create: typeof create } }) => unknown) =>
+          fn({ $queryRaw: queryRaw, user: { count, create } }),
+      ),
+    } as unknown as PrismaService;
+    return { prisma, queryRaw, count, create };
+  };
+
+  it('rejects valid credentials when expectedRole does not match', async () => {
+    const passwordHash = await hash('student-password-123');
+    const prisma = {
+      user: {
+        findUnique: vi.fn().mockResolvedValue({
+          id: 'student-1',
+          email: 'student@example.test',
+          passwordHash,
+          role: 'STUDENT',
+        }),
+      },
+    } as unknown as PrismaService;
+    const service = new AuthService(prisma, {} as JwtService);
+
+    await expect(
+      service.verifyCredentials({
+        email: 'student@example.test',
+        password: 'student-password-123',
+        expectedRole: 'ADMIN',
+      }),
+    ).rejects.toMatchObject({ status: 403, response: { code: 'ROLE_MISMATCH' } });
+
+    await expect(
+      service.verifyCredentials({
+        email: 'student@example.test',
+        password: 'student-password-123',
+        expectedRole: 'STUDENT',
+      }),
+    ).resolves.toMatchObject({ id: 'student-1', role: 'STUDENT' });
+  });
+
+  it('reports setup status according to NODE_ENV, token, and admin count', async () => {
+    const devZero = new AuthService(
+      makeTxPrisma(0).prisma,
+      {} as JwtService,
+      undefined,
+      makeConfig({ NODE_ENV: 'development' }),
+    );
+    await expect(devZero.getAdminSetupStatus()).resolves.toEqual({
+      canSetup: true,
+      requiresToken: false,
+    });
+
+    const prodNoToken = new AuthService(
+      makeTxPrisma(0).prisma,
+      {} as JwtService,
+      undefined,
+      makeConfig({ NODE_ENV: 'production' }),
+    );
+    await expect(prodNoToken.getAdminSetupStatus()).resolves.toEqual({
+      canSetup: false,
+      requiresToken: false,
+    });
+
+    const prodWithToken = new AuthService(
+      makeTxPrisma(0).prisma,
+      {} as JwtService,
+      undefined,
+      makeConfig({ NODE_ENV: 'production', ADMIN_SETUP_TOKEN: 'secret-setup-token-1234' }),
+    );
+    await expect(prodWithToken.getAdminSetupStatus()).resolves.toEqual({
+      canSetup: true,
+      requiresToken: true,
+    });
+
+    const devHasAdmin = new AuthService(
+      makeTxPrisma(1).prisma,
+      {} as JwtService,
+      undefined,
+      makeConfig({ NODE_ENV: 'development' }),
+    );
+    await expect(devHasAdmin.getAdminSetupStatus()).resolves.toEqual({
+      canSetup: false,
+      requiresToken: false,
+    });
+  });
+
+  it('creates the first admin and locks out subsequent attempts', async () => {
+    const { prisma, queryRaw, create } = makeTxPrisma(0);
+    const signAsync = vi.fn().mockResolvedValue('admin-jwt');
+    const service = new AuthService(
+      prisma,
+      { signAsync } as unknown as JwtService,
+      undefined,
+      makeConfig({ NODE_ENV: 'development' }),
+    );
+
+    const session = await service.setupAdmin({
+      email: '  Admin@Campus.edu ',
+      password: 'admin-password-1234',
+    });
+
+    expect(queryRaw).toHaveBeenCalledTimes(1);
+    expect(create).toHaveBeenCalledWith({
+      data: {
+        email: 'admin@campus.edu',
+        passwordHash: expect.any(String),
+        role: 'ADMIN',
+      },
+      select: { id: true, email: true, role: true },
+    });
+    expect(session).toEqual({
+      accessToken: 'admin-jwt',
+      user: { id: 'admin-1', email: 'admin@campus.edu', role: 'ADMIN' },
+    });
+
+    const lockedService = new AuthService(
+      makeTxPrisma(1).prisma,
+      {} as JwtService,
+      undefined,
+      makeConfig({ NODE_ENV: 'development' }),
+    );
+    await expect(
+      lockedService.setupAdmin({
+        email: 'second@campus.edu',
+        password: 'admin-password-1234',
+      }),
+    ).rejects.toMatchObject({ status: 409, response: { code: 'ADMIN_ALREADY_EXISTS' } });
+  });
+
+  it('enforces setup token and production fail-closed behavior and rejects existing emails', async () => {
+    const prodNoToken = new AuthService(
+      makeTxPrisma(0).prisma,
+      {} as JwtService,
+      undefined,
+      makeConfig({ NODE_ENV: 'production' }),
+    );
+    await expect(
+      prodNoToken.createFirstAdmin({
+        email: 'admin@campus.edu',
+        password: 'admin-password-1234',
+      }),
+    ).rejects.toMatchObject({ status: 403, response: { code: 'ADMIN_SETUP_DISABLED' } });
+
+    const prodWithToken = new AuthService(
+      makeTxPrisma(0).prisma,
+      {} as JwtService,
+      undefined,
+      makeConfig({ NODE_ENV: 'production', ADMIN_SETUP_TOKEN: 'secret-setup-token-1234' }),
+    );
+    await expect(
+      prodWithToken.createFirstAdmin({
+        email: 'admin@campus.edu',
+        password: 'admin-password-1234',
+        setupToken: 'wrong-token',
+      }),
+    ).rejects.toMatchObject({ status: 403, response: { code: 'INVALID_SETUP_TOKEN' } });
+
+    const duplicate = new AuthService(
+      makeTxPrisma(0, vi.fn().mockRejectedValue({ code: 'P2002' })).prisma,
+      {} as JwtService,
+      undefined,
+      makeConfig({ NODE_ENV: 'development' }),
+    );
+    await expect(
+      duplicate.createFirstAdmin({
+        email: 'student@campus.edu',
+        password: 'admin-password-1234',
+      }),
+    ).rejects.toMatchObject({ status: 409, response: { code: 'EMAIL_IN_USE' } });
+  });
+});
