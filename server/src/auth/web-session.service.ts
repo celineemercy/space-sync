@@ -6,6 +6,7 @@ import {
   OnModuleInit,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { WEB_SESSION_CLEANUP_LOCK_KEY } from '../common/advisory-locks.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { parseAllowedOrigins } from '../config/environment.js';
 
@@ -174,7 +175,15 @@ export class WebSessionService implements OnModuleInit, OnModuleDestroy {
   async cleanupExpired(now = new Date(), limit = 200): Promise<number> {
     if (this.cleanupRunning) return 0;
     this.cleanupRunning = true;
+    let lockAcquired = false;
     try {
+      if (typeof this.prisma.$queryRaw === 'function') {
+        const rows = await this.prisma.$queryRaw<
+          Array<{ acquired: boolean }>
+        >`SELECT pg_try_advisory_lock(${WEB_SESSION_CLEANUP_LOCK_KEY}) AS acquired`;
+        lockAcquired = Boolean(rows[0]?.acquired);
+        if (!lockAcquired) return 0;
+      }
       const expired = await this.prisma.webSession.findMany({
         where: { expiresAt: { lte: now } },
         select: { id: true },
@@ -186,6 +195,11 @@ export class WebSessionService implements OnModuleInit, OnModuleDestroy {
       });
       return result.count;
     } finally {
+      if (lockAcquired && typeof this.prisma.$queryRaw === 'function') {
+        await this.prisma
+          .$queryRaw`SELECT pg_advisory_unlock(${WEB_SESSION_CLEANUP_LOCK_KEY})`
+          .catch(() => {});
+      }
       this.cleanupRunning = false;
     }
   }

@@ -1,1 +1,1 @@
-export const ADMIN_USER_LOCK_KEY = 710_202_616;
+export { ADMIN_USER_LOCK_KEY } from './advisory-locks.js';

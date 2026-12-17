@@ -43,6 +43,7 @@ model User {
   reservations       Reservation[]
   decisions          Reservation[] @relation("ReservationDecision")
   webSessions        WebSession[]
+  refreshTokens      RefreshToken[]
   facilityIssues     FacilityIssue[]
   issueUpdates       FacilityIssueUpdate[]
 
@@ -59,6 +60,21 @@ model WebSession {
 
   @@index([expiresAt])
   @@index([userId])
+}
+
+model RefreshToken {
+  id        String    @id @default(cuid())
+  tokenHash String    @unique
+  familyId  String
+  userId    String
+  expiresAt DateTime
+  revokedAt DateTime?
+  createdAt DateTime  @default(now())
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([familyId])
+  @@index([expiresAt])
 }
 
 model Room {

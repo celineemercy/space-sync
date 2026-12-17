@@ -376,4 +376,120 @@ describe('role-checked login and first-time admin setup', () => {
       }),
     ).rejects.toMatchObject({ status: 409, response: { code: 'EMAIL_IN_USE' } });
   });
+
+  it('enforces ALLOWED_EMAIL_DOMAINS when configured', async () => {
+    const service = new AuthService(
+      { user: { create: vi.fn() } } as unknown as PrismaService,
+      {} as JwtService,
+      undefined,
+      makeConfig({ ALLOWED_EMAIL_DOMAINS: 'campus.ac.id,student.campus.ac.id' }),
+    );
+    await expect(
+      service.createStudent({
+        email: 'outsider@gmail.com',
+        password: 'valid-password-123',
+      }),
+    ).rejects.toMatchObject({ status: 400, response: { code: 'EMAIL_DOMAIN_NOT_ALLOWED' } });
+  });
+
+  it('locks an account globally after 25 failed logins across distinct IPs', async () => {
+    const revocation = new TokenRevocationService();
+    const service = new AuthService(
+      { user: { findUnique: vi.fn().mockResolvedValue(null) } } as unknown as PrismaService,
+      {} as JwtService,
+      revocation,
+    );
+    for (let i = 0; i < 25; i++) {
+      await expect(
+        service.verifyCredentials(
+          { email: 'target@campus.edu', password: 'wrong-password' },
+          `10.0.0.${i + 1}`,
+        ),
+      ).rejects.toMatchObject({ status: 401 });
+    }
+    await expect(
+      service.verifyCredentials(
+        { email: 'target@campus.edu', password: 'wrong-password' },
+        '10.0.1.99',
+      ),
+    ).rejects.toMatchObject({ status: 429, response: { code: 'TOO_MANY_LOGIN_ATTEMPTS' } });
+  });
+
+  it('rotates refresh tokens and revokes the entire family on reuse', async () => {
+    const rows = new Map<
+      string,
+      {
+        id: string;
+        tokenHash: string;
+        familyId: string;
+        userId: string;
+        expiresAt: Date;
+        revokedAt: Date | null;
+        user: { id: string; email: string; role: 'STUDENT' | 'ADMIN' };
+      }
+    >();
+    const refreshTokenDelegate = {
+      create: vi.fn(async ({ data }) => {
+        const row = {
+          id: `rt-${rows.size + 1}`,
+          ...data,
+          revokedAt: null,
+          user: { id: data.userId, email: 'u@campus.edu', role: 'STUDENT' as const },
+        };
+        rows.set(data.tokenHash, row);
+        return row;
+      }),
+      findUnique: vi.fn(async ({ where }) => rows.get(where.tokenHash) ?? null),
+      updateMany: vi.fn(async ({ where, data }) => {
+        let count = 0;
+        for (const row of rows.values()) {
+          const idOk = !where.id || row.id === where.id;
+          const famOk = !where.familyId || row.familyId === where.familyId;
+          const revOk = where.revokedAt === undefined || row.revokedAt === where.revokedAt;
+          if (idOk && famOk && revOk) {
+            row.revokedAt = data.revokedAt;
+            count += 1;
+          }
+        }
+        return { count };
+      }),
+    };
+    const prisma = {
+      user: {
+        create: vi.fn().mockResolvedValue({
+          id: 'u1',
+          email: 'u@campus.edu',
+          role: 'STUDENT',
+        }),
+      },
+      refreshToken: refreshTokenDelegate,
+      $transaction: vi.fn(async (fn: (tx: unknown) => unknown) =>
+        fn({ refreshToken: refreshTokenDelegate }),
+      ),
+    } as unknown as PrismaService;
+    const service = new AuthService(
+      prisma,
+      { signAsync: vi.fn().mockResolvedValue('jwt-token') } as unknown as JwtService,
+    );
+
+    const initial = await service.register({
+      email: 'u@campus.edu',
+      password: 'valid-password-123',
+    });
+    expect(initial.refreshToken).toBeTruthy();
+
+    const rotated = await service.refreshSession(initial.refreshToken!);
+    expect(rotated.refreshToken).toBeTruthy();
+    expect(rotated.refreshToken).not.toBe(initial.refreshToken);
+
+    // Reusing the revoked initial token revokes the entire family
+    await expect(service.refreshSession(initial.refreshToken!)).rejects.toMatchObject({
+      status: 401,
+      response: { code: 'SESSION_INVALID' },
+    });
+    await expect(service.refreshSession(rotated.refreshToken)).rejects.toMatchObject({
+      status: 401,
+      response: { code: 'SESSION_INVALID' },
+    });
+  });
 });

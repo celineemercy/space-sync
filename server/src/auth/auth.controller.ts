@@ -16,6 +16,7 @@ import { ApiException } from '../common/api-exception.js';
 import { AuthService } from './auth.service.js';
 import { ChangePasswordDto } from './dto/change-password.dto.js';
 import { LoginDto } from './dto/login.dto.js';
+import { RefreshTokenDto } from './dto/refresh-token.dto.js';
 import { RegisterDto } from './dto/register.dto.js';
 import { SetupAdminDto } from './dto/setup-admin.dto.js';
 import { JwtAuthGuard } from './jwt-auth.guard.js';
@@ -73,10 +74,22 @@ export class AuthController {
   @Throttle({ default: { limit: 5, ttl: 60_000 } })
   setupAdmin(
     @Body() input: SetupAdminDto,
+    @Req() request: Request,
     @Res({ passthrough: true }) response: Response,
   ) {
     this.setNoStore(response);
-    return this.auth.setupAdmin(input);
+    return this.auth.setupAdmin(input, request.ip);
+  }
+
+  @Post('refresh')
+  @HttpCode(200)
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  refresh(
+    @Body() input: RefreshTokenDto,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    this.setNoStore(response);
+    return this.auth.refreshSession(input.refreshToken);
   }
 
   @Post('logout')
@@ -205,7 +218,7 @@ export class AuthController {
       );
     }
 
-    const user = await this.auth.createFirstAdmin(input);
+    const user = await this.auth.createFirstAdmin(input, request.ip);
     const previousToken = extractWebSessionToken(
       request,
       this.webSessions.cookieSecure,

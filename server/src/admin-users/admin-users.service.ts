@@ -156,6 +156,12 @@ export class AdminUsersService {
 
       if (existing.role !== next.role) {
         await tx.webSession.deleteMany({ where: { userId: targetUserId } });
+        if (tx.refreshToken) {
+          await tx.refreshToken.updateMany({
+            where: { userId: targetUserId, revokedAt: null },
+            data: { revokedAt: new Date() },
+          });
+        }
       }
       return next;
     });
@@ -200,6 +206,12 @@ export class AdminUsersService {
         data: { passwordHash, passwordChangedAt },
       });
       await tx.webSession.deleteMany({ where: { userId: targetUserId } });
+      if (tx.refreshToken) {
+        await tx.refreshToken.updateMany({
+          where: { userId: targetUserId, revokedAt: null },
+          data: { revokedAt: passwordChangedAt },
+        });
+      }
     });
 
     this.logger.log(
