@@ -610,6 +610,11 @@ function AdminRoomForm({
     <View style={[styles.page, { backgroundColor: colors.background }]}>
       <Screen>
         {effectiveRoomId ? (
+          <AppButton label="Temporary room blocks" variant="secondary" onPress={() => router.push({
+            pathname: "/(app)/admin-room-blocks", params: { roomId: effectiveRoomId },
+          })} />
+        ) : null}
+        {effectiveRoomId ? (
           <AppButton
             label="Display check-in QR"
             onPress={() => router.push({

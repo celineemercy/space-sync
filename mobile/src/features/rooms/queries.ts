@@ -1,4 +1,5 @@
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   loadRoom,
   loadRooms,
@@ -32,10 +33,21 @@ export function useRoom(roomId: string) {
 
 export function useAvailabilitySearch() {
   const { accessToken, user } = useAuth();
-  return useMutation({
-    mutationFn: (input: AvailabilityInput) => {
-      if (!user) throw new Error("A signed-in user is required.");
-      return searchAvailableRooms(input, user.id, accessToken);
-    },
+  const client = useQueryClient();
+  const [input, setInput] = useState<AvailabilityInput | null>(null);
+  const query = useQuery({
+    queryKey: ["availability", user?.id, input],
+    enabled: Boolean(user && input),
+    queryFn: () => searchAvailableRooms(input!, user!.id, accessToken),
   });
+  return {
+    data: input ? query.data : undefined,
+    error: input ? query.error : null,
+    isPending: Boolean(input && query.isFetching),
+    mutate: (next: AvailabilityInput) => {
+      void client.invalidateQueries({ queryKey: ["availability", user?.id, next], exact: true });
+      setInput(next);
+    },
+    reset: () => setInput(null),
+  };
 }
