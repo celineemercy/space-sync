@@ -335,7 +335,7 @@ describe('Booking reliability with PostgreSQL', () => {
     ).toBe(50);
   });
 
-  it('expires old no-show documents, keeps recent files, and retries failed removal', async () => {
+  it('detaches old no-show documents and retries an interrupted orphan sweep', async () => {
     const old = await prisma.reservation.create({
       data: {
         userId: user.userId,
@@ -356,27 +356,24 @@ describe('Booking reliability with PostgreSQL', () => {
         documentKey: 'recent-no-show',
       },
     });
-    const maintain = () =>
-      (reservations as unknown as { maintain(): Promise<void> }).maintain();
-    remove.mockRejectedValueOnce(new Error('disk unavailable'));
-    await maintain();
+    const cleanupOrphanedFiles = vi.fn().mockResolvedValue(1)
+      .mockRejectedValueOnce(new Error('disk unavailable'));
+    const maintenance = new ReservationsService(
+      prisma, { cleanupOrphanedFiles } as unknown as DocumentsService,
+    ) as unknown as { maintain(): Promise<void> };
+    await maintenance.maintain();
     expect(
-      (await prisma.reservation.findUniqueOrThrow({ where: { id: old.id } }))
-        .documentKey,
-    ).toBe('old-no-show');
-    await maintain();
-    await maintain();
-    expect(
-      (await prisma.reservation.findUniqueOrThrow({ where: { id: old.id } }))
-        .documentKey,
+      (await prisma.reservation.findUniqueOrThrow({ where: { id: old.id } })).documentKey,
     ).toBeNull();
     expect(
-      (await prisma.reservation.findUniqueOrThrow({ where: { id: recent.id } }))
-        .documentKey,
+      (await prisma.reservation.findUniqueOrThrow({ where: { id: recent.id } })).documentKey,
     ).toBe('recent-no-show');
-    expect(
-      remove.mock.calls.filter(([key]) => key === 'old-no-show'),
-    ).toHaveLength(2);
-    expect(remove).not.toHaveBeenCalledWith('recent-no-show');
+
+    await maintenance.maintain();
+    expect(cleanupOrphanedFiles).toHaveBeenCalledTimes(2);
+    for (const [keys] of cleanupOrphanedFiles.mock.calls) {
+      expect(keys.has('recent-no-show')).toBe(true);
+      expect(keys.has('old-no-show')).toBe(false);
+    }
   });
 });

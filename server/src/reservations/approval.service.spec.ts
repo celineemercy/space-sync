@@ -117,15 +117,35 @@ describe('approval access and decisions', () => {
     }
   });
 
-  it('removes old private files and clears their database keys in a batch', async () => {
-    const remove = vi.fn().mockResolvedValue(undefined);
+  it('detaches only matching reservation keys and keeps files referenced by change history', async () => {
+    const remove = vi.fn();
+    const cleanupOrphanedFiles = vi.fn().mockResolvedValue(0);
     const updateMany = vi.fn().mockResolvedValue({ count: 1 });
-    const findMany = vi.fn().mockResolvedValue([{ id: 'request-1', documentKey: 'stored-key' }]);
-    const prisma = { reservation: { updateMany, findMany } };
-    const service = new ReservationsService(prisma as unknown as PrismaService, { remove } as unknown as DocumentsService);
+    const reference = { id: 'request-1', documentKey: 'stored-key' };
+    const findMany = vi.fn().mockResolvedValue([]).mockResolvedValueOnce([reference]);
+    const snapshot = vi.fn((reads: Promise<unknown>[]) => Promise.all(reads));
+    const prisma = {
+      reservation: { updateMany, findMany },
+      reservationChangeRequest: { findMany: vi.fn().mockResolvedValue([{ documentKey: 'stored-key' }]) },
+      facilityIssue: { findMany: vi.fn().mockResolvedValue([{ photoKey: 'photo-key' }]) },
+      $transaction: snapshot,
+    };
+    const service = new ReservationsService(
+      prisma as unknown as PrismaService,
+      { remove, cleanupOrphanedFiles } as unknown as DocumentsService,
+    );
     await (service as unknown as { maintain: () => Promise<void> }).maintain();
-    expect(findMany).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ documentKey: { not: null } }) }));
-    expect(remove).toHaveBeenCalledWith('stored-key');
-    expect(updateMany).toHaveBeenCalledWith({ where: { id: { in: ['request-1'] } }, data: { documentKey: null } });
+    expect(remove).not.toHaveBeenCalled();
+    expect(updateMany).toHaveBeenCalledWith({
+      where: { AND: [expect.objectContaining({ documentKey: { not: null } }), { OR: [reference] }] },
+      data: { documentKey: null },
+    });
+    expect(snapshot).toHaveBeenCalledWith(expect.any(Array), { isolationLevel: 'RepeatableRead' });
+    expect(cleanupOrphanedFiles).toHaveBeenCalledWith(new Set(['stored-key', 'photo-key']));
+
+    cleanupOrphanedFiles.mockClear();
+    snapshot.mockRejectedValueOnce(new Error('snapshot unavailable'));
+    await (service as unknown as { maintain: () => Promise<void> }).maintain();
+    expect(cleanupOrphanedFiles).not.toHaveBeenCalled();
   });
 });

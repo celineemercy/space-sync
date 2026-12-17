@@ -9,7 +9,7 @@ import {
   it,
   vi,
 } from 'vitest';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, stat, utimes } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PrismaService } from '../src/prisma/prisma.service.js';
@@ -145,6 +145,34 @@ describe('Booking tools with PostgreSQL', () => {
     if (directory) await rm(directory, { recursive: true, force: true });
     delete process.env.DOCUMENT_STORAGE_DIR;
   });
+  it('preserves an approved change attachment after reservation retention', async () => {
+    const reservation = await make(rooms[0].id);
+    await submit(reservation.id);
+    const change = await db.reservationChangeRequest.findFirstOrThrow({
+      where: { reservationId: reservation.id },
+    });
+    await changes.decide(admin, change.id, 'APPROVED');
+    const file = join(directory, change.documentKey);
+    const old = new Date(Date.now() - 31 * 86400000);
+    await utimes(file, old, old);
+    await db.reservation.update({
+      where: { id: reservation.id },
+      data: { startsAt: old, endsAt: new Date(+old + 3600000), checkedInAt: old },
+    });
+    const maintenance = bookings as unknown as { maintain: () => Promise<void> };
+    await maintenance.maintain();
+    const current = await db.reservation.findUniqueOrThrow({ where: { id: reservation.id } });
+    expect(current.documentKey).toBeNull();
+    const attachment = await changes.document(user, change.id);
+    const content = [];
+    for await (const bytes of attachment.stream) content.push(bytes);
+    expect(Buffer.concat(content)).toEqual(pdf().buffer);
+
+    await db.reservationChangeRequest.delete({ where: { id: change.id } });
+    await maintenance.maintain();
+    await expect(stat(file)).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+
   it('requires a fresh document and leaves the original unchanged', async () => {
     const r = await make(rooms[0].id);
     await expect(

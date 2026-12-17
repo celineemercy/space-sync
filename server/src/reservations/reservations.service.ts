@@ -56,66 +56,56 @@ export class ReservationsService implements OnModuleInit, OnModuleDestroy {
       const expiredPending = await this.expirePending();
       const releasedNoShows = await this.releaseNoShows();
       const cutoff = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
+      const retentionFilter = {
+        documentKey: { not: null },
+        OR: [
+          {
+            status: { in: [ReservationStatus.REJECTED, ReservationStatus.EXPIRED] },
+            decidedAt: { lt: cutoff },
+          },
+          {
+            status: { in: [ReservationStatus.CONFIRMED, ReservationStatus.CANCELLED, ReservationStatus.NO_SHOW] },
+            endsAt: { lt: cutoff },
+          },
+        ],
+      };
       const expired = await this.prisma.reservation.findMany({
-        where: {
-          documentKey: { not: null },
-          OR: [
-            {
-              status: { in: [ReservationStatus.REJECTED, ReservationStatus.EXPIRED] },
-              decidedAt: { lt: cutoff },
-            },
-            {
-              status: { in: [ReservationStatus.CONFIRMED, ReservationStatus.CANCELLED, ReservationStatus.NO_SHOW] },
-              endsAt: { lt: cutoff },
-            },
-          ],
-        },
+        where: retentionFilter,
         select: { id: true, documentKey: true },
         take: 100,
       });
-      const removedIds: string[] = [];
-      for (let i = 0; i < expired.length; i += 10) {
-        const chunk = expired.slice(i, i + 10);
-        const results = await Promise.allSettled(
-          chunk.map(async (item) => {
-            if (item.documentKey) await this.documents.remove(item.documentKey);
-            return item.id;
-          }),
-        );
-        for (const res of results) {
-          if (res.status === 'fulfilled') removedIds.push(res.value);
-        }
-      }
-      if (removedIds.length > 0) {
-        await this.prisma.reservation.updateMany({
-          where: { id: { in: removedIds } },
-          data: { documentKey: null },
-        });
-      }
+      const detached = expired.length
+        ? (await this.prisma.reservation.updateMany({
+            where: { AND: [retentionFilter, { OR: expired }] },
+            data: { documentKey: null },
+          })).count
+        : 0;
       const removedStaging = await this.documents.cleanupStaleStaging?.() ?? 0;
       let removedOrphans = 0;
-      if (
-        typeof this.documents.cleanupOrphanedFiles === 'function' &&
-        this.prisma.reservation?.findMany
-      ) {
-        const referenced = await this.prisma.reservation.findMany({
-          where: { documentKey: { not: null } },
-          select: { documentKey: true },
-        });
-        const keys = new Set(
-          referenced
-            .map((row) => row.documentKey)
-            .filter((key): key is string => Boolean(key)),
-        );
-        if (this.prisma.reservationChangeRequest && this.prisma.facilityIssue) {
-          const [changes, issues] = await Promise.all([
-            this.prisma.reservationChangeRequest.findMany({ select: { documentKey: true } }),
-            this.prisma.facilityIssue.findMany({ where: { photoKey: { not: null } }, select: { photoKey: true } }),
-          ]);
+      if (typeof this.documents.cleanupOrphanedFiles === 'function') {
+        try {
+          const [reservations, changes, issues] = await this.prisma.$transaction(
+            [
+              this.prisma.reservation.findMany({
+                where: { documentKey: { not: null } },
+                select: { documentKey: true },
+              }),
+              this.prisma.reservationChangeRequest.findMany({ select: { documentKey: true } }),
+              this.prisma.facilityIssue.findMany({
+                where: { photoKey: { not: null } },
+                select: { photoKey: true },
+              }),
+            ],
+            { isolationLevel: 'RepeatableRead' },
+          );
+          const keys = new Set<string>();
+          for (const row of reservations) if (row.documentKey) keys.add(row.documentKey);
           for (const row of changes) keys.add(row.documentKey);
           for (const row of issues) if (row.photoKey) keys.add(row.photoKey);
+          removedOrphans = await this.documents.cleanupOrphanedFiles(keys);
+        } catch {
+          this.logger.warn('Reservation orphan cleanup failed.');
         }
-        removedOrphans = await this.documents.cleanupOrphanedFiles(keys);
       }
       let removedRoomImageOrphans = 0;
       if (
@@ -144,7 +134,7 @@ export class ReservationsService implements OnModuleInit, OnModuleDestroy {
       if (
         expiredPending > 0 ||
         releasedNoShows > 0 ||
-        removedIds.length > 0 ||
+        detached > 0 ||
         removedStaging > 0 ||
         removedOrphans > 0 ||
         removedRoomImageOrphans > 0
@@ -154,7 +144,7 @@ export class ReservationsService implements OnModuleInit, OnModuleDestroy {
             event: 'reservation_maintenance_completed',
             expiredPending,
             releasedNoShows,
-            removedDocuments: removedIds.length,
+            detachedDocuments: detached,
             removedStaging,
             removedOrphans,
             removedRoomImageOrphans,
