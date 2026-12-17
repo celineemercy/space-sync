@@ -39,6 +39,9 @@ services:
       CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:8081}
       SEED_DEMO_EMAIL: ${SEED_DEMO_EMAIL:-student@example.test}
       SEED_DEMO_PASSWORD: ${SEED_DEMO_PASSWORD:?Set SEED_DEMO_PASSWORD in the root .env file}
+      SEED_ADMIN_EMAIL: ${SEED_ADMIN_EMAIL:-}
+      SEED_ADMIN_PASSWORD: ${SEED_ADMIN_PASSWORD:-}
+      ADMIN_SETUP_TOKEN: ${ADMIN_SETUP_TOKEN:-}
     ports:
       - "${SERVER_PORT:-3000}:3000"
     depends_on:

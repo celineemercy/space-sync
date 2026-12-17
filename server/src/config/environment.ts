@@ -58,6 +58,10 @@ const environmentSchema = z.object({
     ),
   CORS_ORIGIN: optionalString,
   DOCUMENT_STORAGE_DIR: optionalString,
+  ADMIN_SETUP_TOKEN: z.preprocess(
+    emptyToUndefined,
+    z.string().min(16).max(256).optional(),
+  ),
 });
 
 export function parseAllowedOrigins(raw?: string): string[] {
