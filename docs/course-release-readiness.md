@@ -4,22 +4,22 @@ This record separates source readiness from a tested, distributable APK. Fill th
 
 ## Source readiness
 
-- Stack: Expo/React Native Android, NestJS API, PostgreSQL. Separate Flutter and GitHub Pages exercises are not part of this app.
-- Core vertical slice: login, search, permission-document upload, reservation, admin decision, and cancellation. The room repository validates API responses and has success, empty, HTTP-error, invalid-model, and invalid-JSON tests.
-- Advanced features: QR scanner, local reminders, and optional decision push. Camera permission is requested from the scanner; decision push permission is requested from **Enable decision alerts**.
-- CI, VPS deployment, and EAS APK workflows are configured. A successful JavaScript export is not an APK installation test.
-- Local validation on 26 November 2026: mobile typecheck, lint, 118 tests, Android bundle export, and all 21 Expo Doctor checks passed. Server typecheck, lint, 51 tests, and build also passed. Re-run the full gate on the selected candidate commit.
-- The mobile production dependency audit dropped from 19 findings to 6 after SDK 57 patch alignment and safe fixes. The remaining 3 moderate and 3 high findings are in Expo/Expo Router transitive dependencies; npm's suggested automatic fixes cross to Expo SDK 58 or downgrade Expo. Do not use `npm audit fix --force` for the course candidate. Triage these findings before marking the release GO.
+- Stack: Expo/React Native Android, NestJS API, PostgreSQL, Redis. Deployment target for `v1.6.0` is Railway (Backend API) + EAS signed Android APK (`mobile-web` excluded).
+- Core vertical slice: student/admin login with refresh-token rotation, room search, permission-document upload, reservation, waitlist/check-in workflows, admin decision, password change, and cancellation. The room repository validates API responses and has success, empty, HTTP-error, invalid-model, and invalid-JSON tests.
+- Advanced features: dynamic expiring QR check-in, local reminders, optional decision push, 6-language i18n (`id` default), and unified dark/light theming. Camera permission is requested from the scanner; decision push permission is requested from **Enable decision alerts**.
+- CI, Railway API (`server/railway.json`), VPS deployment, and EAS APK workflows are configured. A successful JavaScript export is not an APK installation test.
+- Release candidate `v1.6.0` notes are documented in [release-notes-v1.6.0.md](./release-notes-v1.6.0.md). Re-run the full local and CI gate on the selected candidate commit before deploying Railway and building the APK.
+- Do not use `npm audit fix --force` for the release candidate; verify `npm audit --omit=dev` results on both `server` and `mobile` before marking the release GO.
 
-## Candidate build
+## Candidate build (`v1.6.0`)
 
-As checked on 26 November 2026, Expo has two completed internal APK builds from commit `57cebd9` (12–13 November), before the current notification work. GitHub Actions has no `build-apk.yml` run; the `android-preview` environment has no `EXPO_TOKEN` secret; and `vps-production` has no `VPS_API_DOMAIN` variable. The EAS preview API URL is still `https://YOUR-API-DOMAIN/api/v1`. Configure these owner-controlled resources and verify the HTTPS API before building the **current** candidate.
+Deploy the `server` service to Railway first (`preDeployCommand` runs `prisma migrate deploy` including `20261217000100_room_workflows` and `20261218000100_refresh_tokens`) and verify `GET /api/v1/health/ready` returns `200` before building the `v1.6.0` Android APK. Set the EAS `preview` variable `EXPO_PUBLIC_API_URL` to the live Railway HTTPS API URL.
 
 | Field | Observed value |
 | --- | --- |
-| Release candidate version and source commit | Pending |
-| CI run URL and result | Pending for candidate commit |
-| Public HTTPS API base URL and health result | Pending |
+| Release candidate version and source commit | `1.6.0` (pending commit SHA) |
+| CI run URL and result | Pending for `v1.6.0` candidate commit |
+| Public Railway HTTPS API base URL and `/health/ready` result | Pending |
 | EAS APK build ID and URL | Pending |
 | APK SHA-256 and signing verification | Pending |
 | Device model, Android version, test date | Pending |
