@@ -26,6 +26,8 @@ export class ApiClientError extends Error {
 }
 
 let unauthorizedHandler: (() => void | Promise<void>) | undefined;
+let refreshHandler: (() => Promise<string | null>) | undefined;
+let refreshInFlight: Promise<string | null> | null = null;
 let webCsrfToken: string | null = null;
 let webProtectedBlocked = false;
 
@@ -33,6 +35,24 @@ export function setUnauthorizedHandler(
   handler: (() => void | Promise<void>) | undefined,
 ) {
   unauthorizedHandler = handler;
+}
+
+export function setRefreshHandler(
+  handler: (() => Promise<string | null>) | undefined,
+) {
+  refreshHandler = handler;
+}
+
+async function attemptTokenRefresh(): Promise<string | null> {
+  if (!refreshHandler) return null;
+  if (!refreshInFlight) {
+    refreshInFlight = refreshHandler()
+      .catch(() => null)
+      .finally(() => {
+        refreshInFlight = null;
+      });
+  }
+  return refreshInFlight;
 }
 
 export async function notifyUnauthorized() {
@@ -163,12 +183,36 @@ export async function apiRequest<T>(
       if (
         response.status === 401 &&
         !skipUnauthorizedHandler &&
+        !isWeb &&
+        accessToken &&
+        refreshHandler
+      ) {
+        const nextToken = await attemptTokenRefresh();
+        if (nextToken && nextToken !== accessToken) {
+          return apiRequest<T>(
+            path,
+            { ...options, skipUnauthorizedHandler: true },
+            nextToken,
+          );
+        }
+      }
+      if (
+        response.status === 401 &&
+        !skipUnauthorizedHandler &&
         unauthorizedHandler
       ) {
         await unauthorizedHandler();
       }
+      const fallbackMessage =
+        response.status === 404
+          ? "This feature is not available on the server yet. Please update the server."
+          : response.status === 502 ||
+              response.status === 503 ||
+              response.status === 504
+            ? "The server is temporarily unreachable. Please try again."
+            : "The request could not be completed.";
       throw new ApiClientError(
-        error.message ?? "The request could not be completed.",
+        error.message ?? fallbackMessage,
         response.status,
         error.code ?? "REQUEST_ERROR",
         error.details,
@@ -213,6 +257,10 @@ export async function apiRequest<T>(
       method,
       route,
       code: "NETWORK_ERROR",
+      detail:
+        error instanceof Error
+          ? `${error.name}: ${error.message}`.slice(0, 140)
+          : "unknown",
       durationMs: Date.now() - startedAt,
     });
     throw new ApiClientError(

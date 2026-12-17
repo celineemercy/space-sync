@@ -12,6 +12,7 @@ import { Platform } from "react-native";
 import {
   ApiClientError,
   getWebCsrfToken,
+  setRefreshHandler,
   setUnauthorizedHandler,
   setWebCsrfToken,
   setWebProtectedBlocked,
@@ -72,7 +73,7 @@ type AuthContextValue = {
     setupToken?: string,
   ) => Promise<User>;
   signOut: () => Promise<void>;
-  updateAccessToken: (token: string) => Promise<void>;
+  updateAccessToken: (token: string, refreshToken?: string | null) => Promise<void>;
   retrySignOut: () => Promise<void>;
   retrySessionRestore: () => Promise<void>;
   decisionPushEnabled: boolean;
@@ -86,6 +87,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const queryClient = useQueryClient();
   const isWeb = Platform.OS === "web";
   const [accessToken, setAccessToken] = useState<string | null>(null);
+  const refreshTokenRef = useRef<string | null>(null);
   const [user, setUser] = useState<User | null>(null);
   const [sessionExpiresAt, setSessionExpiresAt] = useState<string | null>(null);
   const [isRestoring, setIsRestoring] = useState(true);
@@ -232,11 +234,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
     const task = (async () => {
       setUnauthorizedHandler(undefined);
+      setRefreshHandler(undefined);
       sessionGeneration.current += 1;
       pushPreferenceRead.current += 1;
       const token = accessToken;
       const registration = pushRegistration.current;
       pushRegistration.current = null;
+      refreshTokenRef.current = null;
       setAccessToken(null);
       setUser(null);
       setDecisionPushEnabled(false);
@@ -359,6 +363,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     Promise.all([initDb, loadSession()])
       .then(([, session]) => {
         if (!active || !session) return;
+        refreshTokenRef.current = session.refreshToken ?? null;
         setAccessToken(session.accessToken);
         setUser(session.user);
       })
@@ -446,7 +451,30 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       return () => setUnauthorizedHandler(undefined);
     }
     setUnauthorizedHandler(accessToken ? signOutNative : undefined);
-    return () => setUnauthorizedHandler(undefined);
+    setRefreshHandler(
+      accessToken && refreshTokenRef.current
+        ? async () => {
+            const currentRefresh = refreshTokenRef.current;
+            if (!currentRefresh) return null;
+            const generation = sessionGeneration.current;
+            const refreshed = await authRepository.refresh(currentRefresh);
+            if (generation !== sessionGeneration.current) return null;
+            refreshTokenRef.current = refreshed.refreshToken ?? null;
+            await saveSession(
+              refreshed.accessToken,
+              refreshed.user,
+              refreshed.refreshToken,
+            );
+            setAccessToken(refreshed.accessToken);
+            setUser(refreshed.user);
+            return refreshed.accessToken;
+          }
+        : undefined,
+    );
+    return () => {
+      setUnauthorizedHandler(undefined);
+      setRefreshHandler(undefined);
+    };
   }, [
     accessToken,
     handleWebSessionExpired,
@@ -574,9 +602,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [isWeb, user]);
 
   const applyNativeSession = useCallback(
-    async (session: { accessToken: string; user: User }) => {
+    async (session: {
+      accessToken: string;
+      refreshToken?: string;
+      user: User;
+    }) => {
       sessionGeneration.current += 1;
-      await saveSession(session.accessToken, session.user);
+      refreshTokenRef.current = session.refreshToken ?? null;
+      await saveSession(
+        session.accessToken,
+        session.user,
+        session.refreshToken,
+      );
       queryClient.clear();
       setSessionRestoreError(null);
       setAccessToken(session.accessToken);
@@ -649,9 +686,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   );
 
   const updateAccessToken = useCallback(
-    async (nextToken: string) => {
+    async (nextToken: string, nextRefreshToken?: string | null) => {
       if (isWeb || !nextToken || !user) return;
-      await saveSession(nextToken, user);
+      if (nextRefreshToken !== undefined) {
+        refreshTokenRef.current = nextRefreshToken;
+      }
+      await saveSession(nextToken, user, nextRefreshToken);
       setAccessToken(nextToken);
     },
     [isWeb, user],

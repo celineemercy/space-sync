@@ -2,6 +2,7 @@ import * as SecureStore from "expo-secure-store";
 import type { User } from "@/types/domain";
 
 const TOKEN_KEY = "space-sync.access-token";
+const REFRESH_TOKEN_KEY = "space-sync.refresh-token";
 const USER_KEY = "space-sync.user";
 
 export type WebAuthSyncEvent = {
@@ -16,30 +17,50 @@ function secureStoreOptions(): SecureStore.SecureStoreOptions | undefined {
     : undefined;
 }
 
-export async function saveSession(accessToken: string, user: User) {
+export async function saveSession(
+  accessToken: string,
+  user: User,
+  refreshToken?: string | null,
+) {
   const options = secureStoreOptions();
-  await Promise.all([
+  const tasks: Promise<void>[] = [
     options
       ? SecureStore.setItemAsync(TOKEN_KEY, accessToken, options)
       : SecureStore.setItemAsync(TOKEN_KEY, accessToken),
     options
       ? SecureStore.setItemAsync(USER_KEY, JSON.stringify(user), options)
       : SecureStore.setItemAsync(USER_KEY, JSON.stringify(user)),
-  ]);
+  ];
+  if (refreshToken !== undefined) {
+    tasks.push(
+      refreshToken
+        ? options
+          ? SecureStore.setItemAsync(REFRESH_TOKEN_KEY, refreshToken, options)
+          : SecureStore.setItemAsync(REFRESH_TOKEN_KEY, refreshToken)
+        : SecureStore.deleteItemAsync(REFRESH_TOKEN_KEY),
+    );
+  }
+  await Promise.all(tasks);
 }
 
 export async function loadSession(): Promise<{
   accessToken: string;
+  refreshToken?: string | null;
   user: User;
 } | null> {
-  const [accessToken, serializedUser] = await Promise.all([
+  const [accessToken, refreshToken, serializedUser] = await Promise.all([
     SecureStore.getItemAsync(TOKEN_KEY),
+    SecureStore.getItemAsync(REFRESH_TOKEN_KEY),
     SecureStore.getItemAsync(USER_KEY),
   ]);
   if (!accessToken || !serializedUser) return null;
 
   try {
-    return { accessToken, user: JSON.parse(serializedUser) as User };
+    return {
+      accessToken,
+      refreshToken: refreshToken ?? undefined,
+      user: JSON.parse(serializedUser) as User,
+    };
   } catch {
     await clearSession();
     return null;
@@ -49,6 +70,7 @@ export async function loadSession(): Promise<{
 export async function clearSession() {
   await Promise.all([
     SecureStore.deleteItemAsync(TOKEN_KEY),
+    SecureStore.deleteItemAsync(REFRESH_TOKEN_KEY),
     SecureStore.deleteItemAsync(USER_KEY),
   ]);
 }

@@ -15,7 +15,7 @@
       "allowBackup": false,
       "softwareKeyboardLayoutMode": "resize",
       "adaptiveIcon": {
-        "backgroundColor": "#2563EB",
+        "backgroundColor": "#032658",
         "foregroundImage": "./assets/images/space-sync-icon.png"
       },
       "predictiveBackGestureEnabled": true,
@@ -35,9 +35,13 @@
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#174F3E",
-          "image": "./assets/images/space-sync-icon.png",
-          "imageWidth": 180
+          "backgroundColor": "#0D1117",
+          "image": "./assets/images/space-sync-splash.png",
+          "imageWidth": 200,
+          "dark": {
+            "backgroundColor": "#0D1117",
+            "image": "./assets/images/space-sync-splash.png"
+          }
         }
       ],
       "expo-secure-store",
@@ -50,7 +54,8 @@
       ],
       "expo-notifications",
       "expo-sqlite",
-      "@react-native-community/datetimepicker"
+      "@react-native-community/datetimepicker",
+      "./plugins/with-no-cleartext"
     ],
     "experiments": {
       "reactCompiler": true

@@ -75,6 +75,7 @@ export type AdminReservation = Reservation & { student: Pick<User, "id" | "email
 
 export type LoginResponse = {
   accessToken: string;
+  refreshToken?: string;
   user: User;
 };
 

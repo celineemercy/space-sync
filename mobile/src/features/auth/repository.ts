@@ -112,6 +112,13 @@ export const authRepository = {
       token,
     );
   },
+  refresh(refreshToken: string): Promise<LoginResponse> {
+    return apiRequest<LoginResponse>("/auth/refresh", {
+      method: "POST",
+      body: JSON.stringify({ refreshToken }),
+      skipUnauthorizedHandler: true,
+    });
+  },
   signOutWeb(): Promise<{ ok: boolean }> {
     return apiRequest<{ ok: boolean }>("/auth/web/logout", {
       method: "POST",
@@ -122,12 +129,17 @@ export const authRepository = {
   changePassword(
     input: { currentPassword: string; newPassword: string },
     token?: string | null,
-  ): Promise<{ updated: boolean; accessToken?: string }> {
-    return apiRequest<{ updated: boolean; accessToken?: string }>(
+  ): Promise<{ updated: boolean; accessToken?: string; refreshToken?: string }> {
+    return apiRequest<{
+      updated: boolean;
+      accessToken?: string;
+      refreshToken?: string;
+    }>(
       "/auth/password",
       {
         method: "PATCH",
         body: JSON.stringify(input),
+        skipUnauthorizedHandler: true,
       },
       token,
     );

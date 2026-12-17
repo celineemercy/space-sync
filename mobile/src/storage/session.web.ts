@@ -19,12 +19,17 @@ function storage(): Storage | null {
   }
 }
 
-export async function saveSession(_accessToken: string, _user: User) {
+export async function saveSession(
+  _accessToken: string,
+  _user: User,
+  _refreshToken?: string | null,
+) {
   // Web sessions use HttpOnly cookies managed by the server; never store credentials in Web Storage.
 }
 
 export async function loadSession(): Promise<{
   accessToken: string;
+  refreshToken?: string | null;
   user: User;
 } | null> {
   return null;
