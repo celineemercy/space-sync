@@ -17,12 +17,12 @@ Deploy the `server` service to Railway first (`preDeployCommand` runs `prisma mi
 
 | Field | Observed value |
 | --- | --- |
-| Release candidate version and source commit | `1.6.0` (pending commit SHA) |
-| CI run URL and result | Pending for `v1.6.0` candidate commit |
-| Public Railway HTTPS API base URL and `/health/ready` result | Pending |
-| EAS APK build ID and URL | Pending |
-| APK SHA-256 and signing verification | Pending |
-| Device model, Android version, test date | Pending |
+| Release candidate version and source commit | `1.6.0` (`versionCode 11`, commit `adc6998918d9a96adc900c31cd23454993054a54`) |
+| CI run URL and result | [50170279240](https://github.com/celineemercy/space-sync/actions/runs/50170279240) — `success` (`secret-scan`, `server`, `mobile`) |
+| Public Railway HTTPS API base URL and `/health/ready` result | `https://space-sync-production.up.railway.app/api/v1` — `/health/ready` pending Railway `server` redeploy with `REDIS_URL` & `RAILWAY_RUN_UID=0` |
+| EAS APK build ID and URL | `307a88a8-d987-4bf2-b215-d77f04af0d29` ([EAS Logs](https://expo.dev/accounts/celineemercy/projects/space-sync/builds/307a88a8-d987-4bf2-b215-d77f04af0d29)) |
+| APK SHA-256 and signing verification | `3D903A1CADC12754663223E4DFCC2DC2B5DE8E26D81D31763EC04FCC9C2F8CEF` (signed via EAS keystore `un6XUgG0Fm`) |
+| Device model, Android version, test date | Pending physical-device UAT |
 
 Use `docs/ci-cd.md` and `docs/testing-guide.md` for deployment and build commands. Set the EAS preview API URL to the deployed HTTPS endpoint, run the existing push configuration check, then build from the selected clean commit. Keep the downloaded APK and credentials outside Git. Record a new candidate number whenever code changes after testing.
 
