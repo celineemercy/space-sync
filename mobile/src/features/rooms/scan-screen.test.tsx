@@ -35,7 +35,7 @@ it("supports quick check-in by room code when toggled from general scan mode", a
   const screen = await render(<ScanRoomScreen />);
   await fireEvent.press(screen.getByText("Quick check-in"));
   await fireEvent(screen.getByTestId("camera"), "barcodeScanned", { data: "space-sync:room:A1" });
-  await waitFor(() => expect(mockCheckInByRoom).toHaveBeenCalledWith("A1"));
+  await waitFor(() => expect(mockCheckInByRoom).toHaveBeenCalledWith({ roomCode: "A1" }));
   expect(mockReplace).toHaveBeenCalledWith({ pathname: "/(app)/reservation/[id]", params: { id: "booking-quick" } });
 });
 
@@ -100,4 +100,20 @@ it.each(["cancel", "unmount"])("does not navigate when the scanner is left via %
   else await screen.unmount();
   await act(async () => finish({ data: { rooms: [{ id: "new", code: "NEW-1" }], stale: false } }));
   expect(mockReplace).not.toHaveBeenCalled();
+});
+
+it.each([false, true])("submits a dynamic QR without a room-list lookup (targeted=%s)", async (targeted) => {
+  if (targeted) mockReservationId = "booking-1";
+  const screen = await render(<ScanRoomScreen />);
+  if (!targeted) await fireEvent.press(screen.getByText("Quick check-in"));
+  const checkInToken = `1893456000000.${"a".repeat(43)}`;
+  await fireEvent(screen.getByTestId("camera"), "barcodeScanned", {
+    data: `space-sync:check-in:A%201:${checkInToken}`,
+  });
+  expect(mockRefetch).not.toHaveBeenCalled();
+  if (targeted) {
+    expect(mockCheckIn).toHaveBeenCalledWith({ reservationId: "booking-1", roomCode: "A 1", checkInToken });
+  } else {
+    expect(mockCheckInByRoom).toHaveBeenCalledWith({ roomCode: "A 1", checkInToken });
+  }
 });

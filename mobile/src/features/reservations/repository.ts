@@ -50,10 +50,12 @@ export interface ReservationsRepository {
     reservationId: string,
     roomCode: string,
     accessToken?: string | null,
+    checkInToken?: string,
   ): Promise<Reservation>;
   checkInByRoom(
     roomCode: string,
     accessToken?: string | null,
+    checkInToken?: string,
   ): Promise<Reservation>;
   readCache(userId: string): Promise<CachedReservations>;
   replaceCache(userId: string, reservations: Reservation[]): Promise<void>;
@@ -99,16 +101,16 @@ export const reservationsRepository: ReservationsRepository = {
       { method: "PATCH" },
       accessToken,
     ),
-  checkIn: (reservationId, roomCode, accessToken) =>
+  checkIn: (reservationId, roomCode, accessToken, checkInToken) =>
     apiRequest<Reservation>(
       `/reservations/${encodeURIComponent(reservationId)}/check-in`,
-      { method: "POST", body: JSON.stringify({ roomCode }) },
+      { method: "POST", body: JSON.stringify({ roomCode, checkInToken }) },
       accessToken,
     ),
-  checkInByRoom: (roomCode, accessToken) =>
+  checkInByRoom: (roomCode, accessToken, checkInToken) =>
     apiRequest<Reservation>(
       "/reservations/check-in-by-room",
-      { method: "POST", body: JSON.stringify({ roomCode }) },
+      { method: "POST", body: JSON.stringify({ roomCode, checkInToken }) },
       accessToken,
     ),
   readCache: getCachedReservations,

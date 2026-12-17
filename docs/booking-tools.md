@@ -58,3 +58,9 @@ Untuk mengulang pengujian transaksi, berikan DATABASE_URL ke PostgreSQL lokal kh
 `server/scripts/smoke-booking-tools.mjs` menguji endpoint HTTP asli, termasuk multipart dokumen/foto, edit PENDING, perubahan CONFIRMED, otorisasi admin, saran dan siklus laporan. Jalankan hanya terhadap server uji dengan database lokal yang namanya mengandung `features`. Selalu set DOCUMENT_STORAGE_DIR ke folder sementara khusus server uji sebelum menyalakannya; jangan memakai folder dokumen aplikasi.
 
 Pemeriksaan mencakup typecheck/lint/test mobile dan server, build API, ekspor web, pengujian PostgreSQL dan smoke HTTP. Uji penerimaan pada perangkat Android nyata belum dilakukan.
+
+## QR check-in dinamis
+
+Isi `CHECK_IN_QR_SECRET` dengan kunci acak khusus minimal 32 karakter. Biarkan `CHECK_IN_QR_REQUIRED=false` ketika merilis server dan aplikasi. Petugas membuka **Room settings** lalu **Display check-in QR** dari perangkat di ruangan. Layar meminta QR baru setiap 30 detik dan server menerima setiap token selama 60 detik.
+
+Setelah aplikasi baru terpasang dan uji percontohan berhasil, aktifkan `CHECK_IN_QR_REQUIRED=true` dan mulai ulang server untuk mewajibkan QR dinamis pada kedua alur check-in. QR statis tetap membuka detail ruang. Pantau kegagalan check-in melalui kode respons seperti `CHECK_IN_QR_INVALID` tanpa merekam token.

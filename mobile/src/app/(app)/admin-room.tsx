@@ -609,6 +609,15 @@ function AdminRoomForm({
   return (
     <View style={[styles.page, { backgroundColor: colors.background }]}>
       <Screen>
+        {effectiveRoomId ? (
+          <AppButton
+            label="Display check-in QR"
+            onPress={() => router.push({
+              pathname: "/(app)/admin-check-in-qr",
+              params: { roomId: effectiveRoomId },
+            })}
+          />
+        ) : null}
         {affectedWarning > 0 ? (
           <View
             style={[

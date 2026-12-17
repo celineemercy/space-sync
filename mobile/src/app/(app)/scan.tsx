@@ -11,7 +11,7 @@ import {
   useCheckInReservation,
 } from "@/features/reservations/queries";
 import { useRooms } from "@/features/rooms/queries";
-import { resolveScannedRoom } from "@/features/rooms/scan-code";
+import { resolveScannedRoom, scannedRoomCode } from "@/features/rooms/scan-code";
 
 export default function ScanRoomScreen() {
   const params = useLocalSearchParams<{ reservationId?: string }>();
@@ -39,55 +39,37 @@ export default function ScanRoomScreen() {
     scanLocked.current = true;
     setResolving(true);
     try {
-    const room = await resolveScannedRoom(data, rooms.data?.rooms ?? [], async () => {
-      const result = await rooms.refetch();
-      if (result.error || !result.data || result.data.stale) throw new Error("Room refresh failed");
-      return result.data.rooms;
-    });
-    if (!active.current) return;
-    if (room) {
-      if (reservationId) {
+      const dynamic = /^space-sync:check-in:([^:]{1,384}):(\d{13}\.[A-Za-z0-9_-]{43})$/i.exec(data.trim());
+      const roomCode = dynamic ? decodeURIComponent(dynamic[1]) : scannedRoomCode(data);
+      if (roomCode && isCheckInMode) {
         try {
-          await checkIn.mutateAsync({ reservationId, roomCode: room.code });
+          const checkInToken = dynamic?.[2];
+          const checkedIn = reservationId
+            ? await checkIn.mutateAsync({ reservationId, roomCode, ...(checkInToken ? { checkInToken } : {}) })
+            : await checkInByRoom.mutateAsync({ roomCode, checkInToken });
           if (!active.current) return;
           router.replace({
             pathname: "/(app)/reservation/[id]",
-            params: { id: reservationId },
+            params: { id: reservationId ?? checkedIn.id },
           });
         } catch (error) {
           if (active.current) {
-            setScanError(
-              error instanceof Error
-                ? error.message
-                : "Unable to check in with this QR code.",
-            );
+            setScanError(error instanceof Error ? error.message : "Unable to check in with this QR code.");
           }
         }
         return;
       }
-      if (scanMode === "check-in") {
-        try {
-          const checkedIn = await checkInByRoom.mutateAsync(room.code);
-          if (!active.current) return;
-          router.replace({
-            pathname: "/(app)/reservation/[id]",
-            params: { id: checkedIn.id },
-          });
-        } catch (error) {
-          if (active.current) {
-            setScanError(
-              error instanceof Error
-                ? error.message
-                : "No confirmed booking is open for check-in in this room right now.",
-            );
-          }
-        }
+      const room = roomCode ? await resolveScannedRoom(roomCode, rooms.data?.rooms ?? [], async () => {
+        const result = await rooms.refetch();
+        if (result.error || !result.data || result.data.stale) throw new Error("Room refresh failed");
+        return result.data.rooms;
+      }) : null;
+      if (!active.current) return;
+      if (room) {
+        router.replace({ pathname: "/(app)/room/[id]", params: { id: room.id } });
         return;
       }
-      router.replace({ pathname: "/(app)/room/[id]", params: { id: room.id } });
-      return;
-    }
-    setScanError("This QR code does not match a space-sync room. Try another code.");
+      setScanError("This QR code does not match a space-sync room. Try another code.");
     } catch {
       if (active.current) setScanError("Could not refresh rooms. Check your connection and scan again.");
     } finally {

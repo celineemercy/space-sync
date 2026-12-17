@@ -101,10 +101,12 @@ export function useCheckInReservation() {
     mutationFn: ({
       reservationId,
       roomCode,
+      checkInToken,
     }: {
       reservationId: string;
       roomCode: string;
-    }) => reservationsRepository.checkIn(reservationId, roomCode, accessToken),
+      checkInToken?: string;
+    }) => reservationsRepository.checkIn(reservationId, roomCode, accessToken, checkInToken),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ["reservations"] });
     },
@@ -115,8 +117,8 @@ export function useCheckInByRoom() {
   const { accessToken } = useAuth();
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (roomCode: string) =>
-      reservationsRepository.checkInByRoom(roomCode, accessToken),
+    mutationFn: ({ roomCode, checkInToken }: { roomCode: string; checkInToken?: string }) =>
+      reservationsRepository.checkInByRoom(roomCode, accessToken, checkInToken),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ["reservations"] });
     },
