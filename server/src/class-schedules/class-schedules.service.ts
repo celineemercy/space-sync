@@ -1,5 +1,6 @@
 import { reservedByWorkflow } from '../common/room-workflows.js';
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
+import { CacheService } from '../redis/cache.service.js';
 import { ApiException } from '../common/api-exception.js';
 import { activeReservationOverlap } from '../common/active-reservation-overlap.js';
 import { campusDay } from '../common/campus-date.js';
@@ -47,7 +48,10 @@ const scheduleWithRoom = {
 
 @Injectable()
 export class ClassSchedulesService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() private readonly cache?: CacheService,
+  ) {}
 
   async list(query: ListClassSchedulesDto) {
     const page = query.page ?? 1;
@@ -103,7 +107,7 @@ export class ClassSchedulesService {
       endsAt: new Date(endsAt.getTime() + index * WEEK_MS),
     }));
 
-    return this.prisma.$transaction(async (tx) => {
+    const created = await this.prisma.$transaction(async (tx) => {
       const locked = await tx.$queryRaw<Array<{ id: string }>>`
         SELECT "id" FROM "Room" WHERE "id" = ${input.roomId} FOR UPDATE
       `;
@@ -154,10 +158,12 @@ export class ClassSchedulesService {
       });
       return { createdCount: occurrences.length, affectedReservations: 0 };
     });
+    await this.cache?.bumpVersion('availability');
+    return created;
   }
 
   async update(id: string, input: UpdateClassScheduleDto) {
-    return this.prisma.$transaction(async (tx) => {
+    const result = await this.prisma.$transaction(async (tx) => {
       // Serialize edits to the same class before reading omitted fields.
       await tx.$queryRaw`SELECT "id" FROM "ClassSchedule" WHERE "id" = ${id} FOR UPDATE`;
       const existing = await tx.classSchedule.findUnique({ where: { id } });
@@ -224,6 +230,8 @@ export class ClassSchedulesService {
         room: updated.room,
       };
     });
+    await this.cache?.bumpVersion('availability');
+    return result;
   }
 
   async remove(id: string) {
@@ -239,6 +247,7 @@ export class ClassSchedulesService {
       );
     }
     await this.prisma.classSchedule.delete({ where: { id } });
+    await this.cache?.bumpVersion('availability');
     return { deleted: true, id };
   }
 
@@ -321,7 +330,7 @@ export class ClassSchedulesService {
       }
     }
 
-    return this.prisma.$transaction(async (tx) => {
+    const created = await this.prisma.$transaction(async (tx) => {
       const roomIds = [...byRoom.keys()].sort();
       for (const roomId of roomIds) {
         await tx.$queryRaw`SELECT "id" FROM "Room" WHERE "id" = ${roomId} FOR UPDATE`;
@@ -366,5 +375,7 @@ export class ClassSchedulesService {
       });
       return { createdCount: occurrences.length, affectedReservations: 0 };
     });
+    await this.cache?.bumpVersion('availability');
+    return created;
   }
 }

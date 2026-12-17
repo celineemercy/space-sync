@@ -9,6 +9,7 @@ import {
   RoomStatus,
 } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { CacheService } from '../redis/cache.service.js';
 import type { CreateRoomDto } from './dto/create-room.dto.js';
 import type { ListRoomsDto, ListRoomsPagedDto } from './dto/list-rooms.dto.js';
 import {
@@ -54,6 +55,7 @@ export class RoomsService {
   constructor(
     private readonly prisma: PrismaService,
     @Optional() private readonly images?: RoomImagesService,
+    @Optional() private readonly cache?: CacheService,
   ) {}
 
   private async resolveFacilities(
@@ -243,6 +245,7 @@ export class RoomsService {
       throw error;
     }
 
+    await this.cache?.bumpVersion('availability');
     return toRoomDto(created);
   }
 
@@ -358,6 +361,7 @@ export class RoomsService {
           })
         : 0;
 
+    await this.cache?.bumpVersion('availability');
     return {
       ...toRoomDto(updated),
       affectedUpcomingReservations,

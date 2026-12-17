@@ -3,6 +3,7 @@ import {
   Controller,
   Delete,
   Get,
+  Optional,
   Param,
   Patch,
   Post,
@@ -32,6 +33,7 @@ import {
 } from '../common/room-workflows.js';
 import { parseTimeRange } from '../common/time-range.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { CacheService } from '../redis/cache.service.js';
 
 class SlotDto {
   @IsISO8601({ strict: true })
@@ -57,7 +59,10 @@ class BlockDto extends SlotDto {
 @Controller()
 @UseGuards(JwtAuthGuard)
 export class RoomWorkflowsController {
-  constructor(private readonly db: PrismaService) {}
+  constructor(
+    private readonly db: PrismaService,
+    @Optional() private readonly cache?: CacheService,
+  ) {}
 
   @Get('inbox')
   async inbox(@CurrentUser() user: AuthUser, @Query('cursor') cursor?: string) {
@@ -301,7 +306,7 @@ export class RoomWorkflowsController {
     return this.conflicts(this.db, roomId, startsAt, endsAt, ignore);
   }
 
-  private saveBlock(
+  private async saveBlock(
     user: AuthUser,
     roomId: string,
     input: BlockDto,
@@ -315,7 +320,7 @@ export class RoomWorkflowsController {
         'INVALID_ROOM_BLOCK',
         'Enter a reason and a future end time.',
       );
-    return this.db.$transaction(async (tx) => {
+    const saved = await this.db.$transaction(async (tx) => {
       const locked = await tx.$queryRaw<
         unknown[]
       >`SELECT "id" FROM "Room" WHERE "id" = ${roomId} FOR UPDATE`;
@@ -348,6 +353,8 @@ export class RoomWorkflowsController {
         data: { ...data, roomId, creatorId: user.userId },
       });
     });
+    await this.cache?.bumpVersion('availability');
+    return saved;
   }
 
   @Post('rooms/:roomId/blocks')
@@ -382,6 +389,7 @@ export class RoomWorkflowsController {
       });
       await issueWaitlistOffers(tx, roomId);
     });
+    await this.cache?.bumpVersion('availability');
     return { ok: true };
   }
 }

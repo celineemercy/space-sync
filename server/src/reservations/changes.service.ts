@@ -1,5 +1,6 @@
 import { notify, reservedByWorkflow } from '../common/room-workflows.js';
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
+import { CacheService } from '../redis/cache.service.js';
 import { unlink } from 'node:fs/promises';
 import { PrismaService } from '../prisma/prisma.service.js';
 import type { Prisma } from '../generated/prisma/client.js';
@@ -24,6 +25,7 @@ export class ChangesService {
     private readonly prisma: PrismaService,
     private readonly documents: DocumentsService,
     private readonly notifications: NotificationsService,
+    @Optional() private readonly cache?: CacheService,
   ) {}
 
   async expire() {
@@ -358,7 +360,10 @@ export class ChangesService {
           },
         });
       }
-      if (action !== 'WITHDRAWN') {
+      if (action === 'APPROVED') {
+      await this.cache?.bumpVersion('availability');
+    }
+    if (action !== 'WITHDRAWN') {
         await notify(tx, r.userId, `CHANGE_${action}`, r.id, `change:${changeId}:${action}`);
       }
       await tx.reservationChangeRequest.update({
@@ -377,6 +382,9 @@ export class ChangesService {
         }),
       );
     });
+    if (action === 'APPROVED') {
+      await this.cache?.bumpVersion('availability');
+    }
     if (action !== 'WITHDRAWN')
       void this.notifications
         .decision(

@@ -24,6 +24,7 @@ import { reservationWithRoom, toReservationDto } from './reservation.mapper.js';
 import { campusDay, campusWeek, CAMPUS_TIME_ZONE } from '../common/campus-date.js';
 import { RESERVATION_MAINTENANCE_LOCK_KEY } from '../common/advisory-locks.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
+import { CacheService } from '../redis/cache.service.js';
 import { RoomImagesService } from '../rooms/room-images.service.js';
 
 @Injectable()
@@ -37,6 +38,7 @@ export class ReservationsService implements OnModuleInit, OnModuleDestroy {
     @Optional() private readonly notifications?: NotificationsService,
     @Optional() private readonly changes?: ChangesService,
     @Optional() private readonly roomImages?: RoomImagesService,
+    @Optional() private readonly cache?: CacheService,
   ) {}
 
   onModuleInit() {
@@ -66,6 +68,9 @@ export class ReservationsService implements OnModuleInit, OnModuleDestroy {
       await this.changes?.expire();
       const expiredPending = await this.expirePending();
       const releasedNoShows = await this.releaseNoShows();
+      if (expiredPending > 0 || releasedNoShows > 0) {
+        await this.cache?.bumpVersion('availability');
+      }
       if (waitlistEnabled()) {
         const rooms = await this.prisma.waitlistEntry.findMany({
           where: { startsAt: { gt: new Date() }, withdrawnAt: null, offerExpiresAt: null, reservationId: null },
@@ -349,6 +354,7 @@ export class ReservationsService implements OnModuleInit, OnModuleDestroy {
       });
 
       if (!reservation) throw new ApiException(409, 'RESERVATION_CONFLICT', 'The room is no longer available for the selected time.');
+      await this.cache?.bumpVersion('availability');
       return toReservationDto(reservation);
     } catch (error) {
       if (savedDocument.current) await this.documents.remove(savedDocument.current.documentKey);
@@ -541,12 +547,13 @@ export class ReservationsService implements OnModuleInit, OnModuleDestroy {
       where: { id: reservationId },
       include: reservationWithRoom,
     });
+    await this.cache?.bumpVersion('availability');
     return toReservationDto(updated);
   }
 
   async checkout(user: AuthUser, id: string) {
     this.student(user);
-    return this.prisma.$transaction(async (tx) => {
+    const result = await this.prisma.$transaction(async (tx) => {
       const initial = await tx.reservation.findFirst({ where: { id, userId: user.userId } });
       if (!initial) throw new ApiException(404, 'RESERVATION_NOT_FOUND', 'Reservation not found.');
       await tx.$queryRaw`SELECT "id" FROM "Room" WHERE "id" = ${initial.roomId} FOR UPDATE`;
@@ -569,6 +576,8 @@ export class ReservationsService implements OnModuleInit, OnModuleDestroy {
       await issueWaitlistOffers(tx, booking.roomId);
       return toReservationDto({ ...booking, checkedOutAt: now });
     });
+    await this.cache?.bumpVersion('availability');
+    return result;
   }
 
   async checkIn(user: AuthUser, reservationId: string, roomCode: string, token?: string) {
@@ -644,6 +653,7 @@ export class ReservationsService implements OnModuleInit, OnModuleDestroy {
       where: { id: reservationId },
       include: reservationWithRoom,
     });
+    await this.cache?.bumpVersion('availability');
     return toReservationDto(updated);
   }
 
@@ -904,6 +914,7 @@ export class ReservationsService implements OnModuleInit, OnModuleDestroy {
       if (item.userId) await notify(transaction, item.userId, status, id, `reservation:${id}:${status}`);
       return toReservationDto(item);
     });
+    await this.cache?.bumpVersion('availability');
     // Notification failures must never roll back a committed reservation decision.
     if (this.notifications) {
       void this.notifications.decision(id).catch(() => this.logger.error('Decision push failed.'));
