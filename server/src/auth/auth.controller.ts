@@ -17,6 +17,7 @@ import { AuthService } from './auth.service.js';
 import { ChangePasswordDto } from './dto/change-password.dto.js';
 import { LoginDto } from './dto/login.dto.js';
 import { RegisterDto } from './dto/register.dto.js';
+import { SetupAdminDto } from './dto/setup-admin.dto.js';
 import { JwtAuthGuard } from './jwt-auth.guard.js';
 import { CurrentUser } from './current-user.decorator.js';
 import type { AuthUser } from './auth-user.js';
@@ -59,6 +60,23 @@ export class AuthController {
   ) {
     this.setNoStore(response);
     return this.auth.register(input);
+  }
+
+  @Get('admin-setup/status')
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
+  adminSetupStatus(@Res({ passthrough: true }) response: Response) {
+    this.setNoStore(response);
+    return this.auth.getAdminSetupStatus();
+  }
+
+  @Post('admin-setup')
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  setupAdmin(
+    @Body() input: SetupAdminDto,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    this.setNoStore(response);
+    return this.auth.setupAdmin(input);
   }
 
   @Post('logout')
@@ -146,6 +164,48 @@ export class AuthController {
     }
 
     const user = await this.auth.createStudent(input);
+    const previousToken = extractWebSessionToken(
+      request,
+      this.webSessions.cookieSecure,
+    );
+    if (previousToken) {
+      await this.webSessions.revoke(previousToken);
+    }
+
+    const session = await this.webSessions.create(user);
+    response.setHeader(
+      'Set-Cookie',
+      formatSessionCookie(
+        session.rawToken,
+        session.maxAgeSeconds,
+        this.webSessions.cookieSecure,
+      ),
+    );
+    return {
+      user: session.user,
+      expiresAt: session.expiresAt.toISOString(),
+      csrfToken: session.csrfToken,
+    };
+  }
+
+  @Post('web/admin-setup')
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  async webSetupAdmin(
+    @Body() input: SetupAdminDto,
+    @Req() request: Request,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    this.setNoStore(response);
+    this.assertTrustedOrigin(request);
+    if (hasBearerAuthorization(request)) {
+      throw new ApiException(
+        401,
+        'AMBIGUOUS_AUTH',
+        'Do not send a Bearer token to web session endpoints.',
+      );
+    }
+
+    const user = await this.auth.createFirstAdmin(input);
     const previousToken = extractWebSessionToken(
       request,
       this.webSessions.cookieSecure,

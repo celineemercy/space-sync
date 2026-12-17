@@ -1,13 +1,16 @@
 import { Injectable, Logger, Optional } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import { hash, verify } from '@node-rs/argon2';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
+import { ADMIN_USER_LOCK_KEY } from '../common/admin-lock.js';
 import { ApiException } from '../common/api-exception.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import type { AuthUser } from './auth-user.js';
 import type { ChangePasswordDto } from './dto/change-password.dto.js';
 import type { LoginDto } from './dto/login.dto.js';
 import type { RegisterDto } from './dto/register.dto.js';
+import type { SetupAdminDto } from './dto/setup-admin.dto.js';
 import { TokenRevocationService } from './token-revocation.service.js';
 
 const ARGON2_OPTIONS = {
@@ -25,6 +28,13 @@ function getDummyPasswordHash(): Promise<string> {
   return dummyHashPromise;
 }
 
+function tokensMatch(expected: string, provided?: string): boolean {
+  if (!provided) return false;
+  const expectedDigest = createHash('sha256').update(expected).digest();
+  const providedDigest = createHash('sha256').update(provided).digest();
+  return timingSafeEqual(expectedDigest, providedDigest);
+}
+
 @Injectable()
 export class AuthService {
   private readonly logger = new Logger(AuthService.name);
@@ -33,6 +43,7 @@ export class AuthService {
     private readonly prisma: PrismaService,
     private readonly jwt: JwtService,
     @Optional() private readonly revocation?: TokenRevocationService,
+    @Optional() private readonly config?: ConfigService,
   ) {}
 
   async verifyCredentials(input: LoginDto, clientIp?: string) {
@@ -59,6 +70,17 @@ export class AuthService {
     }
 
     await this.revocation?.clearLoginFailures(email, clientIp);
+
+    if (input.expectedRole && user.role !== input.expectedRole) {
+      throw new ApiException(
+        403,
+        'ROLE_MISMATCH',
+        input.expectedRole === 'ADMIN'
+          ? 'This account does not have administrator access. Sign in as a student instead.'
+          : 'This is an administrator account. Switch to Admin sign in.',
+      );
+    }
+
     return { id: user.id, email: user.email, role: user.role };
   }
 
@@ -93,6 +115,96 @@ export class AuthService {
 
   async register(input: RegisterDto) {
     return this.sessionFor(await this.createStudent(input));
+  }
+
+  private getAdminSetupConfig() {
+    const nodeEnv =
+      this.config?.get<string>('NODE_ENV') ?? process.env.NODE_ENV ?? 'development';
+    const rawToken =
+      this.config?.get<string>('ADMIN_SETUP_TOKEN') ??
+      process.env.ADMIN_SETUP_TOKEN;
+    const token = rawToken?.trim() || undefined;
+    return { isProduction: nodeEnv === 'production', token };
+  }
+
+  async getAdminSetupStatus() {
+    const { isProduction, token } = this.getAdminSetupConfig();
+    if (isProduction && !token) {
+      return { canSetup: false, requiresToken: false };
+    }
+    const adminCount = await this.prisma.user.count({
+      where: { role: 'ADMIN' },
+    });
+    if (adminCount > 0) {
+      return { canSetup: false, requiresToken: false };
+    }
+    return { canSetup: true, requiresToken: Boolean(token) };
+  }
+
+  async createFirstAdmin(input: SetupAdminDto) {
+    const { isProduction, token } = this.getAdminSetupConfig();
+    if (isProduction && !token) {
+      throw new ApiException(
+        403,
+        'ADMIN_SETUP_DISABLED',
+        'In-app administrator setup is disabled in production. Provision an admin using the server CLI or configure ADMIN_SETUP_TOKEN.',
+      );
+    }
+    if (token && !tokensMatch(token, input.setupToken)) {
+      throw new ApiException(
+        403,
+        'INVALID_SETUP_TOKEN',
+        'The administrator setup token is invalid.',
+      );
+    }
+
+    const email = input.email.trim().toLowerCase();
+    const passwordHash = await hash(input.password, ARGON2_OPTIONS);
+
+    try {
+      const created = await this.prisma.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT pg_advisory_xact_lock(${ADMIN_USER_LOCK_KEY})`;
+        const adminCount = await tx.user.count({ where: { role: 'ADMIN' } });
+        if (adminCount > 0) {
+          throw new ApiException(
+            409,
+            'ADMIN_ALREADY_EXISTS',
+            'An administrator account has already been configured. Please sign in.',
+          );
+        }
+        return tx.user.create({
+          data: { email, passwordHash, role: 'ADMIN' },
+          select: { id: true, email: true, role: true },
+        });
+      });
+
+      this.logger.log(
+        JSON.stringify({
+          event: 'first_admin_created',
+          userId: created.id,
+        }),
+      );
+
+      return created;
+    } catch (error) {
+      if (
+        error &&
+        typeof error === 'object' &&
+        'code' in error &&
+        error.code === 'P2002'
+      ) {
+        throw new ApiException(
+          409,
+          'EMAIL_IN_USE',
+          'An account with this email already exists.',
+        );
+      }
+      throw error;
+    }
+  }
+
+  async setupAdmin(input: SetupAdminDto) {
+    return this.sessionFor(await this.createFirstAdmin(input));
   }
 
   async logout(user: AuthUser) {

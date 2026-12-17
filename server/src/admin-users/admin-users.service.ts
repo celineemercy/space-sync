@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { hash } from '@node-rs/argon2';
 import type { AuthUser } from '../auth/auth-user.js';
+import { ADMIN_USER_LOCK_KEY } from '../common/admin-lock.js';
 import { ApiException } from '../common/api-exception.js';
 import { UserRole } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -17,8 +18,6 @@ const ARGON2_OPTIONS = {
   timeCost: 2,
   parallelism: 1,
 } as const;
-
-const ADMIN_USER_LOCK_KEY = 710_202_616;
 
 function toAdminUserDto(user: {
   id: string;
