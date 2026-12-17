@@ -60,8 +60,17 @@ type AuthContextValue = {
   sessionExpiresAt: string | null;
   sessionRestoreError: string | null;
   sessionNotice: string | null;
-  signIn: (email: string, password: string) => Promise<User>;
+  signIn: (
+    email: string,
+    password: string,
+    expectedRole?: "STUDENT" | "ADMIN",
+  ) => Promise<User>;
   signUp: (email: string, password: string) => Promise<User>;
+  setupAdmin: (
+    email: string,
+    password: string,
+    setupToken?: string,
+  ) => Promise<User>;
   signOut: () => Promise<void>;
   updateAccessToken: (token: string) => Promise<void>;
   retrySignOut: () => Promise<void>;
@@ -598,15 +607,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   );
 
   const signIn = useCallback(
-    async (email: string, password: string) => {
+    async (
+      email: string,
+      password: string,
+      expectedRole?: "STUDENT" | "ADMIN",
+    ) => {
+      const credentials = expectedRole
+        ? { email, password, expectedRole }
+        : { email, password };
       if (isWeb) {
-        return applyWebSession(
-          await authRepository.signInWeb({ email, password }),
-        );
+        return applyWebSession(await authRepository.signInWeb(credentials));
       }
-      return applyNativeSession(
-        await authRepository.signIn({ email, password }),
-      );
+      return applyNativeSession(await authRepository.signIn(credentials));
     },
     [applyNativeSession, applyWebSession, isWeb],
   );
@@ -621,6 +633,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       return applyNativeSession(
         await authRepository.signUp({ email, password }),
       );
+    },
+    [applyNativeSession, applyWebSession, isWeb],
+  );
+
+  const setupAdmin = useCallback(
+    async (email: string, password: string, setupToken?: string) => {
+      const payload = { email, password, setupToken };
+      if (isWeb) {
+        return applyWebSession(await authRepository.setupAdminWeb(payload));
+      }
+      return applyNativeSession(await authRepository.setupAdmin(payload));
     },
     [applyNativeSession, applyWebSession, isWeb],
   );
@@ -648,6 +671,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       sessionNotice,
       signIn,
       signUp,
+      setupAdmin,
       signOut,
       updateAccessToken,
       retrySignOut: executeWebSignOut,
@@ -669,6 +693,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       sessionNotice,
       signIn,
       signUp,
+      setupAdmin,
       signOut,
       updateAccessToken,
       executeWebSignOut,

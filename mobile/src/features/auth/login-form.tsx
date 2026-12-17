@@ -1,29 +1,45 @@
 import { zodResolver } from "@hookform/resolvers/zod";
+import { useEffect } from "react";
 import { Controller, useForm } from "react-hook-form";
 import { StyleSheet, Text, View } from "react-native";
 import { AppButton } from "@/components/ui/app-button";
 import { FormField } from "@/components/ui/form-field";
 import { StatusMessage } from "@/components/ui/status-message";
-import { Colors, Radius, Shadows, Spacing, Typography } from "@/constants/theme";
+import { Radius, Shadows, Spacing, Typography } from "@/constants/theme";
 import { useAuth } from "@/providers/auth-provider";
+import { useTheme } from "@/providers/theme-provider";
 import type { User } from "@/types/domain";
+import type { LoginRole } from "./repository";
 import { loginSchema, type LoginInput } from "./validation";
 
-export function LoginForm({ onSuccess }: { onSuccess: (user: User) => void }) {
+export function LoginForm({
+  onSuccess,
+  role = "STUDENT",
+}: {
+  onSuccess: (user: User) => void;
+  role?: LoginRole;
+}) {
   const { signIn, sessionNotice } = useAuth();
+  const { colors } = useTheme();
+  const isAdmin = role === "ADMIN";
   const {
     control,
     handleSubmit,
     setError,
+    clearErrors,
     formState: { errors, isSubmitting },
   } = useForm<LoginInput>({
     resolver: zodResolver(loginSchema),
     defaultValues: { email: "", password: "" },
   });
 
+  useEffect(() => {
+    clearErrors("root");
+  }, [clearErrors, role]);
+
   const submit = handleSubmit(async ({ email, password }) => {
     try {
-      const user = await signIn(email, password);
+      const user = await signIn(email, password, role);
       onSuccess(user);
     } catch (error) {
       setError("root", {
@@ -33,8 +49,16 @@ export function LoginForm({ onSuccess }: { onSuccess: (user: User) => void }) {
   });
 
   return (
-    <View style={[styles.card, Shadows.card]}>
-      <Text style={styles.cardTitle}>Sign in</Text>
+    <View
+      style={[
+        styles.card,
+        Shadows.card,
+        { backgroundColor: colors.surface, borderColor: colors.border },
+      ]}
+    >
+      <Text style={[styles.cardTitle, { color: colors.text }]}>
+        {isAdmin ? "Admin sign in" : "Sign in"}
+      </Text>
       {sessionNotice ? (
         <StatusMessage error={new Error(sessionNotice)} />
       ) : null}
@@ -47,7 +71,7 @@ export function LoginForm({ onSuccess }: { onSuccess: (user: User) => void }) {
             value={value}
             onBlur={onBlur}
             onChangeText={onChange}
-            placeholder="you@campus.edu"
+            placeholder={isAdmin ? "admin@campus.edu" : "you@campus.edu"}
             autoCapitalize="none"
             keyboardType="email-address"
             autoComplete="email"
@@ -75,7 +99,7 @@ export function LoginForm({ onSuccess }: { onSuccess: (user: User) => void }) {
         <StatusMessage error={new Error(errors.root.message)} />
       ) : null}
       <AppButton
-        label="Sign in"
+        label={isAdmin ? "Sign in as admin" : "Sign in"}
         loading={isSubmitting}
         loadingLabel="Signing in..."
         onPress={() => {
@@ -88,12 +112,10 @@ export function LoginForm({ onSuccess }: { onSuccess: (user: User) => void }) {
 
 const styles = StyleSheet.create({
   card: {
-    backgroundColor: Colors.surface,
     padding: Spacing.xl,
     borderRadius: Radius.lg,
     borderWidth: 1,
-    borderColor: Colors.border,
     gap: Spacing.lg,
   },
-  cardTitle: { ...Typography.title, color: Colors.text },
+  cardTitle: { ...Typography.title },
 });

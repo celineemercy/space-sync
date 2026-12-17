@@ -83,6 +83,11 @@ export type WebSessionResponse = {
   csrfToken: string;
 };
 
+export type AdminSetupStatus = {
+  canSetup: boolean;
+  requiresToken: boolean;
+};
+
 export type AvailabilityResponse = {
   startsAt: string;
   endsAt: string;

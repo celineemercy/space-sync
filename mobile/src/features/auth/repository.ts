@@ -1,12 +1,31 @@
 import { apiRequest } from "@/lib/api";
-import type { LoginResponse, WebSessionResponse } from "@/types/domain";
+import type {
+  AdminSetupStatus,
+  LoginResponse,
+  WebSessionResponse,
+} from "@/types/domain";
 import type { LoginInput, RegisterInput } from "./validation";
 
+export type LoginRole = "STUDENT" | "ADMIN";
+export type LoginCredentials = LoginInput & { expectedRole?: LoginRole };
+export type AdminSetupPayload = {
+  email: string;
+  password: string;
+  setupToken?: string;
+};
+
 export const authRepository = {
-  signIn(credentials: LoginInput): Promise<LoginResponse> {
+  signIn(credentials: LoginCredentials): Promise<LoginResponse> {
+    const body = credentials.expectedRole
+      ? {
+          email: credentials.email,
+          password: credentials.password,
+          expectedRole: credentials.expectedRole,
+        }
+      : { email: credentials.email, password: credentials.password };
     return apiRequest<LoginResponse>("/auth/login", {
       method: "POST",
-      body: JSON.stringify(credentials),
+      body: JSON.stringify(body),
       skipUnauthorizedHandler: true,
     });
   },
@@ -20,10 +39,49 @@ export const authRepository = {
       skipUnauthorizedHandler: true,
     });
   },
-  signInWeb(credentials: LoginInput): Promise<WebSessionResponse> {
+  getAdminSetupStatus(): Promise<AdminSetupStatus> {
+    return apiRequest<AdminSetupStatus>("/auth/admin-setup/status", {
+      method: "GET",
+      skipUnauthorizedHandler: true,
+    });
+  },
+  setupAdmin(payload: AdminSetupPayload): Promise<LoginResponse> {
+    return apiRequest<LoginResponse>("/auth/admin-setup", {
+      method: "POST",
+      body: JSON.stringify({
+        email: payload.email,
+        password: payload.password,
+        ...(payload.setupToken?.trim()
+          ? { setupToken: payload.setupToken.trim() }
+          : {}),
+      }),
+      skipUnauthorizedHandler: true,
+    });
+  },
+  setupAdminWeb(payload: AdminSetupPayload): Promise<WebSessionResponse> {
+    return apiRequest<WebSessionResponse>("/auth/web/admin-setup", {
+      method: "POST",
+      body: JSON.stringify({
+        email: payload.email,
+        password: payload.password,
+        ...(payload.setupToken?.trim()
+          ? { setupToken: payload.setupToken.trim() }
+          : {}),
+      }),
+      skipUnauthorizedHandler: true,
+    });
+  },
+  signInWeb(credentials: LoginCredentials): Promise<WebSessionResponse> {
+    const body = credentials.expectedRole
+      ? {
+          email: credentials.email,
+          password: credentials.password,
+          expectedRole: credentials.expectedRole,
+        }
+      : { email: credentials.email, password: credentials.password };
     return apiRequest<WebSessionResponse>("/auth/web/login", {
       method: "POST",
-      body: JSON.stringify(credentials),
+      body: JSON.stringify(body),
       skipUnauthorizedHandler: true,
     });
   },
