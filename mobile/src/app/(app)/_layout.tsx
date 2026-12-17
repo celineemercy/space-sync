@@ -68,6 +68,9 @@ export default function AppLayout() {
           contentStyle: { backgroundColor: colors.background },
         }}
       >
+        <Stack.Screen name="inbox" options={{ title: "Notifications" }} />
+        <Stack.Screen name="waitlist" options={{ title: "Room waitlist" }} />
+        <Stack.Screen name="admin-room-blocks" options={{ title: "Temporary room blocks" }} />
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
         <Stack.Screen
           name="admin"

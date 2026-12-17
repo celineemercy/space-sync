@@ -174,3 +174,16 @@ describe("ReservationsScreen primary states", () => {
     expect(mockCancellation.mutateAsync).not.toHaveBeenCalled();
   });
 });
+
+jest.mock("@/features/room-workflows/queries", () => ({
+  useInbox: () => ({ data: { unread: 2 } }),
+  useWaitlist: () => ({ data: { enabled: true, items: [] } }),
+}));
+
+it("links to the notification inbox and waitlist", async () => {
+  const screen = await render(<ReservationsScreen />);
+  await fireEvent.press(screen.getByText("Notifications (2 unread)"));
+  await fireEvent.press(screen.getByText("Waitlist"));
+  expect(mockPush).toHaveBeenCalledWith("/(app)/inbox");
+  expect(mockPush).toHaveBeenCalledWith("/(app)/waitlist");
+});

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useInbox, useWaitlist } from "@/features/room-workflows/queries";
 import { useRouter } from "expo-router";
 import { Alert, AppState, Platform, StyleSheet, Text, View } from "react-native";
 import { AppButton } from "@/components/ui/app-button";
@@ -27,6 +28,7 @@ import { useToast } from "@/providers/toast-provider";
 import type { Reservation } from "@/types/domain";
 
 function statusLabel(reservation: Reservation, now: number) {
+  if (reservation.checkedOutAt) return "Checked out";
   if (reservation.status === "PENDING") return "Awaiting approval";
   if (reservation.status === "CONFIRMED") {
     return new Date(reservation.endsAt).getTime() <= now
@@ -85,6 +87,8 @@ export default function ReservationsScreen() {
   const { colors } = useTheme();
   const { showToast } = useToast();
   const reservationsQuery = useReservations();
+  const inbox = useInbox();
+  const waitlist = useWaitlist();
   const cancellation = useCancelReservation();
   const [reservationToCancel, setReservationToCancel] =
     useState<Reservation | null>(null);
@@ -109,7 +113,7 @@ export default function ReservationsScreen() {
   const confirmed = reservations
     .filter(
       (item) =>
-        item.status === "CONFIRMED" && new Date(item.endsAt).getTime() > now,
+        item.status === "CONFIRMED" && !item.checkedOutAt && new Date(item.endsAt).getTime() > now,
     )
     .sort((a, b) => a.startsAt.localeCompare(b.startsAt));
   const rejected = reservations
@@ -119,7 +123,7 @@ export default function ReservationsScreen() {
     .filter(
       (item) =>
         ["CANCELLED", "EXPIRED", "NO_SHOW"].includes(item.status) ||
-        (item.status === "CONFIRMED" && new Date(item.endsAt).getTime() <= now),
+        (item.status === "CONFIRMED" && (item.checkedOutAt || new Date(item.endsAt).getTime() <= now)),
     )
     .sort((a, b) => b.startsAt.localeCompare(a.startsAt));
 
@@ -167,6 +171,11 @@ export default function ReservationsScreen() {
         refreshing={reservationsQuery.isFetching && !reservationsQuery.isLoading}
         onRefresh={() => void reservationsQuery.refetch()}
       >
+        <AppButton label={inbox.data?.unread ? `Notifications (${inbox.data.unread} unread)` : "Notifications"}
+          variant="secondary" onPress={() => router.push("/(app)/inbox")} />
+        {waitlist.data?.enabled || waitlist.data?.items.length ? (
+          <AppButton label="Waitlist" variant="secondary" onPress={() => router.push("/(app)/waitlist")} />
+        ) : null}
         {reservationsQuery.data?.stale ? (
           <OfflineBanner updatedAt={reservationsQuery.data.updatedAt} />
         ) : null}

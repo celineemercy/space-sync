@@ -68,6 +68,7 @@ export function DecisionNotificationNavigation() {
       return;
     }
     void queryClient.invalidateQueries({ queryKey: ["reservations", user.id] });
+    void queryClient.invalidateQueries({ queryKey: ["inbox", user.id] });
     refreshReminders();
     router.push({ pathname: "/(app)/reservation/[id]", params: { id } });
   }, [response, isRestoring, isAuthenticated, accessToken, user, queryClient, router, refreshReminders]);
