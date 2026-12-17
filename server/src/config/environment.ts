@@ -63,7 +63,22 @@ const environmentSchema = z.object({
     emptyToUndefined,
     z.string().min(16).max(256).optional(),
   ),
+  ALLOWED_EMAIL_DOMAINS: optionalString,
+  REFRESH_TOKEN_TTL_DAYS: z.coerce.number().int().min(1).max(90).default(14),
+  THROTTLER_FAIL_OPEN_READS: optionalBooleanString,
 });
+
+export function parseAllowedEmailDomains(raw?: string): string[] {
+  if (!raw?.trim()) return [];
+  return [
+    ...new Set(
+      raw
+        .split(',')
+        .map((item) => item.trim().toLowerCase().replace(/^@+/, ''))
+        .filter(Boolean),
+    ),
+  ];
+}
 
 export function parseAllowedOrigins(raw?: string): string[] {
   if (!raw?.trim()) return [];

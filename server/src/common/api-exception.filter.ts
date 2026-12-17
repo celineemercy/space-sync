@@ -109,7 +109,13 @@ export class ApiExceptionFilter implements ExceptionFilter {
                 ? isBodyTooLarge
                   ? 'PAYLOAD_TOO_LARGE'
                   : 'FILE_TOO_LARGE'
-                : 'REQUEST_ERROR',
+                : status === HttpStatus.NOT_FOUND
+                  ? 'NOT_FOUND'
+                  : status === HttpStatus.UNAUTHORIZED
+                    ? 'UNAUTHORIZED'
+                    : status === HttpStatus.FORBIDDEN
+                      ? 'FORBIDDEN'
+                      : 'REQUEST_ERROR',
         message:
           status === HttpStatus.INTERNAL_SERVER_ERROR
             ? 'An unexpected error occurred.'
@@ -123,7 +129,13 @@ export class ApiExceptionFilter implements ExceptionFilter {
                     : isReservationUpload
                       ? 'Attach one file up to 10 MB.'
                       : 'The uploaded payload is too large.'
-                : 'The request could not be completed.',
+                : status === HttpStatus.NOT_FOUND
+                  ? 'The requested resource was not found.'
+                  : status === HttpStatus.UNAUTHORIZED
+                    ? 'Your session has expired. Please sign in again.'
+                    : status === HttpStatus.FORBIDDEN
+                      ? 'You do not have permission to perform this action.'
+                      : 'The request could not be completed.',
       },
     );
   }

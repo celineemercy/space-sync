@@ -11,7 +11,26 @@ import { BookingUploadLimitGuard } from '../reservations/booking-upload.guard.js
 import { StagingCleanupInterceptor } from '../reservations/staging-cleanup.interceptor.js';
 import { ApiException } from './api-exception.js';
 
-export function PrivateUpload(field: string, maxSize = 10 * 1024 * 1024) {
+export const DEFAULT_DOCUMENT_UPLOAD_MIMES = new Set([
+  'application/pdf',
+  'image/jpeg',
+  'image/jpg',
+  'image/png',
+  'application/octet-stream',
+]);
+
+export const IMAGE_ONLY_UPLOAD_MIMES = new Set([
+  'image/jpeg',
+  'image/jpg',
+  'image/png',
+  'application/octet-stream',
+]);
+
+export function PrivateUpload(
+  field: string,
+  maxSize = 10 * 1024 * 1024,
+  allowedMimes: ReadonlySet<string> = DEFAULT_DOCUMENT_UPLOAD_MIMES,
+) {
   return applyDecorators(
     UseGuards(BookingUploadLimitGuard),
     UseInterceptors(
@@ -38,6 +57,21 @@ export function PrivateUpload(field: string, maxSize = 10 * 1024 * 1024) {
           },
           filename: (_req, _file, cb) => cb(null, randomUUID()),
         }),
+        fileFilter: (_req, file, cb) => {
+          const declared = file.mimetype?.split(';')[0].trim().toLowerCase();
+          if (declared && !allowedMimes.has(declared)) {
+            cb(
+              new ApiException(
+                400,
+                'INVALID_DOCUMENT',
+                'Unsupported file type.',
+              ),
+              false,
+            );
+            return;
+          }
+          cb(null, true);
+        },
         limits: { fileSize: maxSize, files: 1, fields: 10, fieldSize: 8192 },
       }),
     ),

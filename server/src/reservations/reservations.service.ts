@@ -22,6 +22,7 @@ import { ChangesService } from './changes.service.js';
 import { DocumentsService } from './documents.service.js';
 import { reservationWithRoom, toReservationDto } from './reservation.mapper.js';
 import { campusDay, campusWeek, CAMPUS_TIME_ZONE } from '../common/campus-date.js';
+import { RESERVATION_MAINTENANCE_LOCK_KEY } from '../common/advisory-locks.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { RoomImagesService } from '../rooms/room-images.service.js';
 
@@ -53,7 +54,15 @@ export class ReservationsService implements OnModuleInit, OnModuleDestroy {
   private async maintain() {
     if (this.maintenanceRunning) return;
     this.maintenanceRunning = true;
+    let lockAcquired = false;
     try {
+      if (typeof this.prisma.$queryRaw === 'function') {
+        const rows = await this.prisma.$queryRaw<
+          Array<{ acquired: boolean }>
+        >`SELECT pg_try_advisory_lock(${RESERVATION_MAINTENANCE_LOCK_KEY}) AS acquired`;
+        lockAcquired = Boolean(rows[0]?.acquired);
+        if (!lockAcquired) return;
+      }
       await this.changes?.expire();
       const expiredPending = await this.expirePending();
       const releasedNoShows = await this.releaseNoShows();
@@ -167,6 +176,11 @@ export class ReservationsService implements OnModuleInit, OnModuleDestroy {
         );
       }
     } finally {
+      if (lockAcquired && typeof this.prisma.$queryRaw === 'function') {
+        await this.prisma
+          .$queryRaw`SELECT pg_advisory_unlock(${RESERVATION_MAINTENANCE_LOCK_KEY})`
+          .catch(() => {});
+      }
       this.maintenanceRunning = false;
     }
   }

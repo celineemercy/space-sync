@@ -5,6 +5,7 @@ import {
   type ValidationError,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { randomUUID } from 'node:crypto';
 import { json } from 'express';
 import type { NextFunction, Request, Response } from 'express';
 import helmet from 'helmet';
@@ -40,12 +41,20 @@ export function configureApp(app: INestApplication) {
   );
   app.getHttpAdapter().getInstance().set('trust proxy', trustProxy);
   app.setGlobalPrefix('api/v1');
-  app.use((request: Request, response: Response, next: NextFunction) => {
+  app.use((request: Request & { requestId?: string }, response: Response, next: NextFunction) => {
+    const incoming = request.get('x-request-id')?.trim();
+    const requestId =
+      incoming && /^[a-zA-Z0-9_-]{1,64}$/.test(incoming)
+        ? incoming
+        : randomUUID();
+    request.requestId = requestId;
+    response.setHeader('X-Request-Id', requestId);
     const startedAt = Date.now();
     response.on('finish', () => {
       const route = request.route?.path ?? 'unmatched';
       requestLogger.log(
         JSON.stringify({
+          requestId,
           method: request.method,
           route,
           status: response.statusCode,
@@ -75,7 +84,7 @@ export function configureApp(app: INestApplication) {
     },
     credentials: true,
     exposedHeaders: ['Content-Disposition'],
-    methods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
+    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     allowedHeaders: ['Content-Type', 'Authorization', 'X-CSRF-Token'],
   });
 

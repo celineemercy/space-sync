@@ -35,4 +35,28 @@ describe('HealthController', () => {
       response: { code: 'DATABASE_UNAVAILABLE' },
     });
   });
+
+  it('includes Redis status when configured and returns 503 REDIS_UNAVAILABLE on ping failure', async () => {
+    const queryRaw = vi.fn().mockResolvedValue([{ '?column?': 1 }]);
+    const ping = vi.fn().mockResolvedValue('PONG');
+    const okController = new HealthController(
+      { $queryRaw: queryRaw } as unknown as PrismaService,
+      { client: { ping } } as never,
+    );
+    await expect(okController.ready()).resolves.toEqual({
+      status: 'ok',
+      database: 'reachable',
+      redis: 'reachable',
+    });
+    expect(okController.live()).toEqual({ status: 'ok' });
+
+    const badController = new HealthController(
+      { $queryRaw: queryRaw } as unknown as PrismaService,
+      { client: { ping: vi.fn().mockRejectedValue(new Error('ECONNREFUSED')) } } as never,
+    );
+    await expect(badController.ready()).rejects.toMatchObject({
+      status: 503,
+      response: { code: 'REDIS_UNAVAILABLE' },
+    });
+  });
 });

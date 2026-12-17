@@ -1,7 +1,8 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, type OnModuleInit } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
-import { createReadStream, type ReadStream } from 'node:fs';
+import { constants as fsConstants, createReadStream, type ReadStream } from 'node:fs';
 import {
+  access,
   chmod,
   mkdir,
   open,
@@ -75,7 +76,22 @@ export function sanitizeDocumentName(
 }
 
 @Injectable()
-export class DocumentsService {
+export class DocumentsService implements OnModuleInit {
+  async onModuleInit() {
+    if (process.env.NODE_ENV !== 'production') return;
+    const dir = this.directory;
+    try {
+      await mkdir(this.staging, { recursive: true, mode: 0o700 });
+      await access(dir, fsConstants.R_OK | fsConstants.W_OK);
+      await access(this.staging, fsConstants.R_OK | fsConstants.W_OK);
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      throw new Error(
+        `DOCUMENT_STORAGE_DIR "${dir}" is not writable (${reason}). ` +
+          'Ensure the persistent volume is mounted and writable (on Railway with a non-root image, set RAILWAY_RUN_UID=0).',
+      );
+    }
+  }
   private get directory() {
     return documentDirectory();
   }
