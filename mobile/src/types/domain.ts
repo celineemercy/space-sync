@@ -55,6 +55,7 @@ export type Reservation = {
   endsAt: string;
   status: ReservationStatus;
   cancelledAt: string | null;
+  checkedOutAt?: string | null;
   checkedInAt?: string | null;
   noShowAt?: string | null;
   createdAt: string;
@@ -106,7 +107,7 @@ export type RoomSchedule = {
   timeZone: string;
   items: {
     id: string;
-    kind: "class" | "reservation" | "pending";
+    kind: "class" | "reservation" | "pending" | "block" | "offer";
     startsAt: string;
     endsAt: string;
   }[];

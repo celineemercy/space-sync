@@ -99,7 +99,7 @@ async function reconcileReminders(
     );
     if (!previous) continue;
     if (
-      !["PENDING", "CONFIRMED"].includes(reservation.status) ||
+      reservation.checkedOutAt || !["PENDING", "CONFIRMED"].includes(reservation.status) ||
       !reminderDate(reservation.startsAt)
     ) {
       await cancelReminder(reservation.id);

@@ -98,6 +98,6 @@ export async function loadReservationHistory(
 }
 
 function isActiveReservation(item: Reservation) {
-  return Date.parse(item.endsAt) > Date.now() && (item.status === "CONFIRMED" ||
+  return !item.checkedOutAt && Date.parse(item.endsAt) > Date.now() && (item.status === "CONFIRMED" ||
     (item.status === "PENDING" && (!item.pendingExpiresAt || Date.parse(item.pendingExpiresAt) > Date.now())));
 }

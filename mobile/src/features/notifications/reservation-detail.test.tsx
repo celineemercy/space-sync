@@ -1,4 +1,5 @@
-import { fireEvent, render } from "@testing-library/react-native";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { fireEvent, render, waitFor } from "@testing-library/react-native";
 import ReservationDetailScreen from "@/app/(app)/reservation/[id]";
 import type { Reservation } from "@/types/domain";
 
@@ -22,7 +23,7 @@ jest.mock("@/features/reservations/queries", () => ({ useReservation: (id: strin
 beforeEach(() => { mockId = "mine"; mockReservations = [ownReservation]; });
 
 it("shows the matching reservation and its decision", async () => {
-  const screen = await render(<ReservationDetailScreen />);
+  const screen = await render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { gcTime: 0 }, mutations: { gcTime: 0 } } })}><ReservationDetailScreen /></QueryClientProvider>);
   expect(screen.getByText("Study Room")).toBeTruthy();
   expect(screen.getByText("Status: rejected")).toBeTruthy();
   expect(screen.getByText("Reason: Document is incomplete.")).toBeTruthy();
@@ -30,20 +31,40 @@ it("shows the matching reservation and its decision", async () => {
 
 it("does not expose a reservation missing from the signed-in account", async () => {
   mockId = "another-account";
-  const screen = await render(<ReservationDetailScreen />);
+  const screen = await render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { gcTime: 0 }, mutations: { gcTime: 0 } } })}><ReservationDetailScreen /></QueryClientProvider>);
   expect(screen.getByText("This reservation is unavailable for this account.")).toBeTruthy();
   expect(screen.queryByText("Study Room")).toBeNull();
 });
 
 it("opens the scanner for an eligible confirmed booking", async () => {
   mockReservations = [{ ...ownReservation, status: "CONFIRMED", startsAt: new Date(Date.now() + 5 * 60_000).toISOString() }];
-  const screen = await render(<ReservationDetailScreen />);
+  const screen = await render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { gcTime: 0 }, mutations: { gcTime: 0 } } })}><ReservationDetailScreen /></QueryClientProvider>);
   await fireEvent.press(screen.getByLabelText("Scan QR to check in"));
   expect(mockPush).toHaveBeenCalledWith({ pathname: "/(app)/scan", params: { reservationId: "mine" } });
 });
 
 it.each([-16, 16])("hides check-in when the start is %s minutes from now", async (minutes) => {
   mockReservations = [{ ...ownReservation, status: "CONFIRMED", startsAt: new Date(Date.now() + minutes * 60_000).toISOString() }];
-  const screen = await render(<ReservationDetailScreen />);
+  const screen = await render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { gcTime: 0 }, mutations: { gcTime: 0 } } })}><ReservationDetailScreen /></QueryClientProvider>);
   expect(screen.queryByLabelText("Scan QR to check in")).toBeNull();
+});
+
+jest.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ accessToken: "token" }) }));
+
+const mockCheckout = jest.fn().mockResolvedValue({});
+jest.mock("@/lib/api", () => ({ apiRequest: (...args: unknown[]) => mockCheckout(...args) }));
+jest.mock("@/features/reminders/reminders", () => ({ cancelReminder: jest.fn().mockResolvedValue(undefined) }));
+
+it("confirms checkout for a checked-in reservation", async () => {
+  mockReservations = [{ ...ownReservation, status: "CONFIRMED",
+    startsAt: new Date(Date.now() - 60_000).toISOString(), checkedInAt: new Date().toISOString(),
+    endsAt: new Date(Date.now() + 60_000).toISOString(),
+  }];
+  const screen = await render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { gcTime: 0 }, mutations: { gcTime: 0 } } })}><ReservationDetailScreen /></QueryClientProvider>);
+  await fireEvent.press(screen.getByLabelText("Finish using room"));
+  expect(mockCheckout).not.toHaveBeenCalled();
+  await fireEvent.press(screen.getByLabelText("Check out"));
+  await waitFor(() => expect(mockCheckout).toHaveBeenCalledWith(
+    "/reservations/mine/check-out", { method: "POST" }, "token",
+  ));
 });

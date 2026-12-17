@@ -1,6 +1,11 @@
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { ConfirmationDialog } from "@/components/ui/confirmation-dialog";
+import { cancelReminder } from "@/features/reminders/reminders";
+import { apiRequest } from "@/lib/api";
+import { useAuth } from "@/providers/auth-provider";
 import { AppButton } from "@/components/ui/app-button";
 import { ErrorState, LoadingState } from "@/components/ui/async-state";
 import { Screen } from "@/components/ui/screen";
@@ -14,7 +19,19 @@ export default function ReservationDetailScreen() {
   const params = useLocalSearchParams<{ id?: string | string[] }>();
   const id = Array.isArray(params.id) ? (params.id[0] ?? "") : (params.id ?? "");
   const router = useRouter();
+  const { accessToken } = useAuth();
   const query = useReservation(id);
+  const client = useQueryClient();
+  const [confirmCheckout, setConfirmCheckout] = useState(false);
+  const checkout = useMutation({
+    mutationFn: () => apiRequest(`/reservations/${encodeURIComponent(id)}/check-out`, { method: "POST" }, accessToken),
+    onSuccess: async () => {
+      setConfirmCheckout(false);
+      await cancelReminder(id).catch(() => undefined);
+      await Promise.all(["reservations", "room-schedule", "availability", "waitlist"].map((key) =>
+        client.invalidateQueries({ queryKey: [key] })));
+    },
+  });
   const reservation = query.data?.reservation;
   const [nowMs, setNowMs] = useState(() => Date.now());
   useEffect(() => {
@@ -87,9 +104,16 @@ export default function ReservationDetailScreen() {
             <Text style={styles.text}>Attendees: {reservation.expectedAttendees} / {" "}
               {reservation.room.capacity}</Text>
           ) : null}
-            <Text style={styles.status}>Status: {reservation.status.toLowerCase().replace("_", " ")}</Text>
+            <Text style={styles.status}>Status: {reservation.checkedOutAt ? "checked out" : reservation.status.toLowerCase().replace("_", " ")}</Text>
             {reservation.checkedInAt ? (
               <Text style={styles.text}>Checked in: {toCampusLabel(reservation.checkedInAt)}</Text>
+            ) : null}
+            {reservation.checkedOutAt ? (
+              <Text style={styles.text}>Checked out: {toCampusLabel(reservation.checkedOutAt)}</Text>
+            ) : null}
+            {!query.data?.stale && reservation.status === "CONFIRMED" && reservation.checkedInAt &&
+              !reservation.checkedOutAt && nowMs < endMs ? (
+              <AppButton label="Finish using room" onPress={() => { checkout.reset(); setConfirmCheckout(true); }} />
             ) : null}
             {showCheckInReminder ? (
               <Text style={styles.text}>Check in from 15 minutes before until 15 minutes after the start time to keep this booking.</Text>
@@ -110,6 +134,10 @@ export default function ReservationDetailScreen() {
           ) : null}
           </View>
         )}
+      <ConfirmationDialog visible={confirmCheckout} title="Finish using this room?"
+        description="The remaining time will become available for other bookings."
+        confirmLabel="Check out" onConfirm={() => checkout.mutate()}
+        onClose={() => setConfirmCheckout(false)} loading={checkout.isPending} error={checkout.error} />
     </Screen>
   );
 }
