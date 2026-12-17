@@ -43,6 +43,12 @@ services:
       SEED_ADMIN_EMAIL: ${SEED_ADMIN_EMAIL:-}
       SEED_ADMIN_PASSWORD: ${SEED_ADMIN_PASSWORD:-}
       ADMIN_SETUP_TOKEN: ${ADMIN_SETUP_TOKEN:-}
+      ALLOWED_EMAIL_DOMAINS: ${ALLOWED_EMAIL_DOMAINS:-}
+      REFRESH_TOKEN_TTL_DAYS: ${REFRESH_TOKEN_TTL_DAYS:-14}
+      THROTTLER_FAIL_OPEN_READS: ${THROTTLER_FAIL_OPEN_READS:-false}
+      DOCUMENT_STORAGE_DIR: /app/private-documents
+    volumes:
+      - space_sync_documents:/app/private-documents
     ports:
       - "${SERVER_PORT:-3000}:3000"
     depends_on:
@@ -84,7 +90,9 @@ services:
   redis:
     image: redis:7-alpine
     restart: unless-stopped
-    command: ["redis-server", "--appendonly", "no", "--maxmemory", "64mb", "--maxmemory-policy", "volatile-ttl"]
+    command: ["redis-server", "--appendonly", "yes", "--dir", "/data", "--maxmemory", "128mb", "--maxmemory-policy", "noeviction"]
+    volumes:
+      - space_sync_redis:/data
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
@@ -93,3 +101,5 @@ services:
 
 volumes:
   space_sync_postgres:
+  space_sync_documents:
+  space_sync_redis:

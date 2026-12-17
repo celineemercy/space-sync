@@ -19,6 +19,10 @@ services:
       - postgres_data:/var/lib/postgresql/data
     networks:
       - backend
+    mem_limit: 512m
+    pids_limit: 128
+    security_opt:
+      - no-new-privileges:true
     healthcheck:
       test:
         [
@@ -59,6 +63,10 @@ services:
       CORS_ORIGIN: ${CORS_ORIGIN:-}
       SEED_DEMO_EMAIL: ${SEED_DEMO_EMAIL:-student@example.test}
       SEED_DEMO_PASSWORD: ${SEED_DEMO_PASSWORD:-}
+      ADMIN_SETUP_TOKEN: ${ADMIN_SETUP_TOKEN:-}
+      ALLOWED_EMAIL_DOMAINS: ${ALLOWED_EMAIL_DOMAINS:-}
+      REFRESH_TOKEN_TTL_DAYS: ${REFRESH_TOKEN_TTL_DAYS:-14}
+      THROTTLER_FAIL_OPEN_READS: ${THROTTLER_FAIL_OPEN_READS:-false}
       DOCUMENT_STORAGE_DIR: /app/private-documents
     volumes:
       - document_data:/app/private-documents
@@ -105,14 +113,18 @@ services:
         "--save",
         "",
         "--appendonly",
-        "no",
+        "yes",
+        "--dir",
+        "/data",
         "--maxmemory",
-        "64mb",
+        "128mb",
         "--maxmemory-policy",
-        "volatile-ttl",
+        "noeviction",
         "--requirepass",
         "${REDIS_PASSWORD:?Set REDIS_PASSWORD in deploy/.env.vps}",
       ]
+    volumes:
+      - redis_data:/data
     read_only: true
     mem_limit: 128m
     pids_limit: 64
@@ -164,6 +176,7 @@ services:
 volumes:
   postgres_data:
   document_data:
+  redis_data:
   caddy_data:
   caddy_config:
 

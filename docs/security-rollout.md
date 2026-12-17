@@ -22,17 +22,19 @@ Existing `v1.1.1` API response shapes (`GET /rooms`, `GET /rooms/availability`, 
 
 ## 2. Railway API deployment order
 
+For full Railway service setup, volume mounting, `RAILWAY_RUN_UID=0`, and the complete environment variable table, see [railway-deployment.md](./railway-deployment.md).
+
 1. Add a private Redis service to the existing Railway project and reference its URL in the API service as `REDIS_URL=${{Redis.REDIS_URL}}`. Keep Redis private (no public TCP proxy).
 2. Confirm the API service has:
    - Persistent `DOCUMENT_STORAGE_DIR` outside any public web root
    - Existing `DATABASE_URL`, `JWT_SECRET`, `CORS_ORIGIN`, and `NODE_ENV=production`
    - Do **not** deploy the API before `REDIS_URL` is configured: production startup intentionally fails closed without shared rate limiting.
-3. Deploy the backward-compatible API. Its container startup runs `prisma migrate deploy` before launching Node:
+3. Deploy the backward-compatible API. Railway runs `./node_modules/.bin/prisma migrate deploy` via `preDeployCommand` (configured in `server/railway.json`) before launching Node:
    - Existing `PENDING` reservations receive a 24-hour rollout grace period (`pendingExpiresAt = NOW() + 24 hours`).
    - Existing `PENDING` reservations exceeding the 30-day horizon, 8-hour duration, or 3-pending-per-student limit are flagged `policyReviewRequired = true` for admin review and expire automatically if undecided when the grace period ends.
    - Keep the previous Railway deployment available for rollback. The migration is additive and does not need reversal if the app is rolled back.
 4. Verify Railway deployment before shipping the APK:
-   - `GET /api/v1/health` returns `200 { status: "ok", database: "reachable" }`.
+   - `GET /api/v1/health` (or `/api/v1/health/ready`) returns `200 { status: "ok", database: "reachable", redis: "reachable" }`.
    - Test student login, room listing, availability search, 7-day room schedule, booking upload (confirming `Content-Disposition: attachment` on document download), cancellation, and admin pending queue review.
    - Verify Railway logs show no migration or Redis connection errors.
 
