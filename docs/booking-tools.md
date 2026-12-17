@@ -64,3 +64,9 @@ Pemeriksaan mencakup typecheck/lint/test mobile dan server, build API, ekspor we
 Isi `CHECK_IN_QR_SECRET` dengan kunci acak khusus minimal 32 karakter. Biarkan `CHECK_IN_QR_REQUIRED=false` ketika merilis server dan aplikasi. Petugas membuka **Room settings** lalu **Display check-in QR** dari perangkat di ruangan. Layar meminta QR baru setiap 30 detik dan server menerima setiap token selama 60 detik.
 
 Setelah aplikasi baru terpasang dan uji percontohan berhasil, aktifkan `CHECK_IN_QR_REQUIRED=true` dan mulai ulang server untuk mewajibkan QR dinamis pada kedua alur check-in. QR statis tetap membuka detail ruang. Pantau kegagalan check-in melalui kode respons seperti `CHECK_IN_QR_INVALID` tanpa merekam token.
+
+## Blokir ruang, daftar tunggu, check-out, dan inbox
+
+Terapkan migrasi database dan rilis API sebelum merilis aplikasi baru. Setelah pengguna memiliki layar Waitlist dan Notifications, atur `WAITLIST_ENABLED=true` pada server. Aplikasi lama tetap dapat mengirim permohonan reguler. Pantau jumlah entri yang memiliki `offerExpiresAt` dan jumlah entri yang memiliki `reservationId` untuk melihat tawaran yang diterbitkan dan diklaim.
+
+Admin mengelola blokir sementara melalui **Room settings**. Blokir yang bertabrakan akan ditolak. Mahasiswa bisa masuk daftar tunggu untuk slot reservasi yang terisi. Saat tawaran terbit, kirim pengajuan beserta lampiran dalam 10 menit atau sebelum jam mulai, mana yang lebih dulu. Tombol **Finish using room** tersedia untuk reservasi yang sudah check-in dan belum mencapai jam selesai.
