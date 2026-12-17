@@ -10,6 +10,16 @@ let mockAuth = { accessToken: "token" as string | null, user: { id: "student", r
 jest.mock("expo-router", () => ({ useRouter: () => ({ push: mockPush }) }));
 jest.mock("@tanstack/react-query", () => ({ useQueryClient: () => ({ invalidateQueries: mockInvalidate }) }));
 jest.mock("@/providers/auth-provider", () => ({ useAuth: () => mockAuth }));
+const mockScheduledIds = jest.fn().mockResolvedValue([]);
+const mockFetchReservation = jest.fn();
+const mockSyncReminders = jest.fn().mockResolvedValue(undefined);
+jest.mock("@/features/reminders/reminders", () => ({
+  scheduledReservationIds: () => mockScheduledIds(),
+  syncReservationReminders: (...args: unknown[]) => mockSyncReminders(...args),
+}));
+jest.mock("@/features/reservations/repository", () => ({
+  reservationsRepository: { fetchById: (...args: unknown[]) => mockFetchReservation(...args) },
+}));
 jest.mock("expo-notifications", () => ({
   useLastNotificationResponse: () => mockResponse,
   clearLastNotificationResponseAsync: () => mockClearResponse(),
@@ -66,4 +76,14 @@ it("navigates to reservation detail when tapping a local reminder notification",
       params: { id: "reservation-2" },
     }),
   );
+});
+
+it("rechecks a scheduled reservation once when opened from a decision notification", async () => {
+  const changed = { id: "reservation-1", status: "CANCELLED" };
+  mockScheduledIds.mockResolvedValueOnce([changed.id]);
+  mockFetchReservation.mockResolvedValueOnce(changed);
+  mockResponse = response(changed.id);
+  await render(<DecisionNotificationNavigation />);
+  await waitFor(() => expect(mockSyncReminders).toHaveBeenCalledWith([changed], expect.any(Function)));
+  expect(mockFetchReservation).toHaveBeenCalledTimes(1);
 });

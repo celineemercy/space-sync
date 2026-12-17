@@ -1,5 +1,5 @@
 import * as Notifications from "expo-notifications";
-import { cancelReminder, clearReminders, isReminderScheduled, reminderDate, reminderId, scheduleReminder } from "@/features/reminders/reminders";
+import { cancelReminder, clearReminders, isReminderScheduled, reminderDate, reminderId, scheduleReminder, syncReservationReminders } from "@/features/reminders/reminders";
 import type { Reservation } from "@/types/domain";
 
 jest.mock("expo-notifications", () => ({
@@ -61,4 +61,20 @@ it("reads the scheduled state from the device", async () => {
     { identifier: reminderId("r1") },
   ] as never);
   await expect(isReminderScheduled("r1")).resolves.toBe(true);
+});
+
+it("reschedules changed reservations without prompting and cancels inactive reminders", async () => {
+  const scheduled = [{ identifier: reminderId("r1"), content: { data: {} } }] as never;
+  const list = jest.mocked(Notifications.getAllScheduledNotificationsAsync);
+  list.mockResolvedValueOnce(scheduled);
+  await syncReservationReminders([reservation]);
+  expect(Notifications.scheduleNotificationAsync).toHaveBeenCalledTimes(1);
+  list.mockResolvedValueOnce(scheduled);
+  await syncReservationReminders([{ ...reservation, status: "CANCELLED" }]);
+  expect(Notifications.cancelScheduledNotificationAsync).toHaveBeenCalledWith(reminderId("r1"));
+  list.mockResolvedValueOnce(scheduled);
+  jest.mocked(Notifications.getPermissionsAsync).mockResolvedValueOnce({ granted: false } as never);
+  await syncReservationReminders([reservation]);
+  expect(Notifications.requestPermissionsAsync).not.toHaveBeenCalled();
+  expect(Notifications.scheduleNotificationAsync).toHaveBeenCalledTimes(1);
 });

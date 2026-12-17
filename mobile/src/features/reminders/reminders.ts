@@ -29,7 +29,7 @@ export async function isReminderScheduled(reservationId: string): Promise<boolea
   return scheduled.some((item) => item.identifier === reminderId(reservationId));
 }
 
-export async function scheduleReminder(reservation: Reservation): Promise<void> {
+export async function scheduleReminder(reservation: Reservation, allowPrompt = true): Promise<void> {
   const date = reminderDate(reservation.startsAt);
   if (!date) throw new Error("Reminders can be set only more than 30 minutes before a reservation.");
 
@@ -40,7 +40,7 @@ export async function scheduleReminder(reservation: Reservation): Promise<void> 
     });
   }
   let permission = await Notifications.getPermissionsAsync();
-  if (!permission.granted && permission.ios?.status !== IosAuthorizationStatus.PROVISIONAL) {
+  if (allowPrompt && !permission.granted && permission.ios?.status !== IosAuthorizationStatus.PROVISIONAL) {
     permission = await Notifications.requestPermissionsAsync();
   }
   if (!permission.granted && permission.ios?.status !== IosAuthorizationStatus.PROVISIONAL) {
@@ -72,11 +72,28 @@ export async function clearReminders(): Promise<void> {
     .map((item) => Notifications.cancelScheduledNotificationAsync(item.identifier)));
 }
 
-export async function syncReservationReminders(
+export async function scheduledReservationIds(): Promise<string[]> {
+  const scheduled = await Notifications.getAllScheduledNotificationsAsync();
+  return scheduled
+    .filter((item) => item.identifier.startsWith(PREFIX))
+    .map((item) => item.identifier.slice(PREFIX.length));
+}
+
+let reminderSync = Promise.resolve();
+
+export function syncReservationReminders(reservations: Reservation[], isCurrent = () => true) {
+  const next = reminderSync.then(() => reconcileReminders(reservations, isCurrent));
+  reminderSync = next.catch(() => undefined);
+  return next;
+}
+
+async function reconcileReminders(
   reservations: Reservation[],
+  isCurrent: () => boolean,
 ): Promise<void> {
   const scheduled = await Notifications.getAllScheduledNotificationsAsync();
   for (const reservation of reservations) {
+    if (!isCurrent()) return;
     const previous = scheduled.find(
       (item) => item.identifier === reminderId(reservation.id),
     );
@@ -99,6 +116,6 @@ export async function syncReservationReminders(
       permission.granted ||
       permission.ios?.status === IosAuthorizationStatus.PROVISIONAL
     )
-      await scheduleReminder(reservation);
+      await scheduleReminder(reservation, false);
   }
 }
