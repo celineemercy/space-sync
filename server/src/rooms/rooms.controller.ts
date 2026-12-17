@@ -3,6 +3,7 @@ import {
   Controller,
   Delete,
   Get,
+  Header,
   Param,
   Patch,
   Post,
@@ -17,6 +18,8 @@ import {
 import { FileInterceptor } from '@nestjs/platform-express';
 import { Throttle } from '@nestjs/throttler';
 import { diskStorage } from 'multer';
+import { toDataURL } from 'qrcode';
+import { issueCheckInToken } from '../common/check-in-token.js';
 import { randomUUID } from 'node:crypto';
 import { mkdir, readdir } from 'node:fs/promises';
 import type { Request, Response } from 'express';
@@ -297,6 +300,16 @@ export class RoomsController {
       return;
     }
     response.send(result.bytes);
+  }
+
+  @Get(':roomId/check-in-qr')
+  @UseGuards(JwtAuthGuard, AdminGuard)
+  @Header('Cache-Control', 'private, no-store')
+  async checkInQr(@Param('roomId') roomId: string) {
+    const room = await this.rooms.checkInRoom(roomId);
+    const { token, expiresAt } = issueCheckInToken(room.id);
+    const payload = `space-sync:check-in:${encodeURIComponent(room.code)}:${token}`;
+    return { image: await toDataURL(payload, { width: 400 }), expiresAt };
   }
 
   @Get(':roomId/schedule')

@@ -1,4 +1,5 @@
 import 'dotenv/config';
+import { issueCheckInToken } from '../src/common/check-in-token.js';
 import { ConfigService } from '@nestjs/config';
 import {
   afterAll,
@@ -333,6 +334,39 @@ describe('Booking reliability with PostgreSQL', () => {
       (await reservations.minePaged(user, { status: 'NO_SHOW', limit: 50 }))
         .items.length,
     ).toBe(50);
+  });
+
+  it.each(['targeted', 'quick'])('requires a live room QR for %s check-in when enabled', async (mode) => {
+    vi.stubEnv('CHECK_IN_QR_REQUIRED', 'true');
+    vi.stubEnv('CHECK_IN_QR_SECRET', 'x'.repeat(32));
+    try {
+      const now = Date.now();
+      const reservation = await prisma.reservation.create({
+        data: {
+          userId: user.userId,
+          roomId: room.id,
+          status: 'CONFIRMED',
+          startsAt: new Date(now + 60_000),
+          endsAt: new Date(now + 3_600_000),
+        },
+      });
+      const checkIn = (token?: string) => mode === 'targeted'
+        ? reservations.checkIn(user, reservation.id, room.code, token)
+        : reservations.checkInByRoom(user, room.code, token);
+      await expect(checkIn()).rejects.toMatchObject({ response: { code: 'CHECK_IN_QR_INVALID' } });
+      await expect(checkIn(issueCheckInToken('another-room', now).token))
+        .rejects.toMatchObject({ response: { code: 'CHECK_IN_QR_INVALID' } });
+      await expect(checkIn(issueCheckInToken(room.id, now - 60_000).token))
+        .rejects.toMatchObject({ response: { code: 'CHECK_IN_QR_INVALID' } });
+
+      const valid = issueCheckInToken(room.id).token;
+      const scans = await Promise.allSettled([checkIn(valid), checkIn(valid)]);
+      expect(scans.filter((scan) => scan.status === 'fulfilled')).toHaveLength(1);
+      expect((await prisma.reservation.findUniqueOrThrow({ where: { id: reservation.id } })).checkedInAt)
+        .toBeInstanceOf(Date);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it('detaches old no-show documents and retries an interrupted orphan sweep', async () => {

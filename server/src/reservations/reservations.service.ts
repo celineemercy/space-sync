@@ -1,5 +1,6 @@
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit, Optional } from '@nestjs/common';
 import { unlink } from 'node:fs/promises';
+import { verifyCheckInToken } from '../common/check-in-token.js';
 import { ApiException } from '../common/api-exception.js';
 import {
   CHECK_IN_EARLY_MS,
@@ -500,7 +501,7 @@ export class ReservationsService implements OnModuleInit, OnModuleDestroy {
     return toReservationDto(updated);
   }
 
-  async checkIn(user: AuthUser, reservationId: string, roomCode: string) {
+  async checkIn(user: AuthUser, reservationId: string, roomCode: string, token?: string) {
     this.student(user);
     const reservation = await this.prisma.reservation.findUnique({
       where: { id: reservationId },
@@ -542,6 +543,7 @@ export class ReservationsService implements OnModuleInit, OnModuleDestroy {
       );
     }
     const now = new Date();
+    verifyCheckInToken(reservation.roomId, token, now.getTime());
     if (!isWithinCheckInWindow(reservation.startsAt, now.getTime(), reservation.endsAt)) {
       throw new ApiException(
         409,
@@ -575,7 +577,7 @@ export class ReservationsService implements OnModuleInit, OnModuleDestroy {
     return toReservationDto(updated);
   }
 
-  async checkInByRoom(user: AuthUser, roomCode: string) {
+  async checkInByRoom(user: AuthUser, roomCode: string, token?: string) {
     this.student(user);
     const normalized = roomCode.trim().toUpperCase();
     const now = new Date();
@@ -600,7 +602,7 @@ export class ReservationsService implements OnModuleInit, OnModuleDestroy {
         'No confirmed booking is open for check-in in this room right now.',
       );
     }
-    return this.checkIn(user, candidate.id, normalized);
+    return this.checkIn(user, candidate.id, normalized, token);
   }
 
   async adminStats(user: AuthUser) {

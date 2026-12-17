@@ -1052,6 +1052,17 @@ export class RoomsService {
     };
   }
 
+  async checkInRoom(roomId: string) {
+    const room = await this.prisma.room.findUnique({
+      where: { id: roomId },
+      select: { id: true, code: true, status: true },
+    });
+    if (!room || room.status !== 'ACTIVE') {
+      throw new ApiException(404, 'ROOM_UNAVAILABLE', 'This room is not available for check-in.');
+    }
+    return room;
+  }
+
   async scheduleWeek(roomId: string, start?: string) {
     const first = campusDay(start);
     const now = new Date();

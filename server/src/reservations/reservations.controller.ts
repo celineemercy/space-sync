@@ -217,7 +217,7 @@ export class ReservationsController {
 
   @Post('check-in-by-room')
   checkInByRoom(@CurrentUser() user: AuthUser, @Body() body: CheckInDto) {
-    return this.reservations.checkInByRoom(user, body.roomCode);
+    return this.reservations.checkInByRoom(user, body.roomCode, body.checkInToken);
   }
 
   @Post(':reservationId/check-in')
@@ -226,7 +226,7 @@ export class ReservationsController {
     @Param('reservationId') reservationId: string,
     @Body() body: CheckInDto,
   ) {
-    return this.reservations.checkIn(user, reservationId, body.roomCode);
+    return this.reservations.checkIn(user, reservationId, body.roomCode, body.checkInToken);
   }
 
   @Patch(':reservationId/cancel')

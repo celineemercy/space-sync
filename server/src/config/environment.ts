@@ -26,6 +26,8 @@ const environmentSchema = z.object({
     z.coerce.number().int().min(1).max(65_535).optional(),
   ),
   REDIS_PASSWORD: optionalString,
+  CHECK_IN_QR_SECRET: z.preprocess(emptyToUndefined, z.string().min(32).optional()),
+  CHECK_IN_QR_REQUIRED: optionalBooleanString,
   JWT_SECRET: z.string().min(32),
   JWT_EXPIRES_IN: z
     .string()
@@ -87,6 +89,9 @@ export function validateEnvironment(values: Record<string, unknown>) {
     throw new Error(`Invalid server configuration: ${result.error.message}`);
   }
   parseAllowedOrigins(result.data.CORS_ORIGIN);
+  if (result.data.CHECK_IN_QR_REQUIRED && !result.data.CHECK_IN_QR_SECRET) {
+    throw new Error('CHECK_IN_QR_SECRET is required when dynamic check-in QR is mandatory.');
+  }
   if (
     result.data.NODE_ENV === 'production' &&
     !result.data.REDIS_URL &&
