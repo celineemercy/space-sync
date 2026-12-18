@@ -1,4 +1,5 @@
 import { Platform } from "react-native";
+import * as FileSystem from "expo-file-system/legacy";
 import { logRuntime } from "./runtime-log";
 
 type ApiErrorBody = {
@@ -97,6 +98,85 @@ function apiUrl(): string {
   return getApiBaseUrl();
 }
 
+type NativeFormPart = {
+  uri?: unknown;
+  type?: unknown;
+  name?: unknown;
+};
+
+type NativeFormDataLike = FormData & {
+  getParts?: () => { fieldName?: string; string?: string; uri?: string; type?: string; name?: string }[];
+  _parts?: [string, unknown][];
+};
+
+function extractSingleMultipartFile(formData: FormData): {
+  fieldName: string;
+  uri: string;
+  mimeType?: string;
+  parameters: Record<string, string>;
+} | null {
+  const parameters: Record<string, string> = {};
+  let filePart: { fieldName: string; uri: string; mimeType?: string } | null = null;
+  const candidate = formData as NativeFormDataLike;
+
+  if (typeof candidate.getParts === "function") {
+    for (const part of candidate.getParts()) {
+      const key = part.fieldName;
+      if (!key) continue;
+      if (typeof part.uri === "string" && part.uri.length > 0 && !filePart) {
+        filePart = { fieldName: key, uri: part.uri, mimeType: part.type };
+      } else if (typeof part.string === "string") {
+        parameters[key] = part.string;
+      }
+    }
+  } else if (Array.isArray(candidate._parts)) {
+    for (const [key, value] of candidate._parts) {
+      if (typeof value === "string") {
+        parameters[key] = value;
+      } else if (value && typeof value === "object") {
+        const part = value as NativeFormPart;
+        if (typeof part.uri === "string" && part.uri.length > 0 && !filePart) {
+          filePart = {
+            fieldName: key,
+            uri: part.uri,
+            mimeType: typeof part.type === "string" ? part.type : undefined,
+          };
+        }
+      }
+    }
+  }
+
+  return filePart ? { ...filePart, parameters } : null;
+}
+
+async function fetchFormDataNativeFallback(
+  url: string,
+  method: string,
+  formData: FormData,
+  headers: Record<string, string>,
+): Promise<Response | null> {
+  const extracted = extractSingleMultipartFile(formData);
+  if (!extracted) return null;
+  const httpMethod = method === "PATCH" || method === "PUT" ? method : "POST";
+  const result = await FileSystem.uploadAsync(url, extracted.uri, {
+    httpMethod,
+    uploadType: FileSystem.FileSystemUploadType.MULTIPART,
+    fieldName: extracted.fieldName,
+    ...(extracted.mimeType ? { mimeType: extracted.mimeType } : {}),
+    parameters: extracted.parameters,
+    headers,
+  });
+  return {
+    ok: result.status >= 200 && result.status < 300,
+    status: result.status,
+    headers: {
+      get: (name: string) =>
+        name.toLowerCase() === "content-length" && !result.body ? "0" : null,
+    } as unknown as Headers,
+    json: async () => (result.body ? JSON.parse(result.body) : undefined),
+  } as Response;
+}
+
 export async function apiRequest<T>(
   path: string,
   options: ApiRequestOptions = {},
@@ -139,25 +219,54 @@ export async function apiRequest<T>(
     fetchOptions.body instanceof FormData ? 30_000 : 12_000,
   );
 
+  const requestHeaders: Record<string, string> = {
+    Accept: "application/json",
+    ...(fetchOptions.body instanceof FormData
+      ? {}
+      : { "Content-Type": "application/json" }),
+    ...(!isWeb && accessToken
+      ? { Authorization: `Bearer ${accessToken}` }
+      : {}),
+    ...(isWeb && isStateChanging(method) && webCsrfToken
+      ? { "X-CSRF-Token": webCsrfToken }
+      : {}),
+    ...(fetchOptions.headers as Record<string, string> | undefined),
+  };
+
   try {
-    const response = await fetch(`${apiUrl()}${path}`, {
-      ...fetchOptions,
-      ...(isWeb ? { credentials: "include" as const } : {}),
-      signal: controller.signal,
-      headers: {
-        Accept: "application/json",
-        ...(fetchOptions.body instanceof FormData
-          ? {}
-          : { "Content-Type": "application/json" }),
-        ...(!isWeb && accessToken
-          ? { Authorization: `Bearer ${accessToken}` }
-          : {}),
-        ...(isWeb && isStateChanging(method) && webCsrfToken
-          ? { "X-CSRF-Token": webCsrfToken }
-          : {}),
-        ...fetchOptions.headers,
-      },
-    });
+    let response: Response;
+    try {
+      response = await fetch(`${apiUrl()}${path}`, {
+        ...fetchOptions,
+        ...(isWeb ? { credentials: "include" as const } : {}),
+        signal: controller.signal,
+        headers: requestHeaders,
+      });
+    } catch (fetchError: unknown) {
+      if (
+        !isWeb &&
+        fetchOptions.body instanceof FormData &&
+        !(fetchError instanceof Error && fetchError.name === "AbortError")
+      ) {
+        const fallbackHeaders: Record<string, string> = { Accept: "application/json" };
+        if (requestHeaders.Authorization) {
+          fallbackHeaders.Authorization = requestHeaders.Authorization;
+        }
+        const fallbackResponse = await fetchFormDataNativeFallback(
+          `${apiUrl()}${path}`,
+          method,
+          fetchOptions.body,
+          fallbackHeaders,
+        );
+        if (fallbackResponse) {
+          response = fallbackResponse;
+        } else {
+          throw fetchError;
+        }
+      } else {
+        throw fetchError;
+      }
+    }
 
     let body: unknown;
     const contentLength = response.headers?.get?.("content-length");
