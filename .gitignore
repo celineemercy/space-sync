@@ -38,6 +38,7 @@ private-documents*/
 .idea/
 .vscode/
 .claude/
+.codex-attachments/
 .DS_Store
 Thumbs.db
 
