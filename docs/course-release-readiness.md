@@ -11,17 +11,17 @@ This record separates source readiness from a tested, distributable APK. Fill th
 - Release candidate `v1.6.0` notes are documented in [release-notes-v1.6.0.md](./release-notes-v1.6.0.md). Re-run the full local and CI gate on the selected candidate commit before deploying Railway and building the APK.
 - Do not use `npm audit fix --force` for the release candidate; verify `npm audit --omit=dev` results on both `server` and `mobile` before marking the release GO.
 
-## Candidate build (`v1.6.1`)
+## Candidate build (`v1.6.2`)
 
-Deploy the `server` service to Railway first (`preDeployCommand` runs `prisma migrate deploy` including `20261217000100_room_workflows` and `20261218000100_refresh_tokens`) and verify `GET /api/v1/health/ready` returns `200` before building the `v1.6.1` Android APK. Set the EAS `preview` variable `EXPO_PUBLIC_API_URL` to the live Railway HTTPS API URL.
+Deploy the `server` service to Railway first (`preDeployCommand` runs `prisma migrate deploy` including `20261217000100_room_workflows` and `20261218000100_refresh_tokens`) and verify `GET /api/v1/health/ready` returns `200` before building the `v1.6.2` Android APK. Set the EAS `preview` variable `EXPO_PUBLIC_API_URL` to the live Railway HTTPS API URL.
 
 | Field | Observed value |
 | --- | --- |
-| Release candidate version and source commit | `1.6.1` (`versionCode 13`, commit `a15d411` — native multipart upload fallback, native session-restore retry fix, document viewer refresh/fallback, i18n polish, and version footer) |
-| Previous candidate (`1.6.0`) CI & EAS APK | CI [50170279240](https://github.com/celineemercy/space-sync/actions/runs/50170279240) (`success`); EAS APK `307a88a8-d987-4bf2-b215-d77f04af0d29` |
+| Release candidate version and source commit | `1.6.2` (native session-restore retry fix, document viewer 401 refresh & Android share fallback, Android keyboard padding fix, i18n polish, version footer, and seeded room preview photos) |
+| Previous candidate (`1.6.1`) CI & EAS APK | CI `50196511664` (`success`); EAS APK `dceb967f-f35e-42cb-b626-e13075204c23` |
 | Public Railway HTTPS API base URL and `/health/ready` result | `https://space-sync-production.up.railway.app/api/v1` — `HTTP 200` (`database: reachable`, `redis: reachable`), redeploy `61d1f1d9-4c8e-4669-b395-40748608b049` |
-| `v1.6.1` EAS APK build ID and URL | `463b7855-83d1-4157-8b80-0c069f8225cc` ([EAS Logs](https://expo.dev/accounts/celineemercy/projects/space-sync/builds/463b7855-83d1-4157-8b80-0c069f8225cc)) |
-| APK SHA-256 and signing verification | Signed via EAS keystore `un6XUgG0Fm` (SHA-256 pending download after build completes) |
+| `v1.6.2` EAS APK build ID and URL | Building via EAS |
+| APK SHA-256 and signing verification | Signed via EAS keystore `un6XUgG0Fm` (SHA-256 pending build completion) |
 | Device model, Android version, test date | Pending physical-device UAT |
 
 Use `docs/ci-cd.md` and `docs/testing-guide.md` for deployment and build commands. Set the EAS preview API URL to the deployed HTTPS endpoint, run the existing push configuration check, then build from the selected clean commit. Keep the downloaded APK and credentials outside Git. Record a new candidate number whenever code changes after testing.

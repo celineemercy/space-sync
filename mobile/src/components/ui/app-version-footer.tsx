@@ -5,7 +5,7 @@ import { useTheme } from "@/providers/theme-provider";
 
 export function AppVersionFooter() {
   const { colors } = useTheme();
-  const version = Constants.expoConfig?.version ?? "1.6.1";
+  const version = Constants.expoConfig?.version ?? "1.6.2";
 
   return (
     <View style={styles.container}>
