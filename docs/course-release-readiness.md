@@ -17,11 +17,11 @@ Deploy the `server` service to Railway first (`preDeployCommand` runs `prisma mi
 
 | Field | Observed value |
 | --- | --- |
-| Release candidate version and source commit | `1.6.1` (includes native multipart upload fallback, native session-restore retry fix, document viewer refresh/fallback, i18n polish, and version footer) |
+| Release candidate version and source commit | `1.6.1` (`versionCode 13`, commit `a15d411` — native multipart upload fallback, native session-restore retry fix, document viewer refresh/fallback, i18n polish, and version footer) |
 | Previous candidate (`1.6.0`) CI & EAS APK | CI [50170279240](https://github.com/celineemercy/space-sync/actions/runs/50170279240) (`success`); EAS APK `307a88a8-d987-4bf2-b215-d77f04af0d29` |
-| Public Railway HTTPS API base URL and `/health/ready` result | `https://space-sync-production.up.railway.app/api/v1` — verify `200` after Railway `server` redeploy with `REDIS_URL` & `RAILWAY_RUN_UID=0` |
-| `v1.6.1` EAS APK build ID and URL | Pending fresh `eas build --profile apk --platform android` |
-| APK SHA-256 and signing verification | Pending fresh `v1.6.1` build |
+| Public Railway HTTPS API base URL and `/health/ready` result | `https://space-sync-production.up.railway.app/api/v1` — `HTTP 200` (`database: reachable`, `redis: reachable`), redeploy `61d1f1d9-4c8e-4669-b395-40748608b049` |
+| `v1.6.1` EAS APK build ID and URL | `463b7855-83d1-4157-8b80-0c069f8225cc` ([EAS Logs](https://expo.dev/accounts/celineemercy/projects/space-sync/builds/463b7855-83d1-4157-8b80-0c069f8225cc)) |
+| APK SHA-256 and signing verification | Signed via EAS keystore `un6XUgG0Fm` (SHA-256 pending download after build completes) |
 | Device model, Android version, test date | Pending physical-device UAT |
 
 Use `docs/ci-cd.md` and `docs/testing-guide.md` for deployment and build commands. Set the EAS preview API URL to the deployed HTTPS endpoint, run the existing push configuration check, then build from the selected clean commit. Keep the downloaded APK and credentials outside Git. Record a new candidate number whenever code changes after testing.
