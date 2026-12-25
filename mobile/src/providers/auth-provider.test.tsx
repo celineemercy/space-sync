@@ -2,7 +2,7 @@ import { act, fireEvent, render, waitFor } from "@testing-library/react-native";
 import { Pressable, Text } from "react-native";
 import { AuthProvider, useAuth } from "./auth-provider";
 import { apiRequest } from "@/lib/api";
-import { clearSession } from "@/storage/session";
+import { clearSession, loadSession } from "@/storage/session";
 import { clearReminders } from "@/features/reminders/reminders";
 import { clearAllCachedUserData } from "@/storage/database";
 import { registerDecisionPush, removeDecisionPush } from "@/features/notifications/decision-push";
@@ -27,7 +27,7 @@ jest.mock("@/features/auth/repository", () => ({ authRepository: { signIn: jest.
 
 function Session() {
   const auth = useAuth();
-  return <><Text>{auth.user?.email ?? "signed out"}</Text><Text>{auth.decisionPushEnabled ? "alerts on" : "alerts off"}</Text><Pressable accessibilityLabel="logout" onPress={() => void auth.signOut()} /><Pressable accessibilityLabel="login B" onPress={() => void auth.signIn("b@example.test", "password")} /><Pressable accessibilityLabel="enable alerts" onPress={() => void auth.enableDecisionPush()} /><Pressable accessibilityLabel="disable alerts" onPress={() => void auth.disableDecisionPush()} /></>;
+  return <><Text>{auth.user?.email ?? "signed out"}</Text><Text>{auth.sessionRestoreError ?? "no restore error"}</Text><Text>{auth.decisionPushEnabled ? "alerts on" : "alerts off"}</Text><Pressable accessibilityLabel="logout" onPress={() => void auth.signOut()} /><Pressable accessibilityLabel="retry restore" onPress={() => void auth.retrySessionRestore()} /><Pressable accessibilityLabel="login B" onPress={() => void auth.signIn("b@example.test", "password")} /><Pressable accessibilityLabel="enable alerts" onPress={() => void auth.enableDecisionPush()} /><Pressable accessibilityLabel="disable alerts" onPress={() => void auth.disableDecisionPush()} /></>;
 }
 const originalFetch = globalThis.fetch;
 beforeEach(() => { jest.clearAllMocks(); mockTokenListener = null; jest.mocked(decisionPushOptedIn).mockResolvedValue(false); jest.mocked(registerDecisionPush).mockResolvedValue(null); process.env.EXPO_PUBLIC_API_URL = "http://localhost/api/v1"; });
@@ -123,5 +123,19 @@ it("refreshes registration when the native push token rotates", async () => {
   await waitFor(() => expect(registerDecisionPush).toHaveBeenCalledTimes(2));
   await fireEvent.press(screen.getByLabelText("logout"));
   await waitFor(() => expect(removeDecisionPush).toHaveBeenCalledWith("expired", "ExponentPushToken[second]"));
+});
+
+it("retries native loadSession when retrySessionRestore is called after a restore failure", async () => {
+  jest.mocked(loadSession)
+    .mockRejectedValueOnce(new Error("keystore busy"))
+    .mockResolvedValueOnce({ accessToken: "recovered", user: { id: "a", email: "a@example.test", role: "STUDENT" } });
+  const screen = await render(<AuthProvider><Session /></AuthProvider>);
+  await waitFor(() =>
+    expect(screen.getByText("Unable to restore your saved session. Please try again.")).toBeTruthy(),
+  );
+  await fireEvent.press(screen.getByLabelText("retry restore"));
+  await waitFor(() => expect(screen.getByText("a@example.test")).toBeTruthy());
+  expect(screen.getByText("no restore error")).toBeTruthy();
+  expect(loadSession).toHaveBeenCalledTimes(2);
 });
 

@@ -345,6 +345,34 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
+  const restoreNativeSession = useCallback(async () => {
+    const generation = ++sessionGeneration.current;
+    setIsRestoring(true);
+    setSessionRestoreError(null);
+    const initDb = initializeDatabase().catch(() => {
+      logRuntime("warn", "db_init_failed");
+    });
+    try {
+      const [, session] = await Promise.all([initDb, loadSession()]);
+      if (generation !== sessionGeneration.current) return;
+      if (!session) return;
+      refreshTokenRef.current = session.refreshToken ?? null;
+      setAccessToken(session.accessToken);
+      setUser(session.user);
+    } catch {
+      logRuntime("warn", "session_restore_failed");
+      if (generation === sessionGeneration.current) {
+        setSessionRestoreError(
+          "Unable to restore your saved session. Please try again.",
+        );
+      }
+    } finally {
+      if (generation === sessionGeneration.current) {
+        setIsRestoring(false);
+      }
+    }
+  }, []);
+
   useEffect(() => {
     if (isWeb) {
       void initializeDatabase()
@@ -357,31 +385,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       return;
     }
     let active = true;
-    const initDb = initializeDatabase().catch(() => {
-      logRuntime("warn", "db_init_failed");
+    void Promise.resolve().then(() => {
+      if (active) void restoreNativeSession();
     });
-    Promise.all([initDb, loadSession()])
-      .then(([, session]) => {
-        if (!active || !session) return;
-        refreshTokenRef.current = session.refreshToken ?? null;
-        setAccessToken(session.accessToken);
-        setUser(session.user);
-      })
-      .catch(() => {
-        logRuntime("warn", "session_restore_failed");
-        if (active) {
-          setSessionRestoreError(
-            "Unable to restore your saved session. Please try again.",
-          );
-        }
-      })
-      .finally(() => {
-        if (active) setIsRestoring(false);
-      });
     return () => {
       active = false;
+      sessionGeneration.current += 1;
     };
-  }, [isWeb, restoreWebSession]);
+  }, [isWeb, restoreNativeSession, restoreWebSession]);
 
   useEffect(() => {
     if (!isWeb) return;
@@ -715,7 +726,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       signOut,
       updateAccessToken,
       retrySignOut: executeWebSignOut,
-      retrySessionRestore: restoreWebSession,
+      retrySessionRestore: isWeb ? restoreWebSession : restoreNativeSession,
       decisionPushEnabled,
       enableDecisionPush,
       disableDecisionPush,
@@ -737,6 +748,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       signOut,
       updateAccessToken,
       executeWebSignOut,
+      isWeb,
+      restoreNativeSession,
       restoreWebSession,
       decisionPushEnabled,
       enableDecisionPush,
