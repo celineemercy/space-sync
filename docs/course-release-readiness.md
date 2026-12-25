@@ -17,11 +17,11 @@ Deploy the `server` service to Railway first (`preDeployCommand` runs `prisma mi
 
 | Field | Observed value |
 | --- | --- |
-| Release candidate version and source commit | `1.6.2` (native session-restore retry fix, document viewer 401 refresh & Android share fallback, Android keyboard padding fix, i18n polish, version footer, and seeded room preview photos) |
-| Previous candidate (`1.6.1`) CI & EAS APK | CI `50196511664` (`success`); EAS APK `dceb967f-f35e-42cb-b626-e13075204c23` |
+| Release candidate version and source commit | `1.6.2` (`versionCode 14`, commit `fa09877` — native session-restore retry fix, document viewer 401 refresh & Android share fallback, Android keyboard padding fix, i18n polish, version footer, and seeded room preview photos) |
+| CI run URL and result | [51820199152](https://github.com/celineemercy/space-sync/actions/runs/51820199152) — `success` (`secret-scan`, `server`, `mobile`) |
 | Public Railway HTTPS API base URL and `/health/ready` result | `https://space-sync-production.up.railway.app/api/v1` — `HTTP 200` (`database: reachable`, `redis: reachable`), redeploy `61d1f1d9-4c8e-4669-b395-40748608b049` |
-| `v1.6.2` EAS APK build ID and URL | Building via EAS |
-| APK SHA-256 and signing verification | Signed via EAS keystore `un6XUgG0Fm` (SHA-256 pending build completion) |
+| `v1.6.2` EAS APK build ID and URL | `545f73a5-2a38-479d-b38d-01033dad0d30` ([EAS Logs](https://expo.dev/accounts/celineemercy/projects/space-sync/builds/545f73a5-2a38-479d-b38d-01033dad0d30)) |
+| APK SHA-256 and signing verification | `E57E26FD600D49175916C375F5200716268A571C904B34E393C7246E81DC3706` (signed via EAS keystore `un6XUgG0Fm`) |
 | Device model, Android version, test date | Pending physical-device UAT |
 
 Use `docs/ci-cd.md` and `docs/testing-guide.md` for deployment and build commands. Set the EAS preview API URL to the deployed HTTPS endpoint, run the existing push configuration check, then build from the selected clean commit. Keep the downloaded APK and credentials outside Git. Record a new candidate number whenever code changes after testing.
