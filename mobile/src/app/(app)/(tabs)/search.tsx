@@ -189,7 +189,7 @@ export default function SearchScreen() {
           <Ionicons name="search-outline" size={18} color={colors.textMuted} />
           <TextInput
             accessibilityLabel="Search rooms by name, code, or location"
-            placeholder="Search room name, code, or building..."
+            placeholder={t("searchPlaceholder")}
             placeholderTextColor={colors.textMuted}
             value={queryText}
             onChangeText={setQueryText}
@@ -233,7 +233,7 @@ export default function SearchScreen() {
             }}
           />
           <Text style={[styles.hint, { color: colors.textMuted }]}>
-            Up to 30 days ahead · maximum 8 hours per reservation
+            {t("searchWindowHint")}
           </Text>
 
           {showFilters ? (
@@ -241,14 +241,14 @@ export default function SearchScreen() {
               style={[styles.filtersBox, { borderTopColor: colors.border }]}
             >
               <FormField
-                label="Minimum capacity (optional)"
+                label={t("minCapacityLabel")}
                 value={capacity}
                 onChangeText={(value) => {
                   clearSearch();
                   setCapacity(value);
                 }}
                 keyboardType="number-pad"
-                placeholder="For example, 8"
+                placeholder={t("minCapacityPlaceholder")}
               />
               {facilities.length ? (
                 <View style={styles.filterGroup}>
@@ -258,7 +258,7 @@ export default function SearchScreen() {
                       { color: colors.textSecondary },
                     ]}
                   >
-                    Facilities (optional)
+                    {t("facilitiesOptional")}
                   </Text>
                   <View style={styles.chips}>
                     {facilities.map((facility) => {
@@ -318,10 +318,10 @@ export default function SearchScreen() {
             <AppButton
               label={
                 showFilters
-                  ? "Hide filters"
+                  ? t("hideFiltersButton")
                   : filterCount
-                    ? `Filters (${filterCount})`
-                    : "Filters"
+                    ? t("filtersCountButton", { count: filterCount })
+                    : t("filtersButton")
               }
               accessibilityLabel="Filters"
               variant="secondary"
@@ -329,9 +329,9 @@ export default function SearchScreen() {
               onPress={() => setShowFilters((current) => !current)}
             />
             <AppButton
-              label="Search availability"
+              label={t("searchAvailability")}
               loading={availability.isPending}
-              loadingLabel="Searching rooms..."
+              loadingLabel={t("searchingRooms")}
               onPress={search}
               style={styles.searchBtn}
             />
@@ -341,7 +341,7 @@ export default function SearchScreen() {
         {capacity || selectedFacilities.length ? (
           <View style={styles.appliedFilters}>
             <Text style={[styles.filterLabel, { color: colors.textSecondary }]}>
-              Applied filters
+              {t("appliedFilters")}
             </Text>
             <View style={styles.chips}>
               {capacity ? (
@@ -398,7 +398,7 @@ export default function SearchScreen() {
 
         <View style={styles.resultsHeader}>
           <Text style={[styles.sectionTitle, { color: colors.text }]}>
-            {searchedInput ? "Available rooms" : "Campus rooms"}
+            {searchedInput ? t("availableRooms") : t("campusRooms")}
           </Text>
           <View
             style={[

@@ -28,18 +28,22 @@ import { useTheme } from "@/providers/theme-provider";
 import { useToast } from "@/providers/toast-provider";
 import type { Reservation } from "@/types/domain";
 
-function statusLabel(reservation: Reservation, now: number) {
-  if (reservation.checkedOutAt) return "Checked out";
-  if (reservation.status === "PENDING") return "Awaiting approval";
+function statusLabel(
+  reservation: Reservation,
+  now: number,
+  t: ReturnType<typeof useI18n>["t"],
+) {
+  if (reservation.checkedOutAt) return t("statusCheckedOut");
+  if (reservation.status === "PENDING") return t("statusPending");
   if (reservation.status === "CONFIRMED") {
     return new Date(reservation.endsAt).getTime() <= now
-      ? "Completed"
-      : "Approved";
+      ? t("statusCompleted")
+      : t("statusApproved");
   }
-  if (reservation.status === "NO_SHOW") return "No-show";
-  if (reservation.status === "EXPIRED") return "Expired";
-  if (reservation.status === "REJECTED") return "Rejected";
-  return "Cancelled";
+  if (reservation.status === "NO_SHOW") return t("statusNoShow");
+  if (reservation.status === "EXPIRED") return t("statusExpired");
+  if (reservation.status === "REJECTED") return t("statusRejected");
+  return t("statusCancelled");
 }
 
 function statusPillStyle(
@@ -173,10 +177,21 @@ export default function ReservationsScreen() {
         refreshing={reservationsQuery.isFetching && !reservationsQuery.isLoading}
         onRefresh={() => void reservationsQuery.refetch()}
       >
-        <AppButton label={inbox.data?.unread ? `Notifications (${inbox.data.unread} unread)` : "Notifications"}
-          variant="secondary" onPress={() => router.push("/(app)/inbox")} />
+        <AppButton
+          label={
+            inbox.data?.unread
+              ? t("notificationsUnreadButton", { count: inbox.data.unread })
+              : t("notificationsButton")
+          }
+          variant="secondary"
+          onPress={() => router.push("/(app)/inbox")}
+        />
         {waitlist.data?.enabled || waitlist.data?.items.length ? (
-          <AppButton label="Waitlist" variant="secondary" onPress={() => router.push("/(app)/waitlist")} />
+          <AppButton
+            label={t("waitlistButton")}
+            variant="secondary"
+            onPress={() => router.push("/(app)/waitlist")}
+          />
         ) : null}
         {reservationsQuery.data?.stale ? (
           <OfflineBanner updatedAt={reservationsQuery.data.updatedAt} />
@@ -323,6 +338,7 @@ function ReservationSection({
 }) {
   const router = useRouter();
   const { colors } = useTheme();
+  const { t } = useI18n();
   return (
     <View style={styles.section}>
       <Text style={[styles.sectionTitle, { color: colors.text }]}>{title}</Text>
@@ -353,7 +369,7 @@ function ReservationSection({
           >
             <View
               accessible
-              accessibilityLabel={`Room ${reservation.room.code}, ${reservation.room.name}, ${toCampusLabel(reservation.startsAt)} to ${toCampusLabel(reservation.endsAt)}, ${statusLabel(reservation, now)}`}
+              accessibilityLabel={`Room ${reservation.room.code}, ${reservation.room.name}, ${toCampusLabel(reservation.startsAt)} to ${toCampusLabel(reservation.endsAt)}, ${statusLabel(reservation, now, t)}`}
             >
               <View style={styles.row}>
                 <View style={styles.flex}>
@@ -377,7 +393,7 @@ function ReservationSection({
                   ]}
                 >
                   <Text style={[styles.status, { color: pill.text }]}>
-                    {statusLabel(reservation, now)}
+                    {statusLabel(reservation, now, t)}
                   </Text>
                 </View>
               </View>

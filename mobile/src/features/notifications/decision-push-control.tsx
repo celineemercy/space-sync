@@ -4,11 +4,13 @@ import { AppButton } from "@/components/ui/app-button";
 import { StatusMessage } from "@/components/ui/status-message";
 import { Radius, Shadows, Spacing, Typography } from "@/constants/theme";
 import { useAuth } from "@/providers/auth-provider";
+import { useI18n } from "@/providers/language-provider";
 import { useTheme } from "@/providers/theme-provider";
 
 export function DecisionPushControl() {
   const { decisionPushEnabled, enableDecisionPush, disableDecisionPush } = useAuth();
   const { colors } = useTheme();
+  const { t } = useI18n();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<Error | null>(null);
   if (Platform.OS === "web") return null;
@@ -27,10 +29,10 @@ export function DecisionPushControl() {
 
   return (
     <View style={[styles.container, Shadows.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-      <Text style={[styles.label, { color: colors.text }]}>Reservation decision notifications</Text>
-      <Text style={[styles.hint, { color: colors.textMuted }]}>Optional alerts when an admin approves or rejects your request.</Text>
+      <Text style={[styles.label, { color: colors.text }]}>{t("decisionPushTitle")}</Text>
+      <Text style={[styles.hint, { color: colors.textMuted }]}>{t("decisionPushHint")}</Text>
       {error ? <StatusMessage error={error} /> : null}
-      <AppButton label={decisionPushEnabled ? "Turn off decision alerts" : "Enable decision alerts"} variant="secondary" loading={busy} onPress={() => void toggle()} />
+      <AppButton label={decisionPushEnabled ? t("disableDecisionAlerts") : t("enableDecisionAlerts")} variant="secondary" loading={busy} onPress={() => void toggle()} />
     </View>
   );
 }

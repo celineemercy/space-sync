@@ -1,10 +1,12 @@
 import { useEffect, useState } from "react";
 import { Animated, Easing, Image, StyleSheet, Text, View } from "react-native";
 import { DarkColors, Fonts, Spacing } from "@/constants/theme";
+import { useI18n } from "@/providers/language-provider";
 
 const SPLASH_LOGO = require("../../assets/images/space-sync-splash.png");
 
 export function BrandSplash({ visible }: { visible: boolean }) {
+  const { t } = useI18n();
   const [dismissed, setDismissed] = useState(!visible);
   const [opacity] = useState(() => new Animated.Value(visible ? 1 : 0));
   const [scale] = useState(() => new Animated.Value(1));
@@ -52,7 +54,7 @@ export function BrandSplash({ visible }: { visible: boolean }) {
           accessibilityIgnoresInvertColors
         />
         <Text style={styles.title}>space-sync</Text>
-        <Text style={styles.subtitle}>Campus room booking</Text>
+        <Text style={styles.subtitle}>{t("splashSubtitle")}</Text>
       </Animated.View>
     </Animated.View>
   );

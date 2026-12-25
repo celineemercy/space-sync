@@ -6,6 +6,7 @@ import { ConfirmationDialog } from "@/components/ui/confirmation-dialog";
 import { cancelReminder } from "@/features/reminders/reminders";
 import { apiRequest } from "@/lib/api";
 import { useAuth } from "@/providers/auth-provider";
+import { useI18n } from "@/providers/language-provider";
 import { useTheme } from "@/providers/theme-provider";
 import { AppButton } from "@/components/ui/app-button";
 import { ErrorState, LoadingState } from "@/components/ui/async-state";
@@ -22,6 +23,7 @@ export default function ReservationDetailScreen() {
   const router = useRouter();
   const { accessToken } = useAuth();
   const { colors } = useTheme();
+  const { t } = useI18n();
   const query = useReservation(id);
   const client = useQueryClient();
   const [confirmCheckout, setConfirmCheckout] = useState(false);
@@ -80,7 +82,7 @@ export default function ReservationDetailScreen() {
           !reservation.checkedInAt &&
           startMs > nowMs ? (
             <AppButton
-              label="Ubah tanggal, jam, atau ruangan"
+              label={t("changeReservationButton")}
               variant="secondary"
               onPress={() =>
                 router.push({
@@ -115,14 +117,14 @@ export default function ReservationDetailScreen() {
             ) : null}
             {!query.data?.stale && reservation.status === "CONFIRMED" && reservation.checkedInAt &&
               !reservation.checkedOutAt && nowMs < endMs ? (
-              <AppButton label="Finish using room" onPress={() => { checkout.reset(); setConfirmCheckout(true); }} />
+              <AppButton label={t("finishUsingRoom")} onPress={() => { checkout.reset(); setConfirmCheckout(true); }} />
             ) : null}
             {showCheckInReminder ? (
               <Text style={[styles.text, { color: colors.textMuted }]}>Check in from 15 minutes before until 15 minutes after the start time to keep this booking.</Text>
             ) : null}
             {canCheckIn ? (
               <AppButton
-                label="Scan QR to check in"
+                label={t("scanQrToCheckIn")}
                 onPress={() =>
                   router.push({
                     pathname: "/(app)/scan",

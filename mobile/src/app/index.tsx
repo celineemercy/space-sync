@@ -2,10 +2,12 @@ import { Redirect } from "expo-router";
 import { ActivityIndicator, StyleSheet, View } from "react-native";
 import { AuthGateScreen } from "@/components/auth/auth-gate-screen";
 import { useAuth } from "@/providers/auth-provider";
+import { useI18n } from "@/providers/language-provider";
 import { useTheme } from "@/providers/theme-provider";
 
 export default function IndexRoute() {
   const { colors } = useTheme();
+  const { t } = useI18n();
   const {
     isAuthenticated,
     user,
@@ -29,11 +31,11 @@ export default function IndexRoute() {
   if (isLogoutPending) {
     return (
       <AuthGateScreen
-        title="Logout belum selesai — coba lagi"
-        message={logoutError ?? "Logout belum selesai — coba lagi"}
-        actionLabel="Coba lagi"
+        title={t("logoutPendingTitle")}
+        message={logoutError ?? t("logoutPendingTitle")}
+        actionLabel={t("tryAgain")}
         loading={isSigningOut}
-        loadingLabel="Mencoba logout..."
+        loadingLabel={t("signingOut")}
         onAction={retrySignOut}
       />
     );
@@ -42,9 +44,9 @@ export default function IndexRoute() {
   if (sessionRestoreError) {
     return (
       <AuthGateScreen
-        title="Tidak dapat memeriksa sesi"
+        title={t("sessionVerifyFailedTitle")}
         message={sessionRestoreError}
-        actionLabel="Coba lagi"
+        actionLabel={t("tryAgain")}
         onAction={retrySessionRestore}
       />
     );

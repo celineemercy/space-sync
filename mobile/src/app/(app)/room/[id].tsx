@@ -805,6 +805,19 @@ export default function RoomDetailScreen() {
                 setDialog("confirm");
               }}
             />
+            {(!document || purpose.trim().length < 3 || !expectedAttendees) ? (
+              <Text style={[styles.helperText, { color: colors.textMuted }]}>
+                {t("completeBeforeSubmit", {
+                  missing: [
+                    purpose.trim().length < 3 ? t("missingPurpose") : null,
+                    !expectedAttendees ? t("missingAttendees") : null,
+                    !document ? t("missingDocument") : null,
+                  ]
+                    .filter(Boolean)
+                    .join(", "),
+                })}
+              </Text>
+            ) : null}
             {reservation.error && startsAtIso && endsAtIso ? (
               <Alternatives
                 input={{

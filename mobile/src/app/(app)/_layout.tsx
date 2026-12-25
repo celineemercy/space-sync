@@ -5,10 +5,12 @@ import { AuthGateScreen } from "@/components/auth/auth-gate-screen";
 import { Typography } from "@/constants/theme";
 import { DecisionNotificationNavigation } from "@/features/notifications/decision-notification-navigation";
 import { useAuth } from "@/providers/auth-provider";
+import { useI18n } from "@/providers/language-provider";
 import { useTheme } from "@/providers/theme-provider";
 
 export default function AppLayout() {
   const { colors, resolvedScheme } = useTheme();
+  const { t } = useI18n();
   const {
     isAuthenticated,
     user,
@@ -32,11 +34,11 @@ export default function AppLayout() {
   if (isLogoutPending) {
     return (
       <AuthGateScreen
-        title="Sign out incomplete — try again"
-        message={logoutError ?? "Sign out incomplete — try again"}
-        actionLabel="Try again"
+        title={t("logoutPendingTitle")}
+        message={logoutError ?? t("logoutPendingTitle")}
+        actionLabel={t("tryAgain")}
         loading={isSigningOut}
-        loadingLabel="Signing out..."
+        loadingLabel={t("signingOut")}
         onAction={retrySignOut}
       />
     );
@@ -45,9 +47,9 @@ export default function AppLayout() {
   if (sessionRestoreError) {
     return (
       <AuthGateScreen
-        title="Unable to verify session"
+        title={t("sessionVerifyFailedTitle")}
         message={sessionRestoreError}
-        actionLabel="Try again"
+        actionLabel={t("tryAgain")}
         onAction={retrySessionRestore}
       />
     );
@@ -68,8 +70,8 @@ export default function AppLayout() {
           contentStyle: { backgroundColor: colors.background },
         }}
       >
-        <Stack.Screen name="inbox" options={{ title: "Notifications" }} />
-        <Stack.Screen name="waitlist" options={{ title: "Room waitlist" }} />
+        <Stack.Screen name="inbox" options={{ title: t("navNotifications") }} />
+        <Stack.Screen name="waitlist" options={{ title: t("navWaitlist") }} />
         <Stack.Screen name="admin-room-blocks" options={{ title: "Temporary room blocks" }} />
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
         <Stack.Screen
@@ -96,15 +98,15 @@ export default function AppLayout() {
           name="admin-request/[id]"
           options={{ title: "Review request" }}
         />
-        <Stack.Screen name="room/[id]" options={{ title: "Room details" }} />
+        <Stack.Screen name="room/[id]" options={{ title: t("navRoomDetails") }} />
         <Stack.Screen
           name="reservation/[id]"
-          options={{ title: "Reservation details" }}
+          options={{ title: t("navReservationDetails") }}
         />
-        <Stack.Screen name="change-reservation" options={{ title: "Ubah reservasi" }} />
-        <Stack.Screen name="admin-changes" options={{ title: "Perubahan reservasi" }} />
-        <Stack.Screen name="facility-issues" options={{ title: "Laporan fasilitas" }} />
-        <Stack.Screen name="scan" options={{ title: "Scan room" }} />
+        <Stack.Screen name="change-reservation" options={{ title: t("navChangeReservation") }} />
+        <Stack.Screen name="admin-changes" options={{ title: "Reservation changes" }} />
+        <Stack.Screen name="facility-issues" options={{ title: t("navFacilityIssues") }} />
+        <Stack.Screen name="scan" options={{ title: t("navScanRoom") }} />
       </Stack>
     </>
   );
