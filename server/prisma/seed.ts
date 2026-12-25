@@ -1,5 +1,8 @@
 import 'dotenv/config';
 import { hash } from '@node-rs/argon2';
+import { mkdir } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
+import sharp from 'sharp';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient, ReservationStatus, UserRole } from '../src/generated/prisma/client.js';
 
@@ -30,6 +33,41 @@ function nextWeekdayUtc(dayOfWeek: number, hour: number): Date {
   const daysAhead = ((dayOfWeek - value.getUTCDay() + 7) % 7) || 7;
   value.setUTCDate(value.getUTCDate() + daysAhead);
   return value;
+}
+
+function escapeSvg(value: string): string {
+  return value
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&apos;');
+}
+
+async function generateSeedRoomPreview(
+  directory: string,
+  room: { id: string; code: string; name: string; location: string; capacity: number },
+  palette: [string, string],
+): Promise<string> {
+  const imageKey = `seed-${room.id}.webp`;
+  const target = join(directory, imageKey);
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="960" height="540" viewBox="0 0 960 540">
+    <defs>
+      <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0%" stop-color="${palette[0]}"/>
+        <stop offset="100%" stop-color="${palette[1]}"/>
+      </linearGradient>
+    </defs>
+    <rect width="960" height="540" fill="url(#bg)"/>
+    <circle cx="820" cy="110" r="190" fill="rgba(255,255,255,0.08)"/>
+    <circle cx="150" cy="480" r="220" fill="rgba(255,255,255,0.06)"/>
+    <rect x="64" y="64" width="160" height="44" rx="22" fill="rgba(15,23,42,0.45)"/>
+    <text x="144" y="93" text-anchor="middle" font-family="sans-serif" font-size="22" font-weight="700" fill="#FFFFFF">${escapeSvg(room.code)}</text>
+    <text x="64" y="370" font-family="sans-serif" font-size="44" font-weight="700" fill="#FFFFFF">${escapeSvg(room.name)}</text>
+    <text x="64" y="422" font-family="sans-serif" font-size="26" fill="rgba(255,255,255,0.86)">${escapeSvg(room.location)} · ${room.capacity} seats</text>
+  </svg>`;
+  await sharp(Buffer.from(svg)).webp({ quality: 82 }).toFile(target);
+  return imageKey;
 }
 
 function addHours(value: Date, hours: number): Date {
@@ -139,6 +177,20 @@ async function main() {
     },
   ];
 
+  const roomPalettes: Record<string, [string, string]> = {
+    'room-a101': ['#1E3A8A', '#2563EB'],
+    'room-a202': ['#0F766E', '#14B8A6'],
+    'room-b105': ['#312E81', '#6366F1'],
+    'room-b301': ['#7C2D12', '#EA580C'],
+    'room-library-1': ['#14532D', '#16A34A'],
+    'room-library-2': ['#581C87', '#9333EA'],
+  };
+  const previewDir = join(
+    resolve(process.env.DOCUMENT_STORAGE_DIR ?? join(process.cwd(), 'private-documents')),
+    'room-previews',
+  );
+  await mkdir(previewDir, { recursive: true });
+
   for (const room of rooms) {
     const { facilityIds, ...data } = room;
     await prisma.room.upsert({ where: { id: room.id }, update: data, create: data });
@@ -146,6 +198,38 @@ async function main() {
     await prisma.roomFacility.createMany({
       data: facilityIds.map((facilityId) => ({ roomId: room.id, facilityId })),
     });
+    const existingImages = await prisma.roomImage.count({ where: { roomId: room.id } });
+    if (existingImages === 0) {
+      const imageKey = await generateSeedRoomPreview(
+        previewDir,
+        room,
+        roomPalettes[room.id] ?? ['#1E3A8A', '#2563EB'],
+      );
+      const now = new Date();
+      await prisma.roomImage.upsert({
+        where: { imageKey },
+        update: {
+          roomId: room.id,
+          imageMime: 'image/webp',
+          caption: `${room.name} (${room.location})`,
+          sortOrder: 0,
+          isCover: true,
+        },
+        create: {
+          id: `seed-img-${room.id}`,
+          roomId: room.id,
+          imageKey,
+          imageMime: 'image/webp',
+          caption: `${room.name} (${room.location})`,
+          sortOrder: 0,
+          isCover: true,
+        },
+      });
+      await prisma.room.update({
+        where: { id: room.id },
+        data: { imageKey, imageMime: 'image/webp', imageUpdatedAt: now },
+      });
+    }
   }
 
   const mondayStart = nextWeekdayUtc(1, 2); // 09:00 Asia/Jakarta
