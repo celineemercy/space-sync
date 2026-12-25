@@ -2,6 +2,7 @@ import React from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { AppButton } from "@/components/ui/app-button";
 import { Spacing, Typography } from "@/constants/theme";
+import { logRuntime } from "@/lib/runtime-log";
 import { useTheme } from "@/providers/theme-provider";
 
 function ErrorFallback({ onRetry }: { onRetry: () => void }) {
@@ -31,8 +32,9 @@ export class ErrorBoundary extends React.Component<
     return { hasError: true };
   }
 
-  componentDidCatch() {
+  componentDidCatch(error: Error) {
     /* Error state is rendered safely without exposing internal stack traces. */
+    logRuntime("error", "render_error", { name: error.name || "Error" });
   }
 
   render() {
