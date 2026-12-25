@@ -44,7 +44,7 @@ export function setRefreshHandler(
   refreshHandler = handler;
 }
 
-async function attemptTokenRefresh(): Promise<string | null> {
+export async function attemptTokenRefresh(): Promise<string | null> {
   if (!refreshHandler) return null;
   if (!refreshInFlight) {
     refreshInFlight = refreshHandler()
@@ -216,7 +216,7 @@ export async function apiRequest<T>(
       timedOut = true;
       controller.abort();
     },
-    fetchOptions.body instanceof FormData ? 30_000 : 12_000,
+    fetchOptions.body instanceof FormData ? 30_000 : 20_000,
   );
 
   const requestHeaders: Record<string, string> = {

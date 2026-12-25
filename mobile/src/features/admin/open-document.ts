@@ -3,6 +3,7 @@ import * as IntentLauncher from "expo-intent-launcher";
 import * as Sharing from "expo-sharing";
 import { Platform } from "react-native";
 import {
+  attemptTokenRefresh,
   getApiBaseUrl,
   isWebProtectedBlocked,
   notifyUnauthorized,
@@ -92,9 +93,18 @@ export async function openPermissionDocument(
   const dir = `${FileSystem.cacheDirectory}${PERMISSION_DOCS_DIR}`;
   await FileSystem.makeDirectoryAsync(dir, { intermediates: true });
   const destination = `${dir}permission-${encodeURIComponent(id)}${mime === "application/pdf" ? ".pdf" : mime === "image/png" ? ".png" : ".jpg"}`;
-  const result = await FileSystem.downloadAsync(url, destination, {
+  let result = await FileSystem.downloadAsync(url, destination, {
     headers: { Authorization: `Bearer ${token}` },
   });
+  if (result.status === 401) {
+    await FileSystem.deleteAsync(result.uri, { idempotent: true }).catch(() => undefined);
+    const nextToken = await attemptTokenRefresh();
+    if (nextToken && nextToken !== token) {
+      result = await FileSystem.downloadAsync(url, destination, {
+        headers: { Authorization: `Bearer ${nextToken}` },
+      });
+    }
+  }
   if (result.status === 401) {
     await FileSystem.deleteAsync(result.uri, { idempotent: true }).catch(() => undefined);
     await notifyUnauthorized();
@@ -113,9 +123,17 @@ export async function openPermissionDocument(
     return;
   }
   const contentUri = await FileSystem.getContentUriAsync(result.uri);
-  await IntentLauncher.startActivityAsync("android.intent.action.VIEW", {
-    data: contentUri,
-    type: mime,
-    flags: 1,
-  });
+  try {
+    await IntentLauncher.startActivityAsync("android.intent.action.VIEW", {
+      data: contentUri,
+      type: mime,
+      flags: 1,
+    });
+  } catch {
+    const canShare = await Sharing.isAvailableAsync();
+    if (!canShare) {
+      throw new Error("Unable to open the document on this device.");
+    }
+    await Sharing.shareAsync(result.uri, { mimeType: mime });
+  }
 }
