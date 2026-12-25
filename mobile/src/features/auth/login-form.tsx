@@ -1,7 +1,7 @@
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useEffect } from "react";
+import { useEffect, useRef, type ComponentRef } from "react";
 import { Controller, useForm } from "react-hook-form";
-import { StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, TextInput, View } from "react-native";
 import { AppButton } from "@/components/ui/app-button";
 import { FormField } from "@/components/ui/form-field";
 import { StatusMessage } from "@/components/ui/status-message";
@@ -24,6 +24,7 @@ export function LoginForm({
   const { colors } = useTheme();
   const { t } = useI18n();
   const isAdmin = role === "ADMIN";
+  const passwordRef = useRef<ComponentRef<typeof TextInput>>(null);
   const {
     control,
     handleSubmit,
@@ -77,6 +78,9 @@ export function LoginForm({
             autoCapitalize="none"
             keyboardType="email-address"
             autoComplete="email"
+            returnKeyType="next"
+            submitBehavior="submit"
+            onSubmitEditing={() => passwordRef.current?.focus()}
             error={errors.email?.message}
           />
         )}
@@ -86,6 +90,7 @@ export function LoginForm({
         name="password"
         render={({ field: { onBlur, onChange, value } }) => (
           <FormField
+            inputRef={passwordRef}
             label={t("passwordLabel")}
             value={value}
             onBlur={onBlur}
@@ -93,6 +98,10 @@ export function LoginForm({
             placeholder={t("passwordPlaceholder")}
             secureTextEntry
             autoComplete="password"
+            returnKeyType="done"
+            onSubmitEditing={() => {
+              void submit();
+            }}
             error={errors.password?.message}
           />
         )}

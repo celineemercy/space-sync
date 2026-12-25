@@ -134,3 +134,10 @@ it("shows unavailable state on admin setup when locked", async () => {
   await fireEvent.press(screen.getByLabelText("Back to sign in"));
   expect(mockReplace).toHaveBeenCalledWith("/(auth)/login");
 });
+
+it("shows the app version footer and language selector on Login", async () => {
+  const screen = await render(<LoginScreen />);
+  expect(screen.getByText(/space-sync v/i)).toBeTruthy();
+  await fireEvent.press(screen.getByLabelText("Language"));
+  expect(await screen.findByLabelText("Language Indonesian")).toBeTruthy();
+});

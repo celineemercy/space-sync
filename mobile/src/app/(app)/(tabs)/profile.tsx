@@ -5,6 +5,7 @@ import { useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { AppButton } from "@/components/ui/app-button";
 import { AppHeader } from "@/components/ui/app-header";
+import { AppVersionFooter } from "@/components/ui/app-version-footer";
 import { ConfirmationDialog } from "@/components/ui/confirmation-dialog";
 import { FormField } from "@/components/ui/form-field";
 import { Screen } from "@/components/ui/screen";
@@ -239,6 +240,7 @@ export default function ProfileScreen() {
           variant="danger"
           onPress={() => setConfirmSignOut(true)}
         />
+        <AppVersionFooter />
       </Screen>
       <ConfirmationDialog
         visible={confirmSignOut}

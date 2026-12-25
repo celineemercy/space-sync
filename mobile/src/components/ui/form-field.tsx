@@ -1,5 +1,5 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
-import { useId, useState } from "react";
+import { useId, useState, type ComponentRef, type Ref } from "react";
 import {
   Pressable,
   StyleSheet,
@@ -11,11 +11,18 @@ import {
 import { Radius, Spacing, Typography } from "@/constants/theme";
 import { useTheme } from "@/providers/theme-provider";
 
-type Props = TextInputProps & { label: string; error?: string };
+type Props = TextInputProps & {
+  label: string;
+  error?: string;
+  hint?: string;
+  inputRef?: Ref<ComponentRef<typeof TextInput>>;
+};
 
 export function FormField({
   label,
   error,
+  hint,
+  inputRef,
   style,
   secureTextEntry,
   multiline,
@@ -53,6 +60,7 @@ export function FormField({
         ]}
       >
         <TextInput
+          ref={inputRef}
           accessibilityLabel={label}
           accessibilityHint={error}
           aria-describedby={error ? errorId : undefined}
@@ -91,6 +99,8 @@ export function FormField({
         >
           {error}
         </Text>
+      ) : hint ? (
+        <Text style={[styles.hint, { color: colors.textMuted }]}>{hint}</Text>
       ) : null}
     </View>
   );
@@ -128,4 +138,5 @@ const styles = StyleSheet.create({
     alignItems: "center",
   },
   error: { ...Typography.caption },
+  hint: { ...Typography.caption },
 });
