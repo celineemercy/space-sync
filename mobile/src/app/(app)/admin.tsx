@@ -14,6 +14,7 @@ import { RoomCard } from "@/components/room-card";
 import { AppButton } from "@/components/ui/app-button";
 import { AppHeader } from "@/components/ui/app-header";
 import { ErrorState, LoadingState } from "@/components/ui/async-state";
+import { ChangePasswordCard } from "@/components/ui/change-password-card";
 import { ConfirmationDialog } from "@/components/ui/confirmation-dialog";
 import { FormField } from "@/components/ui/form-field";
 import { Screen } from "@/components/ui/screen";
@@ -36,7 +37,7 @@ import {
   listClassSchedules,
   updateAdminRoom,
 } from "@/features/admin/repository";
-import { authRepository } from "@/features/auth/repository";
+import { useBookingContext } from "@/features/rooms/booking-context";
 import { toCampusLabel } from "@/lib/date-time";
 import { useAuth } from "@/providers/auth-provider";
 import { useTheme } from "@/providers/theme-provider";
@@ -50,9 +51,19 @@ function formatReservationStatus(value: string) {
   return value.charAt(0) + value.slice(1).toLowerCase();
 }
 
-function campusDateOffset(daysOffset: number): string {
-  const campusMs = Date.now() + 7 * 3_600_000 + daysOffset * 86_400_000;
-  return new Date(campusMs).toISOString().slice(0, 10);
+function campusDateOffset(daysOffset: number, timeZone = "Asia/Jakarta"): string {
+  const target = new Date(Date.now() + daysOffset * 86_400_000);
+  try {
+    return new Intl.DateTimeFormat("en-CA", {
+      timeZone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).format(target);
+  } catch {
+    const campusMs = target.getTime() + 7 * 3_600_000;
+    return new Date(campusMs).toISOString().slice(0, 10);
+  }
 }
 
 const statuses = [
@@ -113,10 +124,14 @@ export default function AdminScreen() {
     user,
     signOut,
     isSigningOut,
-    updateAccessToken,
   } = useAuth();
   const { colors } = useTheme();
   const { showToast } = useToast();
+  const bookingContext = useBookingContext();
+  const timeZone =
+    typeof bookingContext.data === "string"
+      ? bookingContext.data
+      : "Asia/Jakarta";
   const authed = isAuthenticated ?? Boolean(accessToken);
   const router = useRouter();
   const client = useQueryClient();
@@ -142,14 +157,6 @@ export default function AdminScreen() {
     null,
   );
   const [confirmSignOut, setConfirmSignOut] = useState(false);
-
-  const [currentPassword, setCurrentPassword] = useState("");
-  const [newPassword, setNewPassword] = useState("");
-  const [confirmPassword, setConfirmPassword] = useState("");
-  const [passwordFormError, setPasswordFormError] = useState<string | null>(
-    null,
-  );
-  const [passwordSuccess, setPasswordSuccess] = useState<string | null>(null);
 
   const isAdmin = user?.role === "ADMIN" && authed;
   const requestsEnabled = isAdmin && activeTab === "requests";
@@ -269,50 +276,6 @@ export default function AdminScreen() {
     },
   });
 
-  const changePasswordMutation = useMutation({
-    mutationFn: () =>
-      authRepository.changePassword(
-        { currentPassword, newPassword },
-        accessToken,
-      ),
-    onSuccess: async (result) => {
-      if (result.accessToken) {
-        await updateAccessToken?.(result.accessToken);
-      }
-      setCurrentPassword("");
-      setNewPassword("");
-      setConfirmPassword("");
-      setPasswordFormError(null);
-      setPasswordSuccess("Password updated successfully.");
-      showToast("Password updated successfully.");
-    },
-  });
-
-  const handleChangePassword = () => {
-    setPasswordFormError(null);
-    setPasswordSuccess(null);
-    if (!currentPassword) {
-      setPasswordFormError("Enter your current password.");
-      return;
-    }
-    if (newPassword.length < 12) {
-      setPasswordFormError("Admin password must be at least 12 characters.");
-      return;
-    }
-    if (newPassword === currentPassword) {
-      setPasswordFormError(
-        "New password must be different from your current password.",
-      );
-      return;
-    }
-    if (newPassword !== confirmPassword) {
-      setPasswordFormError("New passwords do not match.");
-      return;
-    }
-    changePasswordMutation.reset();
-    changePasswordMutation.mutate();
-  };
-
   const applyDate = (explicitValue?: string) => {
     const value = (explicitValue ?? draftDate).trim();
     const parsed = new Date(`${value}T00:00:00Z`);
@@ -341,8 +304,8 @@ export default function AdminScreen() {
     );
   }
 
-  const todayIso = campusDateOffset(0);
-  const tomorrowIso = campusDateOffset(1);
+  const todayIso = campusDateOffset(0, timeZone);
+  const tomorrowIso = campusDateOffset(1, timeZone);
 
   const normalizedRoomSearch = roomSearch.trim().toLowerCase();
   const filteredAdminRooms = (roomsQuery.data ?? []).filter((room) => {
@@ -389,7 +352,7 @@ export default function AdminScreen() {
         }
         description={
           activeTab === "requests"
-            ? "Campus time · Asia/Jakarta"
+            ? `Campus time · ${timeZone}`
             : activeTab === "rooms"
               ? "Add rooms, update photo galleries, or pause during renovation"
               : activeTab === "schedules"
@@ -612,8 +575,8 @@ export default function AdminScreen() {
                     <Text
                       style={[styles.submittedText, { color: colors.textMuted }]}
                     >
-                      {toCampusLabel(item.startsAt)} –{" "}
-                      {toCampusLabel(item.endsAt)}
+                      {toCampusLabel(item.startsAt, timeZone)} –{" "}
+                      {toCampusLabel(item.endsAt, timeZone)}
                     </Text>
                     <AppButton
                       label="Remove"
@@ -707,91 +670,7 @@ export default function AdminScreen() {
 
             <LanguageSelector />
 
-            <View
-              style={[
-                styles.card,
-                Shadows.card,
-                { backgroundColor: colors.surface, borderColor: colors.border },
-              ]}
-            >
-              <Text style={[styles.room, { color: colors.text }]}>
-                Change password
-              </Text>
-              <Text style={[styles.submittedText, { color: colors.textMuted }]}>
-                Use at least 12 characters. Other active web and mobile sessions
-                will be signed out.
-              </Text>
-              {passwordSuccess ? (
-                <View
-                  accessibilityRole="alert"
-                  style={[
-                    styles.successBanner,
-                    {
-                      backgroundColor: colors.successSurface,
-                      borderColor: colors.successBorder,
-                    },
-                  ]}
-                >
-                  <Ionicons
-                    name="checkmark-circle-outline"
-                    size={16}
-                    color={colors.success}
-                  />
-                  <Text style={[styles.successText, { color: colors.success }]}>
-                    {passwordSuccess}
-                  </Text>
-                </View>
-              ) : null}
-              <FormField
-                label="Current password"
-                value={currentPassword}
-                onChangeText={(value) => {
-                  setPasswordFormError(null);
-                  setPasswordSuccess(null);
-                  setCurrentPassword(value);
-                }}
-                secureTextEntry
-                autoCapitalize="none"
-                autoCorrect={false}
-              />
-              <FormField
-                label="New password"
-                value={newPassword}
-                onChangeText={(value) => {
-                  setPasswordFormError(null);
-                  setPasswordSuccess(null);
-                  setNewPassword(value);
-                }}
-                secureTextEntry
-                autoCapitalize="none"
-                autoCorrect={false}
-                placeholder="At least 12 characters"
-              />
-              <FormField
-                label="Confirm new password"
-                value={confirmPassword}
-                onChangeText={(value) => {
-                  setPasswordFormError(null);
-                  setPasswordSuccess(null);
-                  setConfirmPassword(value);
-                }}
-                secureTextEntry
-                autoCapitalize="none"
-                autoCorrect={false}
-              />
-              {passwordFormError ? (
-                <StatusMessage error={new Error(passwordFormError)} />
-              ) : null}
-              {changePasswordMutation.error ? (
-                <StatusMessage error={changePasswordMutation.error} />
-              ) : null}
-              <AppButton
-                label="Update password"
-                loading={changePasswordMutation.isPending}
-                loadingLabel="Updating..."
-                onPress={handleChangePassword}
-              />
-            </View>
+            <ChangePasswordCard />
           </View>
         ) : activeTab === "rooms" ? (
           <>
@@ -1228,7 +1107,7 @@ export default function AdminScreen() {
                                 { color: colors.textSecondary },
                               ]}
                             >
-                              {item.room.code} · {toCampusLabel(item.startsAt)}
+                              {item.room.code} · {toCampusLabel(item.startsAt, timeZone)}
                             </Text>
                           </View>
                           <View
@@ -1308,7 +1187,7 @@ export default function AdminScreen() {
                             { color: colors.textMuted },
                           ]}
                         >
-                          Submitted {toCampusLabel(item.createdAt)}
+                          Submitted {toCampusLabel(item.createdAt, timeZone)}
                         </Text>
 
                         <AppButton
