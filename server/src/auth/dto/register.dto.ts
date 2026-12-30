@@ -1,12 +1,25 @@
-import { IsEmail, IsString, MaxLength, MinLength } from 'class-validator';
+import {
+  IsEmail,
+  IsString,
+  Matches,
+  MaxLength,
+  MinLength,
+  ValidateIf,
+} from 'class-validator';
 
-export class RegisterDto {
+export class RequestRegistrationCodeDto {
   @IsEmail()
   @MaxLength(254)
   email!: string;
+}
 
+export class RegisterDto extends RequestRegistrationCodeDto {
   @IsString()
   @MinLength(10)
   @MaxLength(128)
   password!: string;
+
+  @ValidateIf((_, value) => value !== undefined)
+  @Matches(/^\d{6}$/)
+  code?: string;
 }

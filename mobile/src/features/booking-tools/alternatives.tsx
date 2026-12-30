@@ -9,6 +9,8 @@ import { StatusMessage } from "@/components/ui/status-message";
 import { Radius, Spacing, Typography } from "@/constants/theme";
 import { useAuth } from "@/providers/auth-provider";
 import { useTheme } from "@/providers/theme-provider";
+import { useI18n } from "@/providers/language-provider";
+import { bookingError } from "@/features/reservations/booking-error";
 import { toCampusLabel } from "@/lib/date-time";
 import type { AvailabilityInput } from "@/types/domain";
 import { bookingTools, type Suggestion } from "./repository";
@@ -16,36 +18,39 @@ import { bookingTools, type Suggestion } from "./repository";
 export function Alternatives({
   input,
   onSelect,
+  timeZone,
 }: {
   input: AvailabilityInput & { roomId?: string; reservationId?: string };
   onSelect: (suggestion: Suggestion) => void;
+  timeZone?: string;
 }) {
   const { accessToken } = useAuth();
   const { colors } = useTheme();
+  const { t, language } = useI18n();
 
   const query = useMutation({
     mutationFn: () => bookingTools.alternatives(input, accessToken),
   });
+  const campusZone = query.data?.timeZone ?? timeZone;
 
   return (
     <View style={{ gap: Spacing.sm }}>
       <AppButton
-        label="Cari saran ruang / waktu alternatif"
+        label={t("findAlternatives")}
         variant="secondary"
         loading={query.isPending}
         onPress={() => query.mutate()}
       />
 
       <Text style={{ ...Typography.caption, color: colors.textSecondary }}>
-        Hari yang sama · waktu alternatif 08.00–20.00 · slot diperiksa ulang
-        saat dikirim.
+        {t("alternativesHint")}
       </Text>
 
-      {query.error ? <StatusMessage error={query.error} /> : null}
+      {query.error ? <StatusMessage error={bookingError(query.error, t)} /> : null}
 
       {query.data?.suggestions.length === 0 ? (
         <Text style={{ ...Typography.body, color: colors.textMuted }}>
-          Tidak ada alternatif yang sesuai. Coba ubah tanggal atau kebutuhan.
+          {t("noAlternatives")}
         </Text>
       ) : null}
 
@@ -66,16 +71,16 @@ export function Alternatives({
           </Text>
 
           <Text style={{ ...Typography.body, color: colors.textSecondary }}>
-            {toCampusLabel(s.startsAt)} – {toCampusLabel(s.endsAt)}
+            {campusZone ? t("bookingTimeRange", { start: toCampusLabel(s.startsAt, campusZone, language), end: toCampusLabel(s.endsAt, campusZone, language) }) : t("bookingTimeUnknown")}
           </Text>
 
           <Text style={{ ...Typography.caption, color: colors.textMuted }}>
             {s.kind === "ROOM"
-              ? "Ruangan lain pada waktu yang sama"
-              : "Waktu lain pada hari yang sama"}
+              ? t("alternativeRoom")
+              : t("alternativeTime")}
           </Text>
 
-          <AppButton label="Pilih alternatif" onPress={() => onSelect(s)} />
+          <AppButton label={t("selectAlternative")} onPress={() => onSelect(s)} />
         </View>
       ))}
     </View>

@@ -103,6 +103,15 @@ describe('AdminUsersService', () => {
       role: 'STUDENT',
     });
     expect(demoted.role).toBe('STUDENT');
+    expect(update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: 'admin-2' },
+        data: expect.objectContaining({
+          role: UserRole.STUDENT,
+          sessionVersion: { increment: 1 },
+        }),
+      }),
+    );
     expect(deleteMany).toHaveBeenCalledWith({ where: { userId: 'admin-2' } });
   });
 

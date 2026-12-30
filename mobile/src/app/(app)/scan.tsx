@@ -43,7 +43,16 @@ export default function ScanRoomScreen() {
     setResolving(true);
     try {
       const dynamic = /^space-sync:check-in:([^:]{1,384}):(\d{13}\.[A-Za-z0-9_-]{43})$/i.exec(data.trim());
-      const roomCode = dynamic ? decodeURIComponent(dynamic[1]) : scannedRoomCode(data);
+      let roomCode: string | null;
+      if (dynamic) {
+        try {
+          roomCode = decodeURIComponent(dynamic[1]);
+        } catch {
+          roomCode = null;
+        }
+      } else {
+        roomCode = scannedRoomCode(data);
+      }
       if (roomCode && isCheckInMode) {
         try {
           const checkInToken = dynamic?.[2];

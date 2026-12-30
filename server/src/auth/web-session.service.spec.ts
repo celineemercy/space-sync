@@ -136,6 +136,30 @@ describe('WebSessionService', () => {
     });
   });
 
+  it('uses transaction-scoped advisory xact lock for cleanupExpired without pooled unlock calls', async () => {
+    const txQueryRaw = vi
+      .fn()
+      .mockResolvedValueOnce([{ acquired: false }])
+      .mockResolvedValueOnce([{ acquired: true }]);
+    const findMany = vi.fn().mockResolvedValue([{ id: 's-exp' }]);
+    const deleteMany = vi.fn().mockResolvedValue({ count: 1 });
+    const tx = { $queryRaw: txQueryRaw, webSession: { findMany, deleteMany } };
+    const prisma = {
+      $transaction: vi.fn((cb: (client: typeof tx) => Promise<number>) => cb(tx)),
+    };
+    const service = new WebSessionService(
+      prisma as unknown as PrismaService,
+      createConfig(),
+    );
+
+    await expect(service.cleanupExpired(new Date(), 50)).resolves.toBe(0);
+    expect(findMany).not.toHaveBeenCalled();
+
+    await expect(service.cleanupExpired(new Date(), 50)).resolves.toBe(1);
+    expect(txQueryRaw).toHaveBeenCalledTimes(2);
+    expect(deleteMany).toHaveBeenCalledWith({ where: { id: { in: ['s-exp'] } } });
+  });
+
   it('defaults cookie Secure flag to true in production and false in development', () => {
     const prod = new WebSessionService(
       {} as PrismaService,

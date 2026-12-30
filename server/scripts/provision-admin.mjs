@@ -11,7 +11,19 @@ if (!process.env.DATABASE_URL || !email || !password || password.length < 12) {
 const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL }) });
 try {
   const passwordHash = await hash(password);
-  await prisma.user.upsert({ where: { email }, create: { email, passwordHash, role: UserRole.ADMIN }, update: { passwordHash, role: UserRole.ADMIN } });
+  const changedAt = new Date();
+  await prisma.user.upsert({
+    where: { email },
+    create: { email, passwordHash, role: UserRole.ADMIN },
+    update: {
+      passwordHash,
+      role: UserRole.ADMIN,
+      passwordChangedAt: changedAt,
+      sessionVersion: { increment: 1 },
+      webSessions: { deleteMany: {} },
+      refreshTokens: { updateMany: { where: { revokedAt: null }, data: { revokedAt: changedAt } } },
+    },
+  });
   console.info('Admin account provisioned.');
 } finally {
   await prisma.$disconnect();

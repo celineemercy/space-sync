@@ -5,6 +5,7 @@ import { AppButton } from "@/components/ui/app-button";
 import { ErrorState, LoadingState } from "@/components/ui/async-state";
 import { OfflineBanner } from "@/components/ui/status-message";
 import { Radius, Shadows, Spacing, Typography } from "@/constants/theme";
+import { bookingError } from "@/features/reservations/booking-error";
 import { toCampusLabel } from "@/lib/date-time";
 import { useI18n } from "@/providers/language-provider";
 import { useTheme } from "@/providers/theme-provider";
@@ -12,24 +13,25 @@ import { useRoomSchedule } from "./schedule-queries";
 
 export function RoomScheduleSection({
   roomId,
+  campusTimeZone,
   focusedDate,
   focusedTimeRange,
   onJoinWaitlist,
   joiningWaitlist,
 }: {
   roomId: string;
-  /** YYYY-MM-DD in Asia/Jakarta when opened from a specific availability search. */
+  campusTimeZone?: string;
+  /** Campus calendar date when opened from a specific availability search. */
   focusedDate?: string;
-  /** Optional formatted time range label, e.g. "09:00–11:00 WIB". */
   focusedTimeRange?: string;
   onJoinWaitlist?: (startsAt: string, endsAt: string) => void;
   joiningWaitlist?: boolean;
 }) {
   const { colors } = useTheme();
-  const { t } = useI18n();
-  const query = useRoomSchedule(roomId, focusedDate);
+  const { t, language } = useI18n();
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
   const [now, setNow] = useState(Date.now);
+  const query = useRoomSchedule(roomId, focusedDate, campusTimeZone, now);
 
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 60_000);
@@ -49,7 +51,7 @@ export function RoomScheduleSection({
 
   const weekdayShort = (date: string) => {
     const value = new Date(`${date}T12:00:00Z`);
-    return value.toLocaleDateString("en-US", {
+    return value.toLocaleDateString(language, {
       weekday: "short",
       timeZone: "UTC",
     });
@@ -64,7 +66,7 @@ export function RoomScheduleSection({
 
   const fullDay = (date: string) => {
     const value = new Date(`${date}T12:00:00Z`);
-    return value.toLocaleDateString("en-US", {
+    return value.toLocaleDateString(language, {
       weekday: "long",
       month: "short",
       day: "numeric",
@@ -141,23 +143,23 @@ export function RoomScheduleSection({
                 style={[styles.eventText, { color: colors.textSecondary }]}
               >
                 {item.kind === "class"
-                  ? "Class schedule"
+                  ? t("roomScheduleClass")
                   : item.kind === "pending"
-                    ? "Pending request"
+                    ? t("roomSchedulePending")
                     : item.kind === "block"
-                      ? "Room unavailable"
+                      ? t("roomScheduleUnavailable")
                       : item.kind === "offer"
-                        ? "Waitlist hold"
-                        : "Confirmed reservation"}{" "}
-                · {toCampusLabel(item.startsAt, timeZone)} –{" "}
-                {toCampusLabel(item.endsAt, timeZone)}
+                        ? t("roomScheduleWaitlist")
+                        : t("roomScheduleReservation")}{" "}
+                · {toCampusLabel(item.startsAt, timeZone, language)} –{" "}
+                {toCampusLabel(item.endsAt, timeZone, language)}
               </Text>
               {onJoinWaitlist &&
               !selected.stale &&
               Date.parse(item.startsAt) > now &&
               ["reservation", "pending", "offer"].includes(item.kind) ? (
                 <AppButton
-                  label="Join waitlist"
+                  label={t("joinBookingWaitlist")}
                   variant="secondary"
                   size="sm"
                   loading={joiningWaitlist}
@@ -191,14 +193,15 @@ export function RoomScheduleSection({
           {isFocusedMode
             ? t("searchedDateSubtitle")
             : t("nextSevenDaysSubtitle")}
+          {timeZone ? ` · ${timeZone}` : ""}
         </Text>
       </View>
 
       {query.isLoading ? (
-        <LoadingState label="Loading room schedule..." />
+        <LoadingState label={t("roomScheduleLoading")} />
       ) : query.error ? (
         <ErrorState
-          error={query.error}
+          error={bookingError(query.error, t)}
           onRetry={() => void query.refetch()}
           retrying={query.isFetching}
         />
@@ -212,14 +215,14 @@ export function RoomScheduleSection({
               </Text>
               <View
                 accessible
-                accessibilityLabel={`7-day availability overview: ${days
+                accessibilityLabel={t("roomScheduleOverview", { days: days
                   .map(({ schedule }) => {
                     const count = schedule.items.filter(
                       (item) => Date.parse(item.endsAt) > now,
                     ).length;
-                    return `${shortDay(schedule.date)} ${count ? "has bookings" : "open"}`;
+                    return t(count ? "roomScheduleBusyDay" : "roomScheduleOpenDay", { day: shortDay(schedule.date) });
                   })
-                  .join(", ")}`}
+                  .join(", ") })}
                 style={[
                   styles.miniCalendar,
                   {
@@ -332,7 +335,7 @@ export function RoomScheduleSection({
                   <Pressable
                     key={schedule.date}
                     accessibilityRole="button"
-                    accessibilityLabel={`${shortDay(schedule.date)}, ${count} scheduled events`}
+                    accessibilityLabel={t("roomScheduleEventCount", { day: shortDay(schedule.date), count })}
                     accessibilityState={{ selected: active }}
                     onPress={() => setSelectedDate(schedule.date)}
                     style={[

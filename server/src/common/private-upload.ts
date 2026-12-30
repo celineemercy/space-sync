@@ -7,7 +7,10 @@ import {
   stagingDirectory,
   MAX_STAGED_FILES,
 } from '../reservations/documents.service.js';
-import { BookingUploadLimitGuard } from '../reservations/booking-upload.guard.js';
+import {
+  BookingUploadLimitGuard,
+  UploadScope,
+} from '../reservations/booking-upload.guard.js';
 import { StagingCleanupInterceptor } from '../reservations/staging-cleanup.interceptor.js';
 import { ApiException } from './api-exception.js';
 
@@ -30,8 +33,10 @@ export function PrivateUpload(
   field: string,
   maxSize = 10 * 1024 * 1024,
   allowedMimes: ReadonlySet<string> = DEFAULT_DOCUMENT_UPLOAD_MIMES,
+  scope = 'booking',
 ) {
   return applyDecorators(
+    UploadScope(scope),
     UseGuards(BookingUploadLimitGuard),
     UseInterceptors(
       StagingCleanupInterceptor,

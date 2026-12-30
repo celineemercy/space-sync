@@ -55,3 +55,20 @@ Monitor Railway API logs and metrics after rollout:
 - **Upload failures:** `booking_upload_rejected`
 - **Pending expiry & document/staging cleanup:** `reservation_maintenance_completed` (`expiredPending`, `removedDocuments`, `removedStaging`, `rssMb`)
 - **API latency & errors:** `HttpRequest` (`route`, `status`, `durationMs`) — alert on any 5xx spike or sustained memory (`rssMb`) growth.
+
+## Student registration and session rollout
+
+- Apply the Prisma migration and deploy the API while authentication endpoints are in maintenance. Replace all API replicas before restoring traffic so every replica enforces the session version and verification flow. Existing accounts can keep signing in. Existing access tokens without a version can expire naturally unless the account has already moved to a newer version.
+- Deploy the updated web app and make the updated APK available. Older clients can sign in, and their first-time registration requests receive `EMAIL_VERIFICATION_REQUIRED` with an app update message. The updated client uses `/api/v1/rooms/booking-context` for its campus date and time.
+- To enable student signup, set `ALLOWED_EMAIL_DOMAINS` to the approved campus domains, configure `REGISTRATION_SMTP_URL` and `REGISTRATION_EMAIL_FROM`, and use a dedicated random `REGISTRATION_CODE_SECRET` with at least 32 characters. Use `smtps://` for implicit TLS or `smtp://` for required STARTTLS. Keep these values in the environment secret store. Verify delivery with an approved staging mailbox before enabling production signup.
+- Track registrations completed against codes sent, SMTP delivery failures, `401` responses from `/auth/refresh`, and failures loading `/rooms/booking-context`. A rollback must preserve OTP enforcement and session-version checks. If email delivery is unavailable, remove the SMTP registration configuration to keep signup closed while account login remains available.
+
+## Ringkasan log reservasi
+
+Ekspor log layanan API dari Railway atau Docker Compose. Simpan setiap baris log dengan timestamp aslinya. Jalankan perintah berikut dari folder `server`.
+
+```sh
+node scripts/summarize-booking-logs.mjs api.log --since 2026-12-28T00:00:00+07:00 --until 2026-12-29T00:00:00+07:00
+```
+
+Gunakan `-` untuk membaca dari stdin. Rentang mencakup waktu mulai hingga sebelum waktu akhir. Ringkasan menghitung percobaan SMTP yang diterima penyedia dan yang gagal, hasil refresh Android di server, serta hasil pengajuan web dan Android. Baris HTTP `202` dari permintaan OTP tidak dihitung sebagai pengiriman. Konflik slot, validasi, batas permintaan, dan gangguan layanan dihitung terpisah. Cek `relevantRecordsWithoutTimestamp` jika total lebih kecil dari perkiraan pada rentang yang dipilih.

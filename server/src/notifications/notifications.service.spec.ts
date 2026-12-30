@@ -23,7 +23,10 @@ it('moves a device token between users under a transaction and binds it to JWT e
   expect(user.updateMany).toHaveBeenCalledWith({ where: { pushToken: token, id: { not: 'student' } }, data: { pushToken: null, pushTokenExpiresAt: null } });
   expect(user.update).toHaveBeenCalledWith({ where: { id: 'student' }, data: { pushToken: token, pushTokenExpiresAt: expiresAt } });
   await service.remove(auth, token);
-  expect(user.updateMany).toHaveBeenLastCalledWith({ where: { id: 'student', pushToken: token, pushTokenExpiresAt: expiresAt }, data: { pushToken: null, pushTokenExpiresAt: null } });
+  expect(user.updateMany).toHaveBeenLastCalledWith({ where: { id: 'student', pushToken: token, pushTokenExpiresAt: { lte: expiresAt } }, data: { pushToken: null, pushTokenExpiresAt: null } });
+  const refreshed = { ...auth, expiresAt: expiresAt.getTime() / 1000 + 3600 };
+  await service.remove(refreshed, token);
+  expect(user.updateMany).toHaveBeenLastCalledWith({ where: { id: 'student', pushToken: token, pushTokenExpiresAt: { lte: new Date(refreshed.expiresAt * 1000) } }, data: { pushToken: null, pushTokenExpiresAt: null } });
   await expect(service.register({ ...auth, expiresAt: 1 }, token)).rejects.toMatchObject({ response: { code: 'UNAUTHORIZED' } });
 });
 

@@ -32,6 +32,7 @@ model User {
   email              String        @unique
   passwordHash       String
   passwordChangedAt  DateTime?
+  sessionVersion     Int           @default(0)
   role               UserRole      @default(STUDENT)
   pushToken          String?       @unique
   pushTokenExpiresAt DateTime?
@@ -48,6 +49,18 @@ model User {
   issueUpdates       FacilityIssueUpdate[]
 
   @@index([role, email])
+}
+
+model StudentRegistrationCode {
+  email       String   @id
+  digest      String
+  attempts    Int      @default(0)
+  sentAt      DateTime
+  expiresAt   DateTime
+  windowStartedAt DateTime
+  sentCount   Int      @default(1)
+
+  @@index([windowStartedAt])
 }
 
 model WebSession {

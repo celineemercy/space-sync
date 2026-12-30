@@ -1,3 +1,5 @@
+import { checkInWindow } from '../common/booking-policy.js';
+
 type ReservationRecord = {
   id: string;
   startsAt: Date;
@@ -30,6 +32,12 @@ type ReservationRecord = {
 };
 
 export function toReservationDto(reservation: ReservationRecord) {
+  const window =
+    reservation.status === 'CONFIRMED' &&
+    !reservation.checkedInAt &&
+    !reservation.checkedOutAt
+      ? checkInWindow(reservation.startsAt, reservation.endsAt)
+      : null;
   return {
     id: reservation.id,
     startsAt: reservation.startsAt.toISOString(),
@@ -38,6 +46,14 @@ export function toReservationDto(reservation: ReservationRecord) {
     cancelledAt: reservation.cancelledAt?.toISOString() ?? null,
     checkedInAt: reservation.checkedInAt?.toISOString() ?? null,
     checkedOutAt: reservation.checkedOutAt?.toISOString() ?? null,
+    ...(window
+      ? {
+          checkInWindow: {
+            opensAt: window.opensAt.toISOString(),
+            closesAt: window.closesAt.toISOString(),
+          },
+        }
+      : {}),
     noShowAt: reservation.noShowAt?.toISOString() ?? null,
     createdAt: reservation.createdAt.toISOString(),
     decidedAt: reservation.decidedAt?.toISOString() ?? null,
@@ -48,7 +64,13 @@ export function toReservationDto(reservation: ReservationRecord) {
     purpose: reservation.purpose ?? null,
     organization: reservation.organization ?? null,
     expectedAttendees: reservation.expectedAttendees ?? null,
-    document: reservation.documentKey ? { name: reservation.documentName, mime: reservation.documentMime, size: reservation.documentSize } : null,
+    document: reservation.documentKey
+      ? {
+          name: reservation.documentName,
+          mime: reservation.documentMime,
+          size: reservation.documentSize,
+        }
+      : null,
     room: reservation.room,
   };
 }

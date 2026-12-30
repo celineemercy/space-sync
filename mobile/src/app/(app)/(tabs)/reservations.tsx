@@ -1,7 +1,7 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useInbox, useWaitlist } from "@/features/room-workflows/queries";
 import { useRouter } from "expo-router";
-import { Alert, AppState, Platform, StyleSheet, Text, View } from "react-native";
+import { Alert, Platform, StyleSheet, Text, View } from "react-native";
 import { AppButton } from "@/components/ui/app-button";
 import { AppHeader } from "@/components/ui/app-header";
 import { ErrorState, LoadingState } from "@/components/ui/async-state";
@@ -21,30 +21,19 @@ import {
   useCancelReservation,
   useReservations,
 } from "@/features/reservations/queries";
+import { useBookingContext } from "@/features/rooms/booking-context";
+import {
+  ReservationNextStep,
+  reservationStatusLabel,
+  useReservationClock,
+} from "@/features/reservations/reservation-next-step";
+import { bookingError } from "@/features/reservations/booking-error";
 import { toCampusLabel } from "@/lib/date-time";
 import { logRuntime } from "@/lib/runtime-log";
 import { useI18n } from "@/providers/language-provider";
 import { useTheme } from "@/providers/theme-provider";
 import { useToast } from "@/providers/toast-provider";
 import type { Reservation } from "@/types/domain";
-
-function statusLabel(
-  reservation: Reservation,
-  now: number,
-  t: ReturnType<typeof useI18n>["t"],
-) {
-  if (reservation.checkedOutAt) return t("statusCheckedOut");
-  if (reservation.status === "PENDING") return t("statusPending");
-  if (reservation.status === "CONFIRMED") {
-    return new Date(reservation.endsAt).getTime() <= now
-      ? t("statusCompleted")
-      : t("statusApproved");
-  }
-  if (reservation.status === "NO_SHOW") return t("statusNoShow");
-  if (reservation.status === "EXPIRED") return t("statusExpired");
-  if (reservation.status === "REJECTED") return t("statusRejected");
-  return t("statusCancelled");
-}
 
 function statusPillStyle(
   reservation: Reservation,
@@ -90,36 +79,31 @@ function statusPillStyle(
 export default function ReservationsScreen() {
   const router = useRouter();
   const { colors } = useTheme();
-  const { t } = useI18n();
+  const { t, language } = useI18n();
   const { showToast } = useToast();
   const reservationsQuery = useReservations();
+  const bookingContext = useBookingContext();
+  const timeZone = bookingContext.data;
+  const refresh = () => {
+    void reservationsQuery.refetch();
+    void bookingContext.refetch();
+  };
   const inbox = useInbox();
   const waitlist = useWaitlist();
   const cancellation = useCancelReservation();
   const [reservationToCancel, setReservationToCancel] =
     useState<Reservation | null>(null);
-  const [now, setNow] = useState(() => Date.now());
-
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 60_000);
-    (timer as unknown as { unref?: () => void }).unref?.();
-    const subscription = AppState.addEventListener("change", (state) => {
-      if (state === "active") setNow(Date.now());
-    });
-    return () => {
-      clearInterval(timer);
-      subscription.remove();
-    };
-  }, []);
-
   const reservations = reservationsQuery.data?.reservations ?? [];
+  const now = useReservationClock(reservations);
   const pending = reservations
     .filter((item) => item.status === "PENDING")
     .sort((a, b) => a.startsAt.localeCompare(b.startsAt));
   const confirmed = reservations
     .filter(
       (item) =>
-        item.status === "CONFIRMED" && !item.checkedOutAt && new Date(item.endsAt).getTime() > now,
+        item.status === "CONFIRMED" &&
+        !item.checkedOutAt &&
+        new Date(item.endsAt).getTime() > now,
     )
     .sort((a, b) => a.startsAt.localeCompare(b.startsAt));
   const rejected = reservations
@@ -129,20 +113,18 @@ export default function ReservationsScreen() {
     .filter(
       (item) =>
         ["CANCELLED", "EXPIRED", "NO_SHOW"].includes(item.status) ||
-        (item.status === "CONFIRMED" && (item.checkedOutAt || new Date(item.endsAt).getTime() <= now)),
+        (item.status === "CONFIRMED" &&
+          (item.checkedOutAt || new Date(item.endsAt).getTime() <= now)),
     )
     .sort((a, b) => b.startsAt.localeCompare(a.startsAt));
 
   const confirmCancellation = (reservation: Reservation) => {
     if (reservationsQuery.data?.stale) {
       if (Platform.OS === "web") {
-        window.alert("Reconnect before cancelling a reservation.");
+        window.alert(t("reconnectCancel"));
         return;
       }
-      Alert.alert(
-        "Connection required",
-        "Reconnect before cancelling a reservation.",
-      );
+      Alert.alert(t("connectionRequired"), t("reconnectCancel"));
       return;
     }
 
@@ -155,7 +137,7 @@ export default function ReservationsScreen() {
     try {
       await cancellation.mutateAsync(reservationToCancel.id);
       setReservationToCancel(null);
-      showToast("Reservation cancelled.");
+      showToast(t("bookingCancelled"));
     } catch {
       logRuntime("warn", "cancellation_failed");
     }
@@ -167,15 +149,17 @@ export default function ReservationsScreen() {
         title={t("bookingsTitle")}
         description={
           pending.length
-            ? `${pending.length} of 3 pending requests in review`
+            ? t("pendingCount", { count: pending.length })
             : t("bookingsDescription")
         }
       />
       <Screen
         bottomInset={false}
         contentContainerStyle={styles.content}
-        refreshing={reservationsQuery.isFetching && !reservationsQuery.isLoading}
-        onRefresh={() => void reservationsQuery.refetch()}
+        refreshing={
+          reservationsQuery.isFetching && !reservationsQuery.isLoading
+        }
+        onRefresh={refresh}
       >
         <AppButton
           label={
@@ -198,34 +182,35 @@ export default function ReservationsScreen() {
         ) : null}
         {reservationsQuery.error && reservationsQuery.data ? (
           <ErrorState
-            error={reservationsQuery.error}
+            error={bookingError(reservationsQuery.error, t)}
             retrying={reservationsQuery.isFetching}
-            onRetry={() => void reservationsQuery.refetch()}
+            onRetry={refresh}
           />
         ) : null}
         {reservationsQuery.historyError ? (
           <ErrorState
-            error={reservationsQuery.historyError}
+            error={bookingError(reservationsQuery.historyError, t)}
             retrying={reservationsQuery.isFetching}
-            onRetry={() => void reservationsQuery.refetch()}
+            onRetry={refresh}
           />
         ) : null}
         {cancellation.error ? (
-          <StatusMessage error={cancellation.error} />
+          <StatusMessage error={bookingError(cancellation.error, t)} />
         ) : null}
 
         {reservationsQuery.isLoading ? (
-          <BookingCardSkeletonList label="Loading your reservations..." />
+          <BookingCardSkeletonList label={t("loadingBookings")} />
         ) : reservationsQuery.error && !reservationsQuery.data ? (
           <ErrorState
-            error={reservationsQuery.error}
+            error={bookingError(reservationsQuery.error, t)}
             retrying={reservationsQuery.isFetching}
-            onRetry={() => void reservationsQuery.refetch()}
+            onRetry={refresh}
           />
         ) : reservations.length === 0 && reservationsQuery.historyLoading ? (
-          <LoadingState label="Loading booking history..." />
+          <LoadingState label={t("loadingHistory")} />
         ) : reservations.length === 0 &&
-          (reservationsQuery.error || reservationsQuery.historyError) ? null : reservations.length ===
+          (reservationsQuery.error ||
+            reservationsQuery.historyError) ? null : reservations.length ===
           0 ? (
           <View
             style={[
@@ -235,13 +220,13 @@ export default function ReservationsScreen() {
             ]}
           >
             <Text style={[styles.emptyTitle, { color: colors.text }]}>
-              No reservations yet
+              {t("noBookingsYet")}
             </Text>
             <Text style={[styles.empty, { color: colors.textMuted }]}>
-              Choose a time and find a room that works for you.
+              {t("noBookingsHint")}
             </Text>
             <AppButton
-              label="Find a room"
+              label={t("findRoom")}
               onPress={() => router.push("/(app)/(tabs)/search")}
             />
           </View>
@@ -249,10 +234,12 @@ export default function ReservationsScreen() {
           <>
             {pending.length ? (
               <ReservationSection
-                title="Awaiting approval"
+                title={t("pendingBookings")}
                 reservations={pending}
                 now={now}
-                empty="No requests are awaiting approval."
+                stale={Boolean(reservationsQuery.data?.stale)}
+                timeZone={timeZone}
+                onRefresh={refresh}
                 onCancel={confirmCancellation}
                 cancellingId={
                   cancellation.isPending ? cancellation.variables : undefined
@@ -261,11 +248,12 @@ export default function ReservationsScreen() {
             ) : null}
             {confirmed.length ? (
               <ReservationSection
-                title="Upcoming"
+                title={t("upcomingBookings")}
                 reservations={confirmed}
                 now={now}
                 stale={Boolean(reservationsQuery.data?.stale)}
-                empty="You do not have an active reservation yet."
+                timeZone={timeZone}
+                onRefresh={refresh}
                 onCancel={confirmCancellation}
                 cancellingId={
                   cancellation.isPending ? cancellation.variables : undefined
@@ -274,25 +262,29 @@ export default function ReservationsScreen() {
             ) : null}
             {rejected.length ? (
               <ReservationSection
-                title="Rejected"
+                title={t("rejectedBookings")}
                 reservations={rejected}
                 now={now}
-                empty="Rejected requests will appear here."
+                stale={Boolean(reservationsQuery.data?.stale)}
+                timeZone={timeZone}
+                onRefresh={refresh}
               />
             ) : null}
             {completed.length ? (
               <ReservationSection
-                title="Past bookings"
+                title={t("pastBookings")}
                 reservations={completed}
                 now={now}
-                empty="Completed and cancelled reservations will appear here."
+                stale={Boolean(reservationsQuery.data?.stale)}
+                timeZone={timeZone}
+                onRefresh={refresh}
               />
             ) : null}
           </>
         )}
         {reservationsQuery.hasMore ? (
           <AppButton
-            label="Load more history"
+            label={t("moreBookingHistory")}
             variant="secondary"
             loading={reservationsQuery.loadingMore}
             onPress={() => void reservationsQuery.loadMore()}
@@ -301,17 +293,26 @@ export default function ReservationsScreen() {
       </Screen>
       <ConfirmationDialog
         visible={Boolean(reservationToCancel)}
-        title="Cancel this reservation?"
+        title={t("cancelBookingTitle")}
         description={
           reservationToCancel
-            ? `${reservationToCancel.room.name} on ${toCampusLabel(reservationToCancel.startsAt)} will become available to other students.`
+            ? t("cancelBookingMessage", {
+                room: reservationToCancel.room.name,
+                time: timeZone
+                  ? toCampusLabel(
+                      reservationToCancel.startsAt,
+                      timeZone,
+                      language,
+                    )
+                  : t("bookingTimeUnknown"),
+              })
             : ""
         }
-        confirmLabel="Cancel reservation"
-        cancelLabel="Keep reservation"
+        confirmLabel={t("cancelBooking")}
+        cancelLabel={t("keepBooking")}
         tone="danger"
         loading={cancellation.isPending}
-        error={cancellation.error}
+        error={bookingError(cancellation.error, t)}
         onClose={() => setReservationToCancel(null)}
         onConfirm={cancelReservation}
       />
@@ -324,7 +325,8 @@ function ReservationSection({
   reservations,
   now,
   stale = false,
-  empty,
+  timeZone,
+  onRefresh,
   onCancel,
   cancellingId,
 }: {
@@ -332,32 +334,26 @@ function ReservationSection({
   reservations: Reservation[];
   now: number;
   stale?: boolean;
-  empty: string;
+  timeZone?: string;
+  onRefresh: () => void;
   onCancel?: (reservation: Reservation) => void;
   cancellingId?: string;
 }) {
   const router = useRouter();
   const { colors } = useTheme();
-  const { t } = useI18n();
+  const { t, language } = useI18n();
   return (
     <View style={styles.section}>
       <Text style={[styles.sectionTitle, { color: colors.text }]}>{title}</Text>
-      {!reservations.length ? (
-        <Text style={[styles.empty, { color: colors.textMuted }]}>{empty}</Text>
-      ) : null}
       {reservations.map((reservation) => {
         const pill = statusPillStyle(reservation, now, colors);
-        const startMs = Date.parse(reservation.startsAt);
-        const endMs = Date.parse(reservation.endsAt);
-        const graceEnd = Math.min(startMs + 15 * 60_000, endMs);
-        const needsUpcomingCheckIn =
-          Boolean(onCancel) &&
-          reservation.status === "CONFIRMED" &&
-          !reservation.checkedInAt &&
-          endMs > now &&
-          now <= graceEnd;
-        const canCheckInNow =
-          needsUpcomingCheckIn && !stale && now >= startMs - 15 * 60_000;
+        const start = timeZone
+          ? toCampusLabel(reservation.startsAt, timeZone, language)
+          : t("bookingTimeUnknown");
+        const end = timeZone
+          ? toCampusLabel(reservation.endsAt, timeZone, language)
+          : t("bookingTimeUnknown");
+        const status = reservationStatusLabel(reservation, now, t);
         return (
           <View
             key={reservation.id}
@@ -369,7 +365,12 @@ function ReservationSection({
           >
             <View
               accessible
-              accessibilityLabel={`Room ${reservation.room.code}, ${reservation.room.name}, ${toCampusLabel(reservation.startsAt)} to ${toCampusLabel(reservation.endsAt)}, ${statusLabel(reservation, now, t)}`}
+              accessibilityLabel={t("bookingCardLabel", {
+                code: reservation.room.code,
+                room: reservation.room.name,
+                time: t("bookingTimeRange", { start, end }),
+                status,
+              })}
             >
               <View style={styles.row}>
                 <View style={styles.flex}>
@@ -393,7 +394,7 @@ function ReservationSection({
                   ]}
                 >
                   <Text style={[styles.status, { color: pill.text }]}>
-                    {statusLabel(reservation, now, t)}
+                    {status}
                   </Text>
                 </View>
               </View>
@@ -409,35 +410,27 @@ function ReservationSection({
                 importantForAccessibility="no"
                 style={[styles.time, { color: colors.text }]}
               >
-                {toCampusLabel(reservation.startsAt)}
+                {start}
               </Text>
               {onCancel ? (
                 <Text
                   importantForAccessibility="no"
                   style={[styles.timeEnd, { color: colors.textSecondary }]}
                 >
-                  Until {toCampusLabel(reservation.endsAt)}
+                  {t("bookingUntil", { time: end })}
                 </Text>
               ) : null}
             </View>
-            {reservation.status === "REJECTED" ? (
-              <View
-                style={[
-                  styles.reasonBox,
-                  { backgroundColor: colors.dangerSurface },
-                ]}
-              >
-                <Text
-                  accessibilityLabel={`Rejection reason: ${reservation.rejectionReason?.trim() || "No reason provided"}`}
-                  style={[styles.reason, { color: colors.danger }]}
-                >
-                  Reason:{" "}
-                  {reservation.rejectionReason?.trim() || "No reason provided"}
-                </Text>
-              </View>
-            ) : null}
+            <ReservationNextStep
+              compact
+              reservation={reservation}
+              now={now}
+              timeZone={timeZone}
+              stale={stale}
+              onRefresh={onRefresh}
+            />
             <AppButton
-              label="View booking"
+              label={t("viewBooking")}
               variant="secondary"
               size="sm"
               onPress={() =>
@@ -447,40 +440,15 @@ function ReservationSection({
                 })
               }
             />
-            {needsUpcomingCheckIn ? (
-              <>
-                <Text
-                  style={[styles.timeEnd, { color: colors.textSecondary }]}
-                >
-                  Check in within 15 minutes of the start time to keep your
-                  booking.
-                </Text>
-                {canCheckInNow ? (
-                  <AppButton
-                    label="Check in"
-                    size="sm"
-                    onPress={() =>
-                      router.push({
-                        pathname: "/(app)/reservation/[id]",
-                        params: { id: reservation.id },
-                      })
-                    }
-                  />
-                ) : null}
-              </>
-            ) : null}
             {onCancel ? (
               <View
-                style={[
-                  styles.cardActions,
-                  { borderTopColor: colors.border },
-                ]}
+                style={[styles.cardActions, { borderTopColor: colors.border }]}
               >
                 {reservation.status === "CONFIRMED" ? (
                   <ReminderButton reservation={reservation} />
                 ) : null}
                 <AppButton
-                  label="Cancel reservation"
+                  label={t("cancelBooking")}
                   variant="danger"
                   size="sm"
                   loading={cancellingId === reservation.id}
@@ -524,12 +492,6 @@ const styles = StyleSheet.create({
   location: { ...Typography.body },
   time: { ...Typography.bodyStrong, marginTop: 4 },
   timeEnd: { ...Typography.body },
-  reasonBox: {
-    borderRadius: Radius.sm,
-    padding: Spacing.sm,
-    marginTop: 4,
-  },
-  reason: { ...Typography.caption },
   statusWrap: {
     borderWidth: 1,
     paddingHorizontal: Spacing.sm,

@@ -1,5 +1,5 @@
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { ConfirmationDialog } from "@/components/ui/confirmation-dialog";
@@ -14,67 +14,82 @@ import { Screen } from "@/components/ui/screen";
 import { OfflineBanner } from "@/components/ui/status-message";
 import { Radius, Spacing, Typography } from "@/constants/theme";
 import { useReservation } from "@/features/reservations/queries";
+import { useBookingContext } from "@/features/rooms/booking-context";
+import {
+  ReservationNextStep,
+  reservationStatusLabel,
+  useReservationClock,
+} from "@/features/reservations/reservation-next-step";
+import { bookingError } from "@/features/reservations/booking-error";
 import { ChangeList } from "@/features/booking-tools/change-list";
 import { toCampusLabel } from "@/lib/date-time";
 
 export default function ReservationDetailScreen() {
   const params = useLocalSearchParams<{ id?: string | string[] }>();
-  const id = Array.isArray(params.id) ? (params.id[0] ?? "") : (params.id ?? "");
+  const id = Array.isArray(params.id)
+    ? (params.id[0] ?? "")
+    : (params.id ?? "");
   const router = useRouter();
   const { accessToken } = useAuth();
   const { colors } = useTheme();
-  const { t } = useI18n();
+  const { t, language } = useI18n();
   const query = useReservation(id);
+  const bookingContext = useBookingContext();
+  const timeZone = bookingContext.data;
+  const refresh = () => {
+    void query.refetch();
+    void bookingContext.refetch();
+  };
+  const formatTime = (value: string) =>
+    timeZone
+      ? toCampusLabel(value, timeZone, language)
+      : t("bookingTimeUnknown");
   const client = useQueryClient();
   const [confirmCheckout, setConfirmCheckout] = useState(false);
   const checkout = useMutation({
-    mutationFn: () => apiRequest(`/reservations/${encodeURIComponent(id)}/check-out`, { method: "POST" }, accessToken),
+    mutationFn: () =>
+      apiRequest(
+        `/reservations/${encodeURIComponent(id)}/check-out`,
+        { method: "POST" },
+        accessToken,
+      ),
     onSuccess: async () => {
       setConfirmCheckout(false);
       await cancelReminder(id).catch(() => undefined);
-      await Promise.all(["reservations", "room-schedule", "availability", "waitlist"].map((key) =>
-        client.invalidateQueries({ queryKey: [key] })));
+      await Promise.all(
+        ["reservations", "room-schedule", "availability", "waitlist"].map(
+          (key) => client.invalidateQueries({ queryKey: [key] }),
+        ),
+      );
     },
   });
   const reservation = query.data?.reservation;
-  const [nowMs, setNowMs] = useState(() => Date.now());
-  useEffect(() => {
-    const timer = setInterval(() => setNowMs(Date.now()), 30_000);
-    return () => clearInterval(timer);
-  }, []);
+  const nowMs = useReservationClock(reservation ? [reservation] : []);
   const startMs = reservation ? Date.parse(reservation.startsAt) : NaN;
   const endMs = reservation ? Date.parse(reservation.endsAt) : NaN;
-  const graceEndMs = Number.isFinite(endMs)
-    ? Math.min(startMs + 15 * 60_000, endMs)
-    : startMs + 15 * 60_000;
-  const showCheckInReminder = Boolean(
-    reservation &&
-      reservation.status === "CONFIRMED" &&
-      !reservation.checkedInAt &&
-      Number.isFinite(startMs) &&
-      (!Number.isFinite(endMs) || endMs > nowMs) &&
-      nowMs <= graceEndMs,
-  );
-  const canCheckIn = Boolean(
-    showCheckInReminder &&
-      !query.data?.stale &&
-      nowMs >= startMs - 15 * 60_000 &&
-      nowMs <= graceEndMs,
-  );
 
   return (
     <Screen contentContainerStyle={styles.content}>
       {query.isLoading ? (
-        <LoadingState label="Loading reservation..." />
-      ) :
-        query.error && !query.data ? (
-        <ErrorState error={query.error} retrying={query.isFetching} onRetry={() => void query.refetch()} />
-      ) :
-        !reservation ? (
-        <Text style={[styles.message, { color: colors.text }]}>This reservation is unavailable for this account.</Text>
+        <LoadingState label={t("loadingBooking")} />
+      ) : query.error && !query.data ? (
+        <ErrorState
+          error={bookingError(query.error, t)}
+          retrying={query.isFetching}
+          onRetry={refresh}
+        />
+      ) : !reservation ? (
+        <Text style={[styles.message, { color: colors.text }]}>
+          {t("bookingUnavailable")}
+        </Text>
       ) : (
-          <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-            {query.data?.stale ? (
+        <View
+          style={[
+            styles.card,
+            { backgroundColor: colors.surface, borderColor: colors.border },
+          ]}
+        >
+          {query.data?.stale ? (
             <OfflineBanner updatedAt={query.data.updatedAt} />
           ) : null}
           {!query.data?.stale &&
@@ -92,63 +107,110 @@ export default function ReservationDetailScreen() {
               }
             />
           ) : null}
-          <ChangeList reservationId={reservation.id} />
-          <Text style={[styles.eyebrow, { color: colors.accent }]}>RESERVATION</Text>
-            <Text style={[styles.title, { color: colors.text }]}>{reservation.room.name}</Text>
-            <Text style={[styles.text, { color: colors.textSecondary }]}>Room {reservation.room.code} · {reservation.room.location}</Text>
-            <Text style={[styles.text, { color: colors.textSecondary }]}>{toCampusLabel(reservation.startsAt)} to {" "}
-            {toCampusLabel(reservation.endsAt)}</Text>
-            {reservation.purpose ? (
-            <Text style={[styles.text, { color: colors.textSecondary }]}>Purpose: {reservation.purpose}</Text>
+          <ChangeList reservationId={reservation.id} timeZone={timeZone} />
+          <Text style={[styles.eyebrow, { color: colors.accent }]}>
+            {t("bookingDetailHeading")}
+          </Text>
+          <Text style={[styles.title, { color: colors.text }]}>
+            {reservation.room.name}
+          </Text>
+          <Text style={[styles.text, { color: colors.textSecondary }]}>
+            {t("bookingRoomInfo", {
+              code: reservation.room.code,
+              location: reservation.room.location,
+            })}
+          </Text>
+          <Text style={[styles.text, { color: colors.textSecondary }]}>
+            {timeZone
+              ? t("bookingTimeRange", {
+                  start: formatTime(reservation.startsAt),
+                  end: formatTime(reservation.endsAt),
+                })
+              : t("bookingTimeUnknown")}
+          </Text>
+          {reservation.purpose ? (
+            <Text style={[styles.text, { color: colors.textSecondary }]}>
+              {t("bookingPurposeInfo", { purpose: reservation.purpose })}
+            </Text>
           ) : null}
-            {reservation.organization ? (
-            <Text style={[styles.text, { color: colors.textSecondary }]}>Organization: {reservation.organization}</Text>
+          {reservation.organization ? (
+            <Text style={[styles.text, { color: colors.textSecondary }]}>
+              {t("bookingOrganizationInfo", {
+                organization: reservation.organization,
+              })}
+            </Text>
           ) : null}
-            {reservation.expectedAttendees != null ? (
-            <Text style={[styles.text, { color: colors.textSecondary }]}>Attendees: {reservation.expectedAttendees} / {" "}
-              {reservation.room.capacity}</Text>
+          {reservation.expectedAttendees != null ? (
+            <Text style={[styles.text, { color: colors.textSecondary }]}>
+              {t("bookingAttendeesInfo", {
+                count: reservation.expectedAttendees,
+                max: reservation.room.capacity,
+              })}
+            </Text>
           ) : null}
-            <Text style={[styles.status, { color: colors.primary }]}>Status: {reservation.checkedOutAt ? "checked out" : reservation.status.toLowerCase().replace("_", " ")}</Text>
-            {reservation.checkedInAt ? (
-              <Text style={[styles.text, { color: colors.textSecondary }]}>Checked in: {toCampusLabel(reservation.checkedInAt)}</Text>
-            ) : null}
-            {reservation.checkedOutAt ? (
-              <Text style={[styles.text, { color: colors.textSecondary }]}>Checked out: {toCampusLabel(reservation.checkedOutAt)}</Text>
-            ) : null}
-            {!query.data?.stale && reservation.status === "CONFIRMED" && reservation.checkedInAt &&
-              !reservation.checkedOutAt && nowMs < endMs ? (
-              <AppButton label={t("finishUsingRoom")} onPress={() => { checkout.reset(); setConfirmCheckout(true); }} />
-            ) : null}
-            {showCheckInReminder ? (
-              <Text style={[styles.text, { color: colors.textMuted }]}>Check in from 15 minutes before until 15 minutes after the start time to keep this booking.</Text>
-            ) : null}
-            {canCheckIn ? (
-              <AppButton
-                label={t("scanQrToCheckIn")}
-                onPress={() =>
-                  router.push({
-                    pathname: "/(app)/scan",
-                    params: { reservationId: reservation.id },
-                  })
-                }
-              />
-            ) : null}
-            {reservation.status === "REJECTED" && reservation.rejectionReason ? (
-            <Text style={[styles.text, { color: colors.danger }]}>Reason: {reservation.rejectionReason}</Text>
+          <Text style={[styles.status, { color: colors.primary }]}>
+            {t("bookingStatusInfo", {
+              status: reservationStatusLabel(reservation, nowMs, t),
+            })}
+          </Text>
+          {reservation.checkedInAt ? (
+            <Text style={[styles.text, { color: colors.textSecondary }]}>
+              {t("bookingCheckedInInfo", {
+                time: formatTime(reservation.checkedInAt),
+              })}
+            </Text>
           ) : null}
-          </View>
-        )}
-      <ConfirmationDialog visible={confirmCheckout} title="Finish using this room?"
-        description="The remaining time will become available for other bookings."
-        confirmLabel="Check out" onConfirm={() => checkout.mutate()}
-        onClose={() => setConfirmCheckout(false)} loading={checkout.isPending} error={checkout.error} />
+          {reservation.checkedOutAt ? (
+            <Text style={[styles.text, { color: colors.textSecondary }]}>
+              {t("bookingCheckedOutInfo", {
+                time: formatTime(reservation.checkedOutAt),
+              })}
+            </Text>
+          ) : null}
+          {!query.data?.stale &&
+          reservation.status === "CONFIRMED" &&
+          reservation.checkedInAt &&
+          !reservation.checkedOutAt &&
+          nowMs < endMs ? (
+            <AppButton
+              label={t("finishUsingRoom")}
+              onPress={() => {
+                checkout.reset();
+                setConfirmCheckout(true);
+              }}
+            />
+          ) : null}
+          <ReservationNextStep
+            reservation={reservation}
+            now={nowMs}
+            timeZone={timeZone}
+            stale={Boolean(query.data?.stale)}
+            onRefresh={refresh}
+          />
+        </View>
+      )}
+      <ConfirmationDialog
+        visible={confirmCheckout}
+        title={t("checkoutTitle")}
+        description={t("checkoutMessage")}
+        confirmLabel={t("checkoutConfirm")}
+        onConfirm={() => checkout.mutate()}
+        onClose={() => setConfirmCheckout(false)}
+        loading={checkout.isPending}
+        error={bookingError(checkout.error, t)}
+      />
     </Screen>
   );
 }
 
 const styles = StyleSheet.create({
   content: { paddingTop: Spacing.xl },
-  card: { gap: Spacing.md, padding: Spacing.xl, borderWidth: 1, borderRadius: Radius.lg },
+  card: {
+    gap: Spacing.md,
+    padding: Spacing.xl,
+    borderWidth: 1,
+    borderRadius: Radius.lg,
+  },
   eyebrow: { ...Typography.overline },
   title: { ...Typography.headline },
   text: { ...Typography.body },

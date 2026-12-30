@@ -3,6 +3,7 @@ import type {
   SavedRoom,
   UpdateSavedRoomInput,
 } from "@/features/saved-rooms/model";
+import { decryptSavedNote, encryptSavedNote } from "@/storage/cache-crypto";
 import { getDatabase } from "@/storage/database";
 
 let initializationPromise: Promise<void> | null = null;
@@ -20,7 +21,7 @@ type SavedRoomRow = {
   updated_at: string;
 };
 
-function toModel(row: SavedRoomRow): SavedRoom {
+async function toModel(row: SavedRoomRow): Promise<SavedRoom> {
   return {
     id: row.id,
     roomId: row.room_id,
@@ -28,7 +29,7 @@ function toModel(row: SavedRoomRow): SavedRoom {
     name: row.name,
     location: row.location,
     capacity: row.capacity,
-    note: row.note,
+    note: await decryptSavedNote(row.note),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -72,7 +73,7 @@ export async function readSavedRooms(userId: string): Promise<SavedRoom[]> {
   const rows = await database.getAllAsync<SavedRoomRow>(
     "SELECT * FROM saved_rooms WHERE user_id = ? ORDER BY updated_at DESC", userId,
   );
-  return rows.map(toModel);
+  return Promise.all(rows.map(toModel));
 }
 
 export async function insertSavedRoom(userId: string, {
@@ -99,6 +100,7 @@ export async function insertSavedRoom(userId: string, {
   );
   if (existing) throw new Error("Room is already saved.");
 
+  const encryptedNote = await encryptSavedNote(savedRoom.note);
   try { await database.runAsync(
     `INSERT INTO saved_rooms
       (user_id, id, room_id, code, name, location, capacity, note, created_at, updated_at)
@@ -110,7 +112,7 @@ export async function insertSavedRoom(userId: string, {
     savedRoom.name,
     savedRoom.location,
     savedRoom.capacity,
-    savedRoom.note,
+    encryptedNote,
     savedRoom.createdAt,
     savedRoom.updatedAt,
   ); } catch (error) {
@@ -129,9 +131,10 @@ export async function updateSavedRoom(userId: string, {
   await ensureTable();
   const database = await getDatabase();
   const updatedAt = new Date().toISOString();
+  const encryptedNote = await encryptSavedNote(note);
   const result = await database.runAsync(
     "UPDATE saved_rooms SET note = ?, updated_at = ? WHERE user_id = ? AND id = ?",
-    note,
+    encryptedNote,
     updatedAt,
     userId,
     id,

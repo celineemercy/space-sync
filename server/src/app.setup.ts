@@ -51,13 +51,18 @@ export function configureApp(app: INestApplication) {
     response.setHeader('X-Request-Id', requestId);
     const startedAt = Date.now();
     response.on('finish', () => {
-      const route = request.route?.path ?? 'unmatched';
+      const path = request.path.toLowerCase().replace(/\/$/, '');
+      const knownBookingRoute = request.method === 'POST' &&
+        (path === '/api/v1/reservations' || path === '/api/v1/auth/refresh');
+      const route = knownBookingRoute ? path : request.route?.path ?? 'unmatched';
       requestLogger.log(
         JSON.stringify({
           requestId,
           method: request.method,
           route,
           status: response.statusCode,
+          timestamp: new Date().toISOString(),
+          ...(typeof response.locals.apiErrorCode === 'string' ? { code: response.locals.apiErrorCode } : {}),
           durationMs: Date.now() - startedAt,
         }),
       );

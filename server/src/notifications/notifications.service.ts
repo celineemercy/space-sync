@@ -56,7 +56,7 @@ export class NotificationsService implements OnModuleDestroy {
   async remove(user: AuthUser, token: string) {
     const expiresAt = this.expiration(user);
     try {
-      await this.prisma.user.updateMany({ where: { id: user.userId, pushToken: token, pushTokenExpiresAt: expiresAt }, data: { pushToken: null, pushTokenExpiresAt: null } });
+      await this.prisma.user.updateMany({ where: { id: user.userId, pushToken: token, pushTokenExpiresAt: { lte: expiresAt } }, data: { pushToken: null, pushTokenExpiresAt: null } });
     } catch { throw new ApiException(503, 'PUSH_REGISTRATION_FAILED', 'Unable to update notifications. Try again.'); }
     return { registered: false };
   }

@@ -78,15 +78,22 @@ async function main() {
   const passwordHash = await hash(seedPassword);
   const secondPasswordHash = await hash(`${seedPassword}-second`);
 
+  const changedAt = new Date();
+  const resetSessions = {
+    passwordChangedAt: changedAt,
+    sessionVersion: { increment: 1 },
+    webSessions: { deleteMany: {} },
+    refreshTokens: { updateMany: { where: { revokedAt: null }, data: { revokedAt: changedAt } } },
+  };
   const student = await prisma.user.upsert({
     where: { email: demoEmail },
-    update: { passwordHash, role: UserRole.STUDENT },
+    update: { ...resetSessions, passwordHash, role: UserRole.STUDENT },
     create: { id: 'user-demo-student', email: demoEmail, passwordHash, role: UserRole.STUDENT },
   });
 
   const secondStudent = await prisma.user.upsert({
     where: { email: 'second.student@example.test' },
-    update: { passwordHash: secondPasswordHash },
+    update: { ...resetSessions, passwordHash: secondPasswordHash },
     create: {
       id: 'user-demo-second',
       email: 'second.student@example.test',
@@ -98,7 +105,7 @@ async function main() {
     const adminPasswordHash = await hash(seedAdminPassword);
     await prisma.user.upsert({
       where: { email: seedAdminEmail },
-      update: { passwordHash: adminPasswordHash, role: UserRole.ADMIN },
+      update: { ...resetSessions, passwordHash: adminPasswordHash, role: UserRole.ADMIN },
       create: {
         email: seedAdminEmail,
         passwordHash: adminPasswordHash,

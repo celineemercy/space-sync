@@ -1,4 +1,4 @@
-import { reservedByWorkflow } from '../common/room-workflows.js';
+import { issueWaitlistOffers, reservedByWorkflow } from '../common/room-workflows.js';
 import { Injectable, Optional } from '@nestjs/common';
 import { CacheService } from '../redis/cache.service.js';
 import { ApiException } from '../common/api-exception.js';
@@ -164,19 +164,13 @@ export class ClassSchedulesService {
 
   async update(id: string, input: UpdateClassScheduleDto) {
     const result = await this.prisma.$transaction(async (tx) => {
-      // Serialize edits to the same class before reading omitted fields.
-      await tx.$queryRaw`SELECT "id" FROM "ClassSchedule" WHERE "id" = ${id} FOR UPDATE`;
-      const existing = await tx.classSchedule.findUnique({ where: { id } });
-      if (!existing) {
+      const initial = await tx.classSchedule.findUnique({ where: { id } });
+      if (!initial) {
         throw new ApiException(404, 'CLASS_SCHEDULE_NOT_FOUND', 'The class schedule does not exist.');
       }
-      const nextRoomId = input.roomId ?? existing.roomId;
-      const { startsAt, endsAt } = parseTimeRange(
-        input.startsAt ?? existing.startsAt.toISOString(),
-        input.endsAt ?? existing.endsAt.toISOString(),
-      );
-      // Use a consistent order when moving between rooms.
-      for (const roomId of [...new Set([existing.roomId, nextRoomId])].sort()) {
+      const targetRoomId = input.roomId ?? initial.roomId;
+      // Lock rooms in sorted order BEFORE locking the class schedule to match booking/workflow lock order.
+      for (const roomId of [...new Set([initial.roomId, targetRoomId])].sort()) {
         const locked = await tx.$queryRaw<Array<{ id: string }>>`
           SELECT "id" FROM "Room" WHERE "id" = ${roomId} FOR UPDATE
         `;
@@ -184,6 +178,19 @@ export class ClassSchedulesService {
           throw new ApiException(404, 'ROOM_NOT_FOUND', 'The requested room does not exist.');
         }
       }
+      await tx.$queryRaw`SELECT "id" FROM "ClassSchedule" WHERE "id" = ${id} FOR UPDATE`;
+      const existing = await tx.classSchedule.findUnique({ where: { id } });
+      if (!existing) {
+        throw new ApiException(404, 'CLASS_SCHEDULE_NOT_FOUND', 'The class schedule does not exist.');
+      }
+      if (existing.roomId !== initial.roomId) {
+        throw new ApiException(409, 'CLASS_SCHEDULE_CHANGED', 'The class schedule changed concurrently. Please retry.');
+      }
+      const nextRoomId = input.roomId ?? existing.roomId;
+      const { startsAt, endsAt } = parseTimeRange(
+        input.startsAt ?? existing.startsAt.toISOString(),
+        input.endsAt ?? existing.endsAt.toISOString(),
+      );
 
       const conflict = await tx.classSchedule.findFirst({
         where: {
@@ -235,18 +242,42 @@ export class ClassSchedulesService {
   }
 
   async remove(id: string) {
-    const existing = await this.prisma.classSchedule.findUnique({
-      where: { id },
-      select: { id: true },
-    });
-    if (!existing) {
-      throw new ApiException(
-        404,
-        'CLASS_SCHEDULE_NOT_FOUND',
-        'The class schedule does not exist.',
+    const runDelete = async (
+      tx: PrismaService | import('../generated/prisma/client.js').Prisma.TransactionClient,
+    ) => {
+      const existing = await tx.classSchedule.findUnique({
+        where: { id },
+        select: { id: true, roomId: true },
+      });
+      if (!existing) {
+        throw new ApiException(
+          404,
+          'CLASS_SCHEDULE_NOT_FOUND',
+          'The class schedule does not exist.',
+        );
+      }
+      if (typeof tx.$queryRaw === 'function') {
+        await tx.$queryRaw`SELECT "id" FROM "Room" WHERE "id" = ${existing.roomId} FOR UPDATE`;
+      }
+      const deleted = await tx.classSchedule.deleteMany({ where: { id } });
+      if (!deleted.count) {
+        throw new ApiException(
+          404,
+          'CLASS_SCHEDULE_NOT_FOUND',
+          'The class schedule does not exist.',
+        );
+      }
+      await issueWaitlistOffers(
+        tx as import('../generated/prisma/client.js').Prisma.TransactionClient,
+        existing.roomId,
       );
+    };
+
+    if (typeof this.prisma.$transaction === 'function') {
+      await this.prisma.$transaction((tx) => runDelete(tx));
+    } else {
+      await runDelete(this.prisma);
     }
-    await this.prisma.classSchedule.delete({ where: { id } });
     await this.cache?.bumpVersion('availability');
     return { deleted: true, id };
   }

@@ -12,6 +12,7 @@ type JwtPayload = {
   iat?: number;
   exp: number;
   jti?: string;
+  sessionVersion?: number;
 };
 
 @Injectable()
@@ -35,10 +36,20 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     }
     const user = await this.prisma.user.findUnique({
       where: { id: payload.sub },
-      select: { id: true, email: true, role: true, passwordChangedAt: true },
+      select: {
+        id: true,
+        email: true,
+        role: true,
+        passwordChangedAt: true,
+        sessionVersion: true,
+      },
     });
     if (!user) return null;
-    if (user.passwordChangedAt) {
+    if (payload.sessionVersion !== undefined) {
+      if (payload.sessionVersion !== user.sessionVersion) return null;
+    } else if (user.sessionVersion !== 0) {
+      return null;
+    } else if (user.passwordChangedAt) {
       const changedAtSec = Math.floor(user.passwordChangedAt.getTime() / 1000);
       if (typeof payload.iat !== 'number' || payload.iat < changedAtSec) {
         return null;

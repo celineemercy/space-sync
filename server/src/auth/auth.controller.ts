@@ -13,11 +13,12 @@ import {
 import { Throttle } from '@nestjs/throttler';
 import type { Request, Response } from 'express';
 import { ApiException } from '../common/api-exception.js';
+import { IpThrottleOnly } from '../common/app-throttler.guard.js';
 import { AuthService } from './auth.service.js';
 import { ChangePasswordDto } from './dto/change-password.dto.js';
 import { LoginDto } from './dto/login.dto.js';
 import { RefreshTokenDto } from './dto/refresh-token.dto.js';
-import { RegisterDto } from './dto/register.dto.js';
+import { RegisterDto, RequestRegistrationCodeDto } from './dto/register.dto.js';
 import { SetupAdminDto } from './dto/setup-admin.dto.js';
 import { JwtAuthGuard } from './jwt-auth.guard.js';
 import { CurrentUser } from './current-user.decorator.js';
@@ -43,7 +44,11 @@ export class AuthController {
   ) {}
 
   @Post('login')
-  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  @IpThrottleOnly()
+  @Throttle({
+    default: { limit: 5, ttl: 60_000 },
+    'ip-burst': { limit: 15, ttl: 60_000 },
+  })
   login(
     @Body() input: LoginDto,
     @Req() request: Request,
@@ -53,8 +58,30 @@ export class AuthController {
     return this.auth.login(input, request.ip);
   }
 
+  @Post('register/request-code')
+  @HttpCode(202)
+  @IpThrottleOnly()
+  @Throttle({
+    default: { limit: 5, ttl: 60_000 },
+    'ip-burst': { limit: 10, ttl: 60_000 },
+  })
+  requestRegistrationCode(
+    @Body() input: RequestRegistrationCodeDto,
+    @Req() request: Request,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    this.setNoStore(response);
+    if (request.get('Origin') !== undefined || request.get('Cookie'))
+      this.assertTrustedOrigin(request);
+    return this.auth.requestStudentCode(input.email);
+  }
+
   @Post('register')
-  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  @IpThrottleOnly()
+  @Throttle({
+    default: { limit: 5, ttl: 60_000 },
+    'ip-burst': { limit: 15, ttl: 60_000 },
+  })
   register(
     @Body() input: RegisterDto,
     @Res({ passthrough: true }) response: Response,
@@ -64,6 +91,7 @@ export class AuthController {
   }
 
   @Get('admin-setup/status')
+  @IpThrottleOnly()
   @Throttle({ default: { limit: 30, ttl: 60_000 } })
   adminSetupStatus(@Res({ passthrough: true }) response: Response) {
     this.setNoStore(response);
@@ -71,7 +99,11 @@ export class AuthController {
   }
 
   @Post('admin-setup')
-  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  @IpThrottleOnly()
+  @Throttle({
+    default: { limit: 5, ttl: 60_000 },
+    'ip-burst': { limit: 15, ttl: 60_000 },
+  })
   setupAdmin(
     @Body() input: SetupAdminDto,
     @Req() request: Request,
@@ -83,6 +115,7 @@ export class AuthController {
 
   @Post('refresh')
   @HttpCode(200)
+  @IpThrottleOnly()
   @Throttle({ default: { limit: 20, ttl: 60_000 } })
   refresh(
     @Body() input: RefreshTokenDto,
@@ -118,7 +151,11 @@ export class AuthController {
 
   @Post('web/login')
   @HttpCode(200)
-  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  @IpThrottleOnly()
+  @Throttle({
+    default: { limit: 5, ttl: 60_000 },
+    'ip-burst': { limit: 15, ttl: 60_000 },
+  })
   async webLogin(
     @Body() input: LoginDto,
     @Req() request: Request,
@@ -160,7 +197,11 @@ export class AuthController {
   }
 
   @Post('web/register')
-  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  @IpThrottleOnly()
+  @Throttle({
+    default: { limit: 5, ttl: 60_000 },
+    'ip-burst': { limit: 15, ttl: 60_000 },
+  })
   async webRegister(
     @Body() input: RegisterDto,
     @Req() request: Request,
@@ -202,7 +243,11 @@ export class AuthController {
   }
 
   @Post('web/admin-setup')
-  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  @IpThrottleOnly()
+  @Throttle({
+    default: { limit: 5, ttl: 60_000 },
+    'ip-burst': { limit: 15, ttl: 60_000 },
+  })
   async webSetupAdmin(
     @Body() input: SetupAdminDto,
     @Req() request: Request,

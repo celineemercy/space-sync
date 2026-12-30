@@ -84,7 +84,7 @@ export class RedisThrottlerStorage implements ThrottlerStorage, OnModuleDestroy 
       this.logger.warn(
         JSON.stringify({ event: 'rate_limiter_unavailable', name }),
       );
-      if (this.failOpenKeyPrefix && key.includes(this.failOpenKeyPrefix)) {
+      if (this.failOpenKeyPrefix && key.startsWith(this.failOpenKeyPrefix)) {
         return this.incrementFallback(`${name}:${key}`, ttl, limit);
       }
       throw new ApiException(

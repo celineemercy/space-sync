@@ -24,7 +24,10 @@ export class ApiExceptionFilter implements ExceptionFilter {
       void unlink(request.file.path).catch((error: NodeJS.ErrnoException) => {
         if (error.code !== 'ENOENT') {
           this.logger.warn(
-            JSON.stringify({ event: 'staging_cleanup_failed', code: error.code }),
+            JSON.stringify({
+              event: 'staging_cleanup_failed',
+              code: error.code,
+            }),
           );
         }
       });
@@ -97,46 +100,46 @@ export class ApiExceptionFilter implements ExceptionFilter {
     const isReservationUpload =
       request.path.endsWith('/reservations') && request.method === 'POST';
 
-    response.status(status).json(
-      structured ?? {
-        statusCode: status,
-        code:
-          status === HttpStatus.INTERNAL_SERVER_ERROR
-            ? 'INTERNAL_SERVER_ERROR'
-            : status === HttpStatus.TOO_MANY_REQUESTS
-              ? 'TOO_MANY_REQUESTS'
-              : status === HttpStatus.PAYLOAD_TOO_LARGE
-                ? isBodyTooLarge
-                  ? 'PAYLOAD_TOO_LARGE'
-                  : 'FILE_TOO_LARGE'
-                : status === HttpStatus.NOT_FOUND
-                  ? 'NOT_FOUND'
-                  : status === HttpStatus.UNAUTHORIZED
-                    ? 'UNAUTHORIZED'
-                    : status === HttpStatus.FORBIDDEN
-                      ? 'FORBIDDEN'
-                      : 'REQUEST_ERROR',
-        message:
-          status === HttpStatus.INTERNAL_SERVER_ERROR
-            ? 'An unexpected error occurred.'
-            : status === HttpStatus.TOO_MANY_REQUESTS
-              ? 'Too many requests. Please try again later.'
-              : status === HttpStatus.PAYLOAD_TOO_LARGE
-                ? isBodyTooLarge
-                  ? 'The request body is too large.'
-                  : isRoomPreviewUpload
-                    ? 'Attach one JPG, PNG, or WebP photo up to 5 MB.'
-                    : isReservationUpload
-                      ? 'Attach one file up to 10 MB.'
-                      : 'The uploaded payload is too large.'
-                : status === HttpStatus.NOT_FOUND
-                  ? 'The requested resource was not found.'
-                  : status === HttpStatus.UNAUTHORIZED
-                    ? 'Your session has expired. Please sign in again.'
-                    : status === HttpStatus.FORBIDDEN
-                      ? 'You do not have permission to perform this action.'
-                      : 'The request could not be completed.',
-      },
-    );
+    const body = structured ?? {
+      statusCode: status,
+      code:
+        status === HttpStatus.INTERNAL_SERVER_ERROR
+          ? 'INTERNAL_SERVER_ERROR'
+          : status === HttpStatus.TOO_MANY_REQUESTS
+            ? 'TOO_MANY_REQUESTS'
+            : status === HttpStatus.PAYLOAD_TOO_LARGE
+              ? isBodyTooLarge
+                ? 'PAYLOAD_TOO_LARGE'
+                : 'FILE_TOO_LARGE'
+              : status === HttpStatus.NOT_FOUND
+                ? 'NOT_FOUND'
+                : status === HttpStatus.UNAUTHORIZED
+                  ? 'UNAUTHORIZED'
+                  : status === HttpStatus.FORBIDDEN
+                    ? 'FORBIDDEN'
+                    : 'REQUEST_ERROR',
+      message:
+        status === HttpStatus.INTERNAL_SERVER_ERROR
+          ? 'An unexpected error occurred.'
+          : status === HttpStatus.TOO_MANY_REQUESTS
+            ? 'Too many requests. Please try again later.'
+            : status === HttpStatus.PAYLOAD_TOO_LARGE
+              ? isBodyTooLarge
+                ? 'The request body is too large.'
+                : isRoomPreviewUpload
+                  ? 'Attach one JPG, PNG, or WebP photo up to 5 MB.'
+                  : isReservationUpload
+                    ? 'Attach one file up to 10 MB.'
+                    : 'The uploaded payload is too large.'
+              : status === HttpStatus.NOT_FOUND
+                ? 'The requested resource was not found.'
+                : status === HttpStatus.UNAUTHORIZED
+                  ? 'Your session has expired. Please sign in again.'
+                  : status === HttpStatus.FORBIDDEN
+                    ? 'You do not have permission to perform this action.'
+                    : 'The request could not be completed.',
+    };
+    response.locals.apiErrorCode = body.code;
+    response.status(status).json(body);
   }
 }

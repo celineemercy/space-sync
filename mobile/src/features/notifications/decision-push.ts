@@ -18,6 +18,20 @@ export async function registerDecisionPush(accessToken: string, isCurrent = () =
   return token;
 }
 
+export async function getCurrentDecisionPushToken(): Promise<string | null> {
+  if (Platform.OS === "web" || Constants.executionEnvironment === ExecutionEnvironment.StoreClient) return null;
+  try {
+    const permission = await Notifications.getPermissionsAsync();
+    if (!permission.granted && permission.ios?.status !== IosAuthorizationStatus.PROVISIONAL) return null;
+    const projectId = Constants.expoConfig?.extra?.eas?.projectId ?? Constants.easConfig?.projectId;
+    if (!projectId) return null;
+    const { data: token } = await Notifications.getExpoPushTokenAsync({ projectId });
+    return token ?? null;
+  } catch {
+    return null;
+  }
+}
+
 export async function removeDecisionPush(accessToken: string, token: string): Promise<void> {
   const base = process.env.EXPO_PUBLIC_API_URL?.replace(/\/$/, "");
   if (!base) return;

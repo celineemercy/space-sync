@@ -22,6 +22,7 @@ import { clearCachedPermissionDocuments } from "@/features/admin/open-document";
 import { authRepository } from "@/features/auth/repository";
 import { clearReminders } from "@/features/reminders/reminders";
 import {
+  getCurrentDecisionPushToken,
   registerDecisionPush,
   removeDecisionPush,
   watchDecisionPushTokens,
@@ -66,7 +67,7 @@ type AuthContextValue = {
     password: string,
     expectedRole?: "STUDENT" | "ADMIN",
   ) => Promise<User>;
-  signUp: (email: string, password: string) => Promise<User>;
+  signUp: (email: string, password: string, code: string) => Promise<User>;
   setupAdmin: (
     email: string,
     password: string,
@@ -605,12 +606,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const registration = pushRegistration.current;
     if (registration) {
       await removeDecisionPush(registration.session, registration.token);
+    } else if (accessToken) {
+      const currentToken = await getCurrentDecisionPushToken?.();
+      if (currentToken) {
+        await removeDecisionPush(accessToken, currentToken);
+      }
     }
     pushRegistration.current = null;
     await setDecisionPushOptIn(user.id, false);
     pushPreferenceRead.current += 1;
     setDecisionPushEnabled(false);
-  }, [isWeb, user]);
+  }, [accessToken, isWeb, user]);
 
   const applyNativeSession = useCallback(
     async (session: {
@@ -672,14 +678,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   );
 
   const signUp = useCallback(
-    async (email: string, password: string) => {
+    async (email: string, password: string, code: string) => {
       if (isWeb) {
         return applyWebSession(
-          await authRepository.signUpWeb({ email, password }),
+          await authRepository.signUpWeb({ email, password, code }),
         );
       }
       return applyNativeSession(
-        await authRepository.signUp({ email, password }),
+        await authRepository.signUp({ email, password, code }),
       );
     },
     [applyNativeSession, applyWebSession, isWeb],

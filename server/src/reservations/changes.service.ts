@@ -1,4 +1,4 @@
-import { notify, reservedByWorkflow } from '../common/room-workflows.js';
+import { issueWaitlistOffers, notify, reservedByWorkflow } from '../common/room-workflows.js';
 import { Injectable, Logger, Optional } from '@nestjs/common';
 import { CacheService } from '../redis/cache.service.js';
 import { unlink } from 'node:fs/promises';
@@ -206,21 +206,21 @@ export class ChangesService {
         );
         saved = await this.documents.save(file!, mime);
         if (r.status === 'PENDING') {
-          return toReservationDto(
-            await tx.reservation.update({
-              where: { id },
-              data: {
-                roomId: input.roomId,
-                startsAt,
-                endsAt,
-                ...saved,
-                pendingExpiresAt: new Date(
-                  Math.min(+r.pendingExpiresAt!, +startsAt),
-                ),
-              },
-              include: reservationWithRoom,
-            }),
-          );
+          const updated = await tx.reservation.update({
+            where: { id },
+            data: {
+              roomId: input.roomId,
+              startsAt,
+              endsAt,
+              ...saved,
+              pendingExpiresAt: new Date(
+                Math.min(+r.pendingExpiresAt!, +startsAt),
+              ),
+            },
+            include: reservationWithRoom,
+          });
+          await issueWaitlistOffers(tx, r.roomId);
+          return { dto: toReservationDto(updated), availabilityChanged: true };
         }
         await tx.reservationChangeRequest.create({
           data: {
@@ -238,14 +238,20 @@ export class ChangesService {
             ...saved,
           },
         });
-        return toReservationDto(
-          await tx.reservation.findUniqueOrThrow({
-            where: { id },
-            include: reservationWithRoom,
-          }),
-        );
+        return {
+          dto: toReservationDto(
+            await tx.reservation.findUniqueOrThrow({
+              where: { id },
+              include: reservationWithRoom,
+            }),
+          ),
+          availabilityChanged: false,
+        };
       });
-      return result;
+      if (result.availabilityChanged) {
+        await this.cache?.bumpVersion('availability');
+      }
+      return result.dto;
     } catch (error) {
       if (saved) await this.documents.remove(saved.documentKey);
       throw error;
@@ -256,18 +262,38 @@ export class ChangesService {
 
   async list(user: AuthUser, reservationId?: string, query: ListChangesDto = {}) {
     await this.expire();
+    const scopeWhere =
+      user.role === 'ADMIN' ? {} : { reservation: { userId: user.userId } };
+    const anchor = query.cursor
+      ? await this.prisma.reservationChangeRequest.findFirst({
+          where: { id: query.cursor, ...scopeWhere },
+          select: { id: true, createdAt: true },
+        })
+      : null;
+    if (query.cursor && !anchor) {
+      throw new ApiException(
+        400,
+        'INVALID_CURSOR',
+        'Invalid change request cursor.',
+      );
+    }
     const items = await this.prisma.reservationChangeRequest.findMany({
       where: {
         ...(reservationId ? { reservationId } : {}),
         ...(query.status ? { status: query.status } : {}),
-        ...(user.role === 'ADMIN'
-          ? {}
-          : { reservation: { userId: user.userId } }),
+        ...scopeWhere,
+        ...(anchor
+          ? {
+              OR: [
+                { createdAt: { lt: anchor.createdAt } },
+                { createdAt: anchor.createdAt, id: { lt: anchor.id } },
+              ],
+            }
+          : {}),
       },
       include: changeInclude,
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       take: 31,
-      ...(query.cursor ? { cursor: { id: query.cursor }, skip: 1 } : {}),
     });
     return items.map(({ documentKey: _key, ...c }) => ({
       ...c,
@@ -361,9 +387,9 @@ export class ChangesService {
         });
       }
       if (action === 'APPROVED') {
-      await this.cache?.bumpVersion('availability');
-    }
-    if (action !== 'WITHDRAWN') {
+        await issueWaitlistOffers(tx, r.roomId);
+      }
+      if (action !== 'WITHDRAWN') {
         await notify(tx, r.userId, `CHANGE_${action}`, r.id, `change:${changeId}:${action}`);
       }
       await tx.reservationChangeRequest.update({
@@ -410,10 +436,21 @@ export class ChangesService {
         'DOCUMENT_NOT_FOUND',
         'Dokumen tidak ditemukan.',
       );
-    return {
-      ...(await this.documents.openStream(c.documentKey)),
-      mime: c.documentMime,
-      name: c.documentName,
-    };
+    try {
+      return {
+        ...(await this.documents.openStream(c.documentKey)),
+        mime: c.documentMime,
+        name: c.documentName,
+      };
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+        throw new ApiException(
+          404,
+          'DOCUMENT_NOT_FOUND',
+          'Dokumen tidak ditemukan.',
+        );
+      }
+      throw error;
+    }
   }
 }

@@ -12,6 +12,7 @@ type ApiErrorBody = {
 export type ApiRequestOptions = RequestInit & {
   skipUnauthorizedHandler?: boolean;
   allowDuringPendingLogout?: boolean;
+  hasRetriedRefresh?: boolean;
 };
 
 export class ApiClientError extends Error {
@@ -154,11 +155,17 @@ async function fetchFormDataNativeFallback(
   method: string,
   formData: FormData,
   headers: Record<string, string>,
+  signal?: AbortSignal,
 ): Promise<Response | null> {
   const extracted = extractSingleMultipartFile(formData);
   if (!extracted) return null;
+  if (signal?.aborted) {
+    const abortError = new Error("Aborted");
+    abortError.name = "AbortError";
+    throw abortError;
+  }
   const httpMethod = method === "PATCH" || method === "PUT" ? method : "POST";
-  const result = await FileSystem.uploadAsync(url, extracted.uri, {
+  const uploadPromise = FileSystem.uploadAsync(url, extracted.uri, {
     httpMethod,
     uploadType: FileSystem.FileSystemUploadType.MULTIPART,
     fieldName: extracted.fieldName,
@@ -166,6 +173,26 @@ async function fetchFormDataNativeFallback(
     parameters: extracted.parameters,
     headers,
   });
+  const result = signal
+    ? await new Promise<Awaited<typeof uploadPromise>>((resolve, reject) => {
+        const onAbort = () => {
+          const abortError = new Error("Aborted");
+          abortError.name = "AbortError";
+          reject(abortError);
+        };
+        signal.addEventListener("abort", onAbort, { once: true });
+        uploadPromise.then(
+          (value) => {
+            signal.removeEventListener("abort", onAbort);
+            resolve(value);
+          },
+          (error) => {
+            signal.removeEventListener("abort", onAbort);
+            reject(error);
+          },
+        );
+      })
+    : await uploadPromise;
   return {
     ok: result.status >= 200 && result.status < 300,
     status: result.status,
@@ -185,6 +212,7 @@ export async function apiRequest<T>(
   const {
     skipUnauthorizedHandler = false,
     allowDuringPendingLogout = false,
+    hasRetriedRefresh = false,
     ...fetchOptions
   } = options;
   const startedAt = Date.now();
@@ -257,6 +285,7 @@ export async function apiRequest<T>(
           method,
           fetchOptions.body,
           fallbackHeaders,
+          controller.signal,
         );
         if (fallbackResponse) {
           response = fallbackResponse;
@@ -292,6 +321,7 @@ export async function apiRequest<T>(
       if (
         response.status === 401 &&
         !skipUnauthorizedHandler &&
+        !hasRetriedRefresh &&
         !isWeb &&
         accessToken &&
         refreshHandler
@@ -300,7 +330,7 @@ export async function apiRequest<T>(
         if (nextToken && nextToken !== accessToken) {
           return apiRequest<T>(
             path,
-            { ...options, skipUnauthorizedHandler: true },
+            { ...options, hasRetriedRefresh: true },
             nextToken,
           );
         }

@@ -4,6 +4,7 @@ import type { AvailabilityResponse, Room } from "@/types/domain";
 
 const mockPush = jest.fn();
 const mockRefetchRooms = jest.fn();
+const mockBookingContext = { data: "Asia/Jakarta" as string | undefined, error: null as Error | null, isFetching: false, refetch: jest.fn() };
 const mockRoomsQuery: {
   data: { rooms: Room[]; stale: boolean; updatedAt: string | null } | undefined;
   error: Error | null;
@@ -60,6 +61,7 @@ jest.mock("@/features/rooms/queries", () => ({
   useRooms: () => mockRoomsQuery,
   useAvailabilitySearch: () => mockAvailability,
 }));
+jest.mock("@/features/rooms/booking-context", () => ({ useBookingContext: () => mockBookingContext }));
 jest.mock("@/components/date-time-controls", () => {
   const { Pressable, Text } =
     jest.requireActual<typeof import("react-native")>("react-native");
@@ -89,6 +91,9 @@ jest.mock("@/components/date-time-controls", () => {
 });
 
 beforeEach(() => {
+  mockBookingContext.data = "Asia/Jakarta";
+  mockBookingContext.error = null;
+  mockBookingContext.refetch.mockReset();
   mockRoomsQuery.data = {
     rooms: [campusRoom],
     stale: false,
@@ -111,6 +116,16 @@ beforeEach(() => {
 });
 
 describe("SearchScreen primary states", () => {
+  it("keeps browsing available and offers a retry when campus time fails to load", async () => {
+    mockBookingContext.data = undefined;
+    mockBookingContext.error = new Error("Campus time zone is unavailable.");
+    const screen = await render(<SearchScreen />);
+    expect(screen.getByText("Campus Room")).toBeTruthy();
+    await fireEvent.press(screen.getByLabelText("Try again"));
+    expect(mockBookingContext.refetch).toHaveBeenCalled();
+    await fireEvent.press(screen.getByLabelText("Search availability"));
+    expect(mockAvailability.mutate).not.toHaveBeenCalled();
+  });
   it("renders the initial loading state", async () => {
     mockRoomsQuery.data = undefined;
     mockRoomsQuery.isLoading = true;
@@ -135,7 +150,7 @@ describe("SearchScreen primary states", () => {
     mockRoomsQuery.error = new Error("Rooms could not be loaded.");
     const screen = await render(<SearchScreen />);
     await fireEvent.press(screen.getByLabelText("Try again"));
-    expect(screen.getByText("Rooms could not be loaded.")).toBeTruthy();
+    expect(screen.getByText("The request could not be completed. Try again.")).toBeTruthy();
     expect(mockRefetchRooms).toHaveBeenCalledTimes(1);
   });
 
@@ -197,7 +212,7 @@ describe("SearchScreen primary states", () => {
 
     mockAvailability.error = new Error("Availability could not be loaded.");
     await screen.rerender(<SearchScreen />);
-    expect(screen.getByText("Availability could not be loaded.")).toBeTruthy();
+    expect(screen.getByText("The request could not be completed. Try again.")).toBeTruthy();
     expect(screen.getAllByTestId("error-state")).toHaveLength(1);
     expect(screen.queryByText("Campus Room")).toBeNull();
     await fireEvent.press(screen.getByLabelText("Try again"));
@@ -211,7 +226,7 @@ describe("SearchScreen primary states", () => {
     await fireEvent.press(screen.getByLabelText("Search availability"));
     mockAvailability.error = new Error("offline");
     await screen.rerender(<SearchScreen />);
-    expect(screen.getByText("offline")).toBeTruthy();
+    expect(screen.getByText("The request could not be completed. Try again.")).toBeTruthy();
     await fireEvent.press(screen.getByLabelText("Try again"));
     expect(mockAvailability.mutate).toHaveBeenCalledTimes(2);
     expect(mockRefetchRooms).not.toHaveBeenCalled();

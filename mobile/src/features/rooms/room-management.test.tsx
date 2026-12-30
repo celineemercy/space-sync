@@ -1,5 +1,6 @@
 import { fireEvent, render, waitFor } from "@testing-library/react-native";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import * as DocumentPicker from "expo-document-picker";
 import { RoomCard } from "@/components/room-card";
 import RoomDetailScreen from "@/app/(app)/room/[id]";
 import AdminScreen from "@/app/(app)/admin";
@@ -10,9 +11,12 @@ import {
   updateAdminRoom,
 } from "@/features/admin/repository";
 import type { Room } from "@/types/domain";
+import { toCampusLabel } from "@/lib/date-time";
 
 const mockPush = jest.fn();
 const mockReplace = jest.fn();
+const mockReserve = jest.fn();
+const mockRoomSchedule = jest.fn<null, [unknown]>(() => null);
 let mockParams: Record<string, string> = { id: "room-1" };
 let mockUserRole: "STUDENT" | "ADMIN" = "STUDENT";
 let mockRoomData: { room: Room; stale: boolean; updatedAt: string | null };
@@ -38,9 +42,12 @@ jest.mock("@/features/rooms/queries", () => ({
     refetch: jest.fn(),
   }),
 }));
+jest.mock("@/features/rooms/booking-context", () => ({
+  useBookingContext: () => ({ data: "Asia/Makassar", error: null, isFetching: false, refetch: jest.fn() }),
+}));
 jest.mock("@/features/reservations/queries", () => ({
   useCreateReservation: () => ({
-    mutateAsync: jest.fn(),
+    mutateAsync: mockReserve,
     isPending: false,
     error: null,
     reset: jest.fn(),
@@ -51,8 +58,9 @@ jest.mock("@/features/saved-rooms/queries", () => ({
   useSaveRoom: () => ({ mutateAsync: jest.fn(), isPending: false, error: null }),
 }));
 jest.mock("@/features/rooms/room-schedule", () => ({
-  RoomScheduleSection: () => null,
+  RoomScheduleSection: (props: unknown) => mockRoomSchedule(props),
 }));
+jest.mock("expo-document-picker", () => ({ getDocumentAsync: jest.fn() }));
 jest.mock("@/features/admin/repository", () => ({
   listAdminRequests: jest.fn(),
   getAdminStats: jest.fn(),
@@ -136,6 +144,31 @@ describe("v1.3 Room preview, renovation mode, inline booking, and admin rooms ta
     const screen = await render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { gcTime: 0 }, mutations: { gcTime: 0 } } })}><RoomDetailScreen /></QueryClientProvider>);
     expect(screen.getByText("Admin preview")).toBeTruthy();
     expect(screen.queryByText("Request this room")).toBeNull();
+  });
+
+  it("keeps a Makassar slot consistent between the schedule, confirmation and reservation payload", async () => {
+    const start = new Date(Date.now() + 86_400_000);
+    start.setUTCHours(16, 15, 0, 0);
+    const end = new Date(+start + 3_600_000);
+    mockParams = { id: "room-1", startsAt: start.toISOString(), endsAt: end.toISOString() };
+    jest.mocked(DocumentPicker.getDocumentAsync).mockResolvedValueOnce({ canceled: false, assets: [
+      { uri: "file:///permission.pdf", name: "permission.pdf", mimeType: "application/pdf", lastModified: 0 },
+    ] });
+    const client = new QueryClient();
+    clients.push(client);
+    const screen = await render(<QueryClientProvider client={client}><RoomDetailScreen /></QueryClientProvider>);
+    expect(mockRoomSchedule).toHaveBeenCalledWith(expect.objectContaining({
+      focusedDate: new Date(+start + 86_400_000).toISOString().slice(0, 10),
+      focusedTimeRange: expect.stringMatching(/00[.:]15.*01[.:]15/),
+    }));
+    await fireEvent.changeText(screen.getByLabelText("Purpose *"), "Robotics workshop");
+    await fireEvent.changeText(screen.getByLabelText("Expected attendees * (max 30)"), "10");
+    await fireEvent.press(screen.getByLabelText("Attach PDF or image"));
+    await screen.findByText("permission.pdf");
+    await fireEvent.press(screen.getByLabelText("Review & submit"));
+    expect(await screen.findByText(new RegExp(`will be reserved from ${toCampusLabel(start, "Asia/Makassar")}`))).toBeTruthy();
+    await fireEvent.press(screen.getByLabelText("Submit request"));
+    expect(mockReserve).toHaveBeenCalledWith(expect.objectContaining({ startsAt: mockParams.startsAt, endsAt: mockParams.endsAt }));
   });
 
   it("lets admins switch to the Rooms tab, add rooms, and toggle renovation status", async () => {

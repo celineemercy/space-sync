@@ -148,13 +148,17 @@ export class AdminUsersService {
         }
       }
 
+      const roleChanged = existing.role !== (input.role as UserRole);
       const next = await tx.user.update({
         where: { id: targetUserId },
-        data: { role: input.role as UserRole },
+        data: {
+          role: input.role as UserRole,
+          ...(roleChanged ? { sessionVersion: { increment: 1 } } : {}),
+        },
         select: { id: true, email: true, role: true, createdAt: true },
       });
 
-      if (existing.role !== next.role) {
+      if (roleChanged) {
         await tx.webSession.deleteMany({ where: { userId: targetUserId } });
         if (tx.refreshToken) {
           await tx.refreshToken.updateMany({
@@ -203,7 +207,7 @@ export class AdminUsersService {
     await this.prisma.$transaction(async (tx) => {
       await tx.user.update({
         where: { id: targetUserId },
-        data: { passwordHash, passwordChangedAt },
+        data: { passwordHash, passwordChangedAt, sessionVersion: { increment: 1 } },
       });
       await tx.webSession.deleteMany({ where: { userId: targetUserId } });
       if (tx.refreshToken) {

@@ -8,6 +8,8 @@ import { bookingTools, type ChangeRequest } from "./repository";
 import { openPermissionDocument } from "@/features/admin/open-document";
 import { useAuth } from "@/providers/auth-provider";
 import { useTheme } from "@/providers/theme-provider";
+import { useI18n } from "@/providers/language-provider";
+import { bookingError } from "@/features/reservations/booking-error";
 import { toCampusLabel } from "@/lib/date-time";
 import { Radius, Spacing, Typography } from "@/constants/theme";
 const labels = {
@@ -17,9 +19,19 @@ const labels = {
   WITHDRAWN: "Ditarik",
   EXPIRED: "Kedaluwarsa",
 };
-export function ChangeList({ reservationId }: { reservationId?: string }) {
+const studentStatuses = {
+  PENDING: "statusPending",
+  APPROVED: "statusApproved",
+  REJECTED: "statusRejected",
+  WITHDRAWN: "bookingChangeWithdrawn",
+  EXPIRED: "statusExpired",
+} as const;
+
+export function ChangeList({ reservationId, timeZone }: { reservationId?: string; timeZone?: string }) {
   const { accessToken, user } = useAuth();
   const { colors } = useTheme();
+  const { t } = useI18n();
+  const student = Boolean(reservationId) && user?.role !== "ADMIN";
   const [pendingOnly, setPendingOnly] = useState(!reservationId);
   const query = useInfiniteQuery({
     queryKey: ["reservation-changes", user?.id, reservationId, pendingOnly],
@@ -30,31 +42,35 @@ export function ChangeList({ reservationId }: { reservationId?: string }) {
   });
   return (
     <View style={{ gap: Spacing.md }}>
-      <Text style={[Typography.title, { color: colors.text }]}>Permintaan perubahan</Text>
+      <Text style={[Typography.title, { color: colors.text }]}>{student ? t("bookingChanges") : "Permintaan perubahan"}</Text>
       {!reservationId ? <AppButton label={pendingOnly ? "Tampilkan semua riwayat" : "Tampilkan yang menunggu"} variant="secondary" onPress={() => setPendingOnly(value => !value)} /> : null}
-      {query.isLoading ? <Text style={{ color: colors.textMuted }}>Memuat perubahan...</Text> : null}
+      {query.isLoading ? <Text style={{ color: colors.textMuted }}>{student ? t("loadingBookingChanges") : "Memuat perubahan..."}</Text> : null}
       {query.error ? (
         <>
-          <StatusMessage error={query.error} />
+          <StatusMessage error={student ? bookingError(query.error, t) : query.error} />
           <AppButton
-            label="Muat ulang perubahan"
+            label={student ? t("refreshBookingChanges") : "Muat ulang perubahan"}
             onPress={() => void query.refetch()}
           />
         </>
       ) : null}
       {query.data?.pages[0].items.length === 0 ? (
-        <Text style={{ color: colors.textMuted }}>Belum ada permintaan perubahan.</Text>
+        <Text style={{ color: colors.textMuted }}>{student ? t("noBookingChanges") : "Belum ada permintaan perubahan."}</Text>
       ) : null}
       {query.data?.pages.flatMap(page => page.items).map((c) => (
-        <ChangeCard key={c.id} change={c} />
+        <ChangeCard key={c.id} change={c} student={student} timeZone={timeZone} />
       ))}
-      {query.hasNextPage ? <AppButton label="Perubahan berikutnya" loading={query.isFetchingNextPage} onPress={() => void query.fetchNextPage()} /> : null}
+      {query.hasNextPage ? <AppButton label={student ? t("moreBookingChanges") : "Perubahan berikutnya"} loading={query.isFetchingNextPage} onPress={() => void query.fetchNextPage()} /> : null}
     </View>
   );
 }
-function ChangeCard({ change: c }: { change: ChangeRequest }) {
+function ChangeCard({ change: c, student, timeZone }: { change: ChangeRequest; student: boolean; timeZone?: string }) {
   const { accessToken, user } = useAuth();
   const { colors } = useTheme();
+  const { t, language } = useI18n();
+  const bookingRange = (start: string, end: string) => timeZone
+    ? t("bookingTimeRange", { start: toCampusLabel(start, timeZone, language), end: toCampusLabel(end, timeZone, language) })
+    : t("bookingTimeUnknown");
   const client = useQueryClient();
   const [reason, setReason] = useState("");
   const [error, setError] = useState<Error | null>(null);
@@ -81,18 +97,18 @@ function ChangeCard({ change: c }: { change: ChangeRequest }) {
         padding: Spacing.md,
       }}
     >
-      <Text style={[Typography.bodyStrong, { color: colors.text }]}>{labels[c.status]}</Text>
+      <Text style={[Typography.bodyStrong, { color: colors.text }]}>{student ? t(studentStatuses[c.status]) : labels[c.status]}</Text>
       <Text style={{ ...Typography.body, color: colors.textSecondary }}>
-        Semula: {c.originalRoomCode} · {toCampusLabel(c.originalStartsAt)} –{" "}
-        {toCampusLabel(c.originalEndsAt)}
+        {student ? t("originalBooking", { room: c.originalRoomCode, time: bookingRange(c.originalStartsAt, c.originalEndsAt) }) :
+          `Semula: ${c.originalRoomCode} · ${toCampusLabel(c.originalStartsAt)} – ${toCampusLabel(c.originalEndsAt)}`}
       </Text>
       <Text style={{ ...Typography.body, color: colors.textSecondary }}>
-        Usulan: {c.room.code} · {toCampusLabel(c.startsAt)} –{" "}
-        {toCampusLabel(c.endsAt)}
+        {student ? t("proposedBooking", { room: c.room.code, time: bookingRange(c.startsAt, c.endsAt) }) :
+          `Usulan: ${c.room.code} · ${toCampusLabel(c.startsAt)} – ${toCampusLabel(c.endsAt)}`}
       </Text>
-      {c.rejectionReason ? <Text style={{ ...Typography.body, color: colors.danger }}>Alasan: {c.rejectionReason}</Text> : null}
+      {c.rejectionReason ? <Text style={{ ...Typography.body, color: colors.danger }}>{student ? t("rejectedReasonDisplay", { reason: c.rejectionReason }) : `Alasan: ${c.rejectionReason}`}</Text> : null}
       <AppButton
-        label="Buka dokumen izin baru"
+        label={student ? t("openNewBookingDocument") : "Buka dokumen izin baru"}
         variant="secondary"
         onPress={() => {
           setError(null);
@@ -129,7 +145,7 @@ function ChangeCard({ change: c }: { change: ChangeRequest }) {
           </>
         ) : (
           <AppButton
-            label="Tarik permintaan perubahan"
+            label={t("withdrawBookingChange")}
             variant="secondary"
             loading={mutation.isPending}
             onPress={() => mutation.mutate("withdraw")}
@@ -137,7 +153,7 @@ function ChangeCard({ change: c }: { change: ChangeRequest }) {
         )
       ) : null}
       {mutation.error || error ? (
-        <StatusMessage error={mutation.error ?? error!} />
+        <StatusMessage error={student ? bookingError(mutation.error ?? error, t) : mutation.error ?? error} />
       ) : null}
     </View>
   );

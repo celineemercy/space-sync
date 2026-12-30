@@ -14,10 +14,12 @@ import {
   writeFile,
 } from 'node:fs/promises';
 import { extname, join, resolve, sep } from 'node:path';
+import sharp from 'sharp';
 import { ApiException } from '../common/api-exception.js';
 
 export const MAX_DOCUMENT_SIZE = 10 * 1024 * 1024;
 export const MAX_STAGED_FILES = 50;
+const MAX_DOCUMENT_IMAGE_PIXELS = 25_000_000;
 const STALE_STAGING_MS = 15 * 60 * 1000;
 
 const ALLOWED_MIMES = new Set(['application/pdf', 'image/jpeg', 'image/png']);
@@ -226,12 +228,58 @@ export class DocumentsService implements OnModuleInit {
 
   async save(file: Express.Multer.File, prevalidatedMime?: string) {
     const mime = prevalidatedMime ?? (await this.validate(file));
-    const verifiedSize = file.buffer
-      ? file.buffer.length
-      : (await stat(file.path)).size;
     const key = randomUUID();
     const destination = this.resolveKeyPath(key);
     await mkdir(this.directory, { recursive: true, mode: 0o700 });
+
+    if (mime === 'image/jpeg' || mime === 'image/png') {
+      let sanitized: Buffer;
+      try {
+        const source = file.path ?? file.buffer;
+        const pipeline = sharp(source, {
+          failOn: 'error',
+          limitInputPixels: MAX_DOCUMENT_IMAGE_PIXELS,
+        }).rotate();
+        sanitized =
+          mime === 'image/jpeg'
+            ? await pipeline.jpeg({ quality: 88 }).toBuffer()
+            : await pipeline.png().toBuffer();
+      } catch {
+        throw new ApiException(
+          400,
+          'INVALID_DOCUMENT',
+          'The attached image is incomplete or cannot be processed.',
+        );
+      }
+      if (!sanitized.length || sanitized.length > MAX_DOCUMENT_SIZE) {
+        throw new ApiException(
+          400,
+          'INVALID_DOCUMENT',
+          'Attach one file up to 10 MB.',
+        );
+      }
+      const tempDestination = `${destination}.tmp-${randomUUID()}`;
+      try {
+        await writeFile(tempDestination, sanitized, { flag: 'wx', mode: 0o600 });
+        await rename(tempDestination, destination);
+      } catch (error) {
+        await unlink(tempDestination).catch(() => undefined);
+        throw error;
+      }
+      if (file.path) {
+        await unlink(file.path).catch(() => undefined);
+      }
+      return {
+        documentKey: key,
+        documentName: sanitizeDocumentName(file.originalname, mime),
+        documentMime: mime,
+        documentSize: sanitized.length,
+      };
+    }
+
+    const verifiedSize = file.buffer
+      ? file.buffer.length
+      : (await stat(file.path)).size;
     if (file.path) {
       try {
         await rename(file.path, destination);

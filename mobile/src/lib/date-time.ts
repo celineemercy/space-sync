@@ -1,9 +1,14 @@
-const CAMPUS_TIME_ZONE = "Asia/Jakarta";
+import { Temporal } from "@js-temporal/polyfill";
 
-export function toCampusLabel(value: string | Date, timeZone = CAMPUS_TIME_ZONE): string {
+const CAMPUS_TIME_ZONE = "Asia/Jakarta";
+export function toCampusLabel(
+  value: string | Date,
+  timeZone = CAMPUS_TIME_ZONE,
+  locale = "en-ID",
+): string {
   const date = typeof value === "string" ? new Date(value) : value;
   if (!Number.isFinite(date.getTime())) return "Invalid date";
-  return new Intl.DateTimeFormat("en-ID", {
+  return new Intl.DateTimeFormat(locale === "en" ? "en-ID" : locale, {
     dateStyle: "medium",
     timeStyle: "short",
     timeZone,
@@ -16,36 +21,86 @@ export function combineDateAndTime(date: Date, time: Date): Date {
   return result;
 }
 
-/** Interpret a picker's device-local date and time as Jakarta wall time. */
-export function toCampusInstant(localWallTime: Date): Date {
-  return new Date(Date.UTC(
-    localWallTime.getFullYear(), localWallTime.getMonth(), localWallTime.getDate(),
-    localWallTime.getHours() - 7, localWallTime.getMinutes(), 0, 0,
-  ));
+/** Interpret a picker's device-local fields in the campus time zone. */
+export function toCampusInstant(
+  localDate: Date,
+  timeZone = CAMPUS_TIME_ZONE,
+  localTime = localDate,
+): Date {
+  try {
+    const value = Temporal.ZonedDateTime.from(
+      {
+        timeZone,
+        year: localDate.getFullYear(),
+        month: localDate.getMonth() + 1,
+        day: localDate.getDate(),
+        hour: localTime.getHours(),
+        minute: localTime.getMinutes(),
+      },
+      { disambiguation: "reject" },
+    );
+    return new Date(value.epochMilliseconds);
+  } catch (error) {
+    if (!(error instanceof RangeError)) throw error;
+    return new Date(Number.NaN);
+  }
 }
 
-/** Convert a UTC instant into a device-local Date whose Y/M/D/H/m match Jakarta wall time. */
-export function fromCampusInstant(instant: Date): Date {
-  const shifted = new Date(instant.getTime() + 7 * 3_600_000);
-  return new Date(
-    shifted.getUTCFullYear(),
-    shifted.getUTCMonth(),
-    shifted.getUTCDate(),
-    shifted.getUTCHours(),
-    shifted.getUTCMinutes(),
-    0,
-    0,
-  );
+/** Convert a UTC instant into device-local fields for the date and time pickers. */
+export function fromCampusInstant(
+  instant: Date,
+  timeZone = CAMPUS_TIME_ZONE,
+): Date {
+  const wall = Temporal.Instant.fromEpochMilliseconds(
+    instant.getTime(),
+  ).toZonedDateTimeISO(timeZone);
+  return new Date(wall.year, wall.month - 1, wall.day, wall.hour, wall.minute);
 }
 
-export function campusTodayStart(now = new Date()): Date {
-  const campusNow = fromCampusInstant(now);
-  campusNow.setHours(0, 0, 0, 0);
-  return campusNow;
+export function campusPickerTime(instant: Date, timeZone: string): Date {
+  const wall = Temporal.Instant.fromEpochMilliseconds(
+    instant.getTime(),
+  ).toZonedDateTimeISO(timeZone);
+  return new Date(2000, 0, 15, wall.hour, wall.minute);
 }
 
-export function defaultSearchRange(now = new Date()) {
-  const startsAt = campusTodayStart(now);
+export function campusDateKey(instant: Date, timeZone: string): string {
+  return Temporal.Instant.fromEpochMilliseconds(instant.getTime())
+    .toZonedDateTimeISO(timeZone)
+    .toPlainDate()
+    .toString();
+}
+
+export function campusTimeRange(
+  start: Date,
+  end: Date,
+  timeZone: string,
+): string {
+  const format = new Intl.DateTimeFormat("en-ID", {
+    timeZone,
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+    timeZoneName: "short",
+  });
+  return `${format.format(start)} – ${format.format(end)}`;
+}
+
+export function campusTodayStart(
+  now = new Date(),
+  timeZone = CAMPUS_TIME_ZONE,
+): Date {
+  const wall = Temporal.Instant.fromEpochMilliseconds(
+    now.getTime(),
+  ).toZonedDateTimeISO(timeZone);
+  return new Date(wall.year, wall.month - 1, wall.day);
+}
+
+export function defaultSearchRange(
+  now = new Date(),
+  timeZone = CAMPUS_TIME_ZONE,
+) {
+  const startsAt = campusTodayStart(now, timeZone);
   startsAt.setDate(startsAt.getDate() + 1);
   startsAt.setHours(9, 0, 0, 0);
   const endsAt = new Date(startsAt);

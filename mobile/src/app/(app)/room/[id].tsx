@@ -2,7 +2,7 @@ import Ionicons from "@expo/vector-icons/Ionicons";
 import * as DocumentPicker from "expo-document-picker";
 import { Image } from "expo-image";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   FlatList,
   Modal,
@@ -27,7 +27,10 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiRequest, ApiClientError } from "@/lib/api";
 import { useWaitlist } from "@/features/room-workflows/queries";
 import { reservationDocumentMime } from "@/features/reservations/document";
+import type { TranslationKey } from "@/i18n/translations";
+import { bookingError } from "@/features/reservations/booking-error";
 import { useCreateReservation } from "@/features/reservations/queries";
+import { useBookingContext } from "@/features/rooms/booking-context";
 import { resolvePreviewImageUrl } from "@/features/rooms/model";
 import { useRoom } from "@/features/rooms/queries";
 import { RoomScheduleSection } from "@/features/rooms/room-schedule";
@@ -36,7 +39,9 @@ import {
   useSaveRoom,
 } from "@/features/saved-rooms/queries";
 import {
-  combineDateAndTime,
+  campusDateKey,
+  campusTimeRange,
+  campusPickerTime,
   defaultSearchRange,
   fromCampusInstant,
   isFutureStart,
@@ -55,21 +60,22 @@ function first(value: string | string[] | undefined): string {
   return Array.isArray(value) ? (value[0] ?? "") : (value ?? "");
 }
 
-function getBookingWindowError(start: Date, end: Date): string | null {
+function getBookingWindowError(start: Date, end: Date): TranslationKey | null {
+  if (!Number.isFinite(+start) || !Number.isFinite(+end)) return "clockChange";
   if (!isValidRange(start, end)) {
-    return "End time must be later than start time.";
+    return "invalidTimeOrder";
   }
   if (!isFutureStart(start)) {
-    return "Choose a start time in the future.";
+    return "futureStart";
   }
   if (start.getTime() > Date.now() + 30 * 86_400_000) {
-    return "Choose a date within the next 30 days.";
+    return "bookingHorizon";
   }
   if (end.getTime() - start.getTime() < 15 * 60_000) {
-    return "A reservation must last at least 15 minutes.";
+    return "shortBooking";
   }
   if (end.getTime() - start.getTime() > 8 * 3_600_000) {
-    return "A reservation can last up to eight hours.";
+    return "longBooking";
   }
   return null;
 }
@@ -99,32 +105,36 @@ export default function RoomDetailScreen() {
     },
   });
   const { colors } = useTheme();
-  const { t } = useI18n();
+  const { t, language } = useI18n();
   const { showToast } = useToast();
+  const bookingContext = useBookingContext();
+  const timeZone = bookingContext.data;
   const isAdmin = user?.role === "ADMIN";
   const roomId = first(params.id);
   const paramStartsAt = first(params.startsAt);
   const paramEndsAt = first(params.endsAt);
-  const parsedPresetStart = paramStartsAt ? new Date(paramStartsAt) : null;
-  const parsedPresetEnd = paramEndsAt ? new Date(paramEndsAt) : null;
-  const hasValidPresetWindow = Boolean(
-    parsedPresetStart &&
-      parsedPresetEnd &&
-      Number.isFinite(parsedPresetStart.getTime()) &&
-      Number.isFinite(parsedPresetEnd.getTime()),
-  );
+  const preset = useMemo(() => {
+    const start = new Date(paramStartsAt);
+    const end = new Date(paramEndsAt);
+    return isValidRange(start, end) ? { start, end } : null;
+  }, [paramStartsAt, paramEndsAt]);
 
-  const [initial] = useState(() => {
-    if (hasValidPresetWindow && parsedPresetStart && parsedPresetEnd) {
-      const wallStart = fromCampusInstant(parsedPresetStart);
-      const wallEnd = fromCampusInstant(parsedPresetEnd);
-      return { date: wallStart, startsAt: wallStart, endsAt: wallEnd };
+  const initial = useMemo(() => {
+    if (preset && timeZone) {
+      return {
+        date: fromCampusInstant(preset.start, timeZone),
+        startsAt: campusPickerTime(preset.start, timeZone),
+        endsAt: campusPickerTime(preset.end, timeZone),
+      };
     }
-    return defaultSearchRange();
-  });
-  const [date, setDate] = useState(initial.date);
-  const [startTime, setStartTime] = useState(initial.startsAt);
-  const [endTime, setEndTime] = useState(initial.endsAt);
+    return defaultSearchRange(new Date(), timeZone);
+  }, [preset, timeZone]);
+  const [dateInput, setDate] = useState<Date>();
+  const [startInput, setStartTime] = useState<Date>();
+  const [endInput, setEndTime] = useState<Date>();
+  const date = dateInput ?? initial.date;
+  const startTime = startInput ?? initial.startsAt;
+  const endTime = endInput ?? initial.endsAt;
   const [editingTime, setEditingTime] = useState(!offerId);
   const [timeError, setTimeError] = useState<string | null>(null);
 
@@ -163,13 +173,13 @@ export default function RoomDetailScreen() {
   }, [activePhotoIndex, carouselWidth, loadedGalleryCount]);
 
   const computedStart =
-    offerId && hasValidPresetWindow
-      ? new Date(paramStartsAt)
-      : toCampusInstant(combineDateAndTime(date, startTime));
+    preset && !dateInput && !startInput
+      ? preset.start
+      : toCampusInstant(date, timeZone, startTime);
   const computedEnd =
-    offerId && hasValidPresetWindow
-      ? new Date(paramEndsAt)
-      : toCampusInstant(combineDateAndTime(date, endTime));
+    preset && !dateInput && !endInput
+      ? preset.end
+      : toCampusInstant(date, timeZone, endTime);
 
   const startsAtIso = Number.isFinite(computedStart.getTime())
     ? computedStart.toISOString()
@@ -181,13 +191,12 @@ export default function RoomDetailScreen() {
   const applyDate = (nextDate: Date) => {
     setTimeError(null);
     setDate(nextDate);
-    setStartTime(combineDateAndTime(nextDate, startTime));
-    setEndTime(combineDateAndTime(nextDate, endTime));
   };
 
   const validateSelectedTime = (): boolean => {
+    if (!timeZone) return false;
     const error = getBookingWindowError(computedStart, computedEnd);
-    setTimeError(error);
+    setTimeError(error ? t(error) : null);
     return error === null;
   };
 
@@ -202,19 +211,17 @@ export default function RoomDetailScreen() {
       const selected = result.assets[0];
       try {
         if (!selected)
-          throw new Error("Choose one PDF, JPG, or PNG up to 10 MB.");
+          throw new Error(t("invalidBookingDocument"));
         const mimeType = reservationDocumentMime(selected);
         setDocument({ ...selected, mimeType });
         setDocumentError(null);
-      } catch (error) {
+      } catch {
         setDocument(null);
-        setDocumentError(
-          error instanceof Error ? error.message : "Choose a PDF, JPG, or PNG.",
-        );
+        setDocumentError(t("invalidBookingDocument"));
       }
     } catch {
       logRuntime("warn", "document_picker_failed");
-      setDocumentError("Unable to open your files. Try again.");
+      setDocumentError(t("documentPickerFailed"));
     }
   };
 
@@ -226,15 +233,15 @@ export default function RoomDetailScreen() {
     }
     try {
       reservationDocumentMime(document);
-    } catch (error) {
-      setDocumentError((error as Error).message);
+    } catch {
+      setDocumentError(t("invalidBookingDocument"));
       setDialog(null);
       return;
     }
     const trimmedPurpose = purpose.trim();
     const parsedAttendees = Number(expectedAttendees);
     if (trimmedPurpose.length < 3) {
-      setDetailsError("Enter a brief purpose (at least 3 characters).");
+      setDetailsError(t("invalidPurpose"));
       setDialog(null);
       return;
     }
@@ -244,7 +251,7 @@ export default function RoomDetailScreen() {
       (roomQuery.data?.room && parsedAttendees > roomQuery.data.room.capacity)
     ) {
       setDetailsError(
-        `Enter expected attendees between 1 and ${roomQuery.data?.room?.capacity ?? 1000}.`,
+        t("invalidAttendees", { max: roomQuery.data?.room.capacity ?? 1000 }),
       );
       setDialog(null);
       return;
@@ -283,7 +290,7 @@ export default function RoomDetailScreen() {
   if (roomQuery.isLoading) {
     return (
       <Screen scroll={false} style={styles.center}>
-        <LoadingState label="Loading room details..." />
+        <LoadingState label={t("roomDetailsLoading")} />
       </Screen>
     );
   }
@@ -292,11 +299,12 @@ export default function RoomDetailScreen() {
       <Screen>
         {roomQuery.error ? (
           <ErrorState
-            error={roomQuery.error}
+            error={bookingError(roomQuery.error, t)}
             retrying={roomQuery.isFetching}
             onRetry={() => void roomQuery.refetch()}
           />
-        ) : null}
+        ) : <Text>{t("unavailableRoom")}</Text>}
+        {!isAdmin ? <AppButton label={t("searchRoomsAction")} variant="secondary" onPress={() => router.replace("/(app)/(tabs)/search")} /> : null}
       </Screen>
     );
   }
@@ -418,8 +426,8 @@ export default function RoomDetailScreen() {
                     accessibilityRole="button"
                     accessibilityLabel={
                       index === 0
-                        ? `Preview photo of ${room.name}`
-                        : `Photo ${index + 1} of ${room.name}`
+                        ? t("roomPhotoPreview", { room: room.name })
+                        : t("roomPhoto", { number: index + 1, room: room.name })
                     }
                     onPress={() => {
                       setActivePhotoIndex(index);
@@ -459,7 +467,7 @@ export default function RoomDetailScreen() {
                     <Pressable
                       key={photo.id}
                       accessibilityRole="button"
-                      accessibilityLabel={`View photo ${index + 1}`}
+                      accessibilityLabel={t("viewRoomPhoto", { number: index + 1 })}
                       onPress={() => jumpToPhoto(index)}
                       style={[
                         styles.dot,
@@ -484,13 +492,13 @@ export default function RoomDetailScreen() {
                     {room.code}
                   </Text>
                 </View>
-                <RoomStatusBadge status={roomStatus} />
+                <RoomStatusBadge status={roomStatus} label={t(roomStatus === "MAINTENANCE" ? "roomRenovationBadge" : roomStatus === "DISABLED" ? "roomDisabledBadge" : "roomActiveBadge")} />
               </View>
               {!isAdmin ? (
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel={
-                    isSaved ? "Saved room bookmark" : "Bookmark room"
+                    isSaved ? t("roomBookmarked") : t("bookmarkRoom")
                   }
                   disabled={savedRooms.isLoading || saveRoom.isPending}
                   onPress={() => void saveLocally()}
@@ -534,7 +542,7 @@ export default function RoomDetailScreen() {
                 color={colors.textMuted}
               />
               <Text style={[styles.location, { color: colors.textSecondary }]}>
-                {room.capacity} seats
+                {t("roomSeats", { count: room.capacity })}
               </Text>
             </View>
           </View>
@@ -542,23 +550,22 @@ export default function RoomDetailScreen() {
 
         <RoomScheduleSection
           roomId={roomId}
+          campusTimeZone={timeZone}
           focusedDate={
-            hasValidPresetWindow && startsAtIso
-              ? new Date(Date.parse(startsAtIso) + 7 * 3_600_000)
-                  .toISOString()
-                  .slice(0, 10)
+            timeZone && preset && startsAtIso
+              ? campusDateKey(computedStart, timeZone)
               : undefined
           }
           focusedTimeRange={
-            hasValidPresetWindow && startsAtIso && endsAtIso
-              ? `${new Date(Date.parse(startsAtIso) + 7 * 3_600_000).toISOString().slice(11, 16)}–${new Date(Date.parse(endsAtIso) + 7 * 3_600_000).toISOString().slice(11, 16)} WIB`
+            timeZone && preset && startsAtIso && endsAtIso
+              ? campusTimeRange(computedStart, computedEnd, timeZone)
               : undefined
           }
-          onJoinWaitlist={!isAdmin && waitlist.data?.enabled && !offerId
+          onJoinWaitlist={timeZone && !isAdmin && waitlist.data?.enabled && !offerId
             ? (startsAt, endsAt) => join.mutate({ roomId, startsAt, endsAt }) : undefined}
           joiningWaitlist={join.isPending}
         />
-        {join.error ? <StatusMessage error={join.error} /> : null}
+        {join.error ? <StatusMessage error={bookingError(join.error, t)} /> : null}
 
         {isAdmin ? (
           <View
@@ -628,17 +635,23 @@ export default function RoomDetailScreen() {
                 ]}
               >
                 {roomStatus === "MAINTENANCE"
-                  ? "Room under renovation"
-                  : "Room temporarily disabled"}
+                  ? t("roomRenovation")
+                  : t("roomDisabled")}
               </Text>
             </View>
             <Text
               style={[styles.unavailableBody, { color: colors.textSecondary }]}
             >
               {room.statusNote?.trim() ||
-                "This room cannot be requested right now. Check back later or choose another campus room."}
+                t("roomUnavailableHint")}
             </Text>
+            <AppButton label={t("searchRoomsAction")} variant="secondary" onPress={() => router.replace("/(app)/(tabs)/search")} />
           </View>
+        ) : !timeZone ? (
+          bookingContext.error ? <ErrorState error={new Error(t("campusTimeUnavailable"))} retrying={bookingContext.isFetching} onRetry={() => void bookingContext.refetch()} />
+            : <LoadingState label={t("loadingCampusTime")} />
+        ) : offerId && !preset ? (
+          <StatusMessage error={new Error(t("invalidWaitlistSlot"))} />
         ) : (
           <View
             style={[
@@ -665,10 +678,11 @@ export default function RoomDetailScreen() {
             </Text>
 
             <Text style={[styles.stepLabel, { color: colors.primary }]}>
-              1 · Booking time
+              {t("bookingTimeStep")}
             </Text>
             {editingTime ? (
               <DateTimeControls
+                timeZone={timeZone}
                 date={date}
                 startsAt={startTime}
                 endsAt={endTime}
@@ -694,21 +708,21 @@ export default function RoomDetailScreen() {
                 ]}
               >
                 <Text style={[styles.timeValue, { color: colors.text }]}>
-                  {toCampusLabel(startsAtIso)}
+                  {toCampusLabel(startsAtIso, timeZone, language)}
                 </Text>
                 <Text style={[styles.to, { color: colors.textSecondary }]}>
-                  to {toCampusLabel(endsAtIso)}
+                  {t("bookingUntil", { time: toCampusLabel(endsAtIso, timeZone, language) })}
                 </Text>
               </View>
             )}
             {timeError ? <StatusMessage error={new Error(timeError)} /> : null}
 
             <Text style={[styles.stepLabel, { color: colors.primary }]}>
-              2 · Booking details
+              {t("bookingDetailsStep")}
             </Text>
             <FormField
-              label="Purpose *"
-              placeholder="e.g., Robotics club weekly workshop"
+              label={t("bookingPurpose")}
+              placeholder={t("bookingPurposePlaceholder")}
               value={purpose}
               onChangeText={(value) => {
                 setDetailsError(null);
@@ -717,14 +731,14 @@ export default function RoomDetailScreen() {
               maxLength={200}
             />
             <FormField
-              label="Organization / Group (optional)"
-              placeholder="e.g., Informatics Student Association"
+              label={t("bookingOrganization")}
+              placeholder={t("bookingOrganizationPlaceholder")}
               value={organization}
               onChangeText={setOrganization}
               maxLength={120}
             />
             <FormField
-              label={`Expected attendees * (max ${room.capacity})`}
+              label={t("bookingAttendees", { max: room.capacity })}
               placeholder={`1–${room.capacity}`}
               keyboardType="number-pad"
               value={expectedAttendees}
@@ -738,7 +752,7 @@ export default function RoomDetailScreen() {
             ) : null}
 
             <Text style={[styles.stepLabel, { color: colors.primary }]}>
-              3 · Permission document (required)
+              {t("bookingDocumentStep")}
             </Text>
             <AppButton
               label={document ? t("changeDocument") : t("attachDocument")}
@@ -774,11 +788,11 @@ export default function RoomDetailScreen() {
             ) : null}
             {!offerId && waitlist.data?.enabled && reservation.error instanceof ApiClientError &&
               reservation.error.code === "RESERVATION_CONFLICT" ? (
-                <AppButton label="Join waitlist" variant="secondary" loading={join.isPending}
+                <AppButton label={t("joinBookingWaitlist")} variant="secondary" loading={join.isPending}
                   onPress={() => join.mutate({ roomId, startsAt: startsAtIso, endsAt: endsAtIso })} />
               ) : null}
             {reservation.error ? (
-              <StatusMessage error={reservation.error} />
+              <StatusMessage error={bookingError(reservation.error, t)} />
             ) : null}
 
             <AppButton
@@ -796,7 +810,7 @@ export default function RoomDetailScreen() {
                   parsedAttendees > room.capacity
                 ) {
                   setDetailsError(
-                    `Enter expected attendees between 1 and ${room.capacity}.`,
+                    t("invalidAttendees", { max: room.capacity }),
                   );
                   return;
                 }
@@ -820,6 +834,7 @@ export default function RoomDetailScreen() {
             ) : null}
             {reservation.error && startsAtIso && endsAtIso ? (
               <Alternatives
+                  timeZone={timeZone}
                 input={{
                   roomId: room.id,
                   startsAt: startsAtIso,
@@ -852,7 +867,7 @@ export default function RoomDetailScreen() {
             {t("aboutRoom")}
           </Text>
           <Text style={[styles.description, { color: colors.textSecondary }]}>
-            {room.description ?? "No description is available."}
+            {room.description ?? t("noRoomDescription")}
           </Text>
           <Text style={[styles.label, { color: colors.textMuted }]}>
             {t("facilities")}
@@ -860,7 +875,7 @@ export default function RoomDetailScreen() {
           <View
             style={styles.chips}
             accessible
-            accessibilityLabel={`Facilities: ${room.facilities.map((facility) => facility.name).join(", ") || "none"}`}
+            accessibilityLabel={t("roomFacilitiesLabel", { facilities: room.facilities.map((facility) => facility.name).join(", ") || t("noRoomFacilities") })}
           >
             {room.facilities.length ? (
               room.facilities.map((facility) => (
@@ -885,9 +900,9 @@ export default function RoomDetailScreen() {
           </View>
           <View style={[styles.saveRow, { borderTopColor: colors.border }]}>
             {savedRooms.error ? (
-              <StatusMessage error={savedRooms.error} />
+              <StatusMessage error={bookingError(savedRooms.error, t)} />
             ) : null}
-            {saveRoom.error ? <StatusMessage error={saveRoom.error} /> : null}
+            {saveRoom.error ? <StatusMessage error={bookingError(saveRoom.error, t)} /> : null}
             <AppButton
               disabled={savedRooms.isLoading}
               label={isSaved ? t("viewSavedRooms") : t("saveRoom")}
@@ -915,20 +930,20 @@ export default function RoomDetailScreen() {
 
       <ConfirmationDialog
         visible={dialog !== null}
-        title={dialog === "success" ? "Request submitted" : "Request this room?"}
+        title={dialog === "success" ? t("bookingSubmitted") : t("submitBookingTitle")}
         description={
           dialog === "success"
-            ? `${room.name} is waiting for admin approval. The time slot is held while your request is pending.`
+            ? t("bookingSubmittedMessage", { room: room.name })
             : startsAtIso && endsAtIso
-              ? `${room.name} will be reserved from ${toCampusLabel(startsAtIso)} until ${toCampusLabel(endsAtIso)}.`
-              : "Choose a valid time before reserving."
+              ? t("submitBookingMessage", { room: room.name, start: toCampusLabel(startsAtIso, timeZone, language), end: toCampusLabel(endsAtIso, timeZone, language) })
+              : t("invalidBookingConfirmation")
         }
         confirmLabel={
-          dialog === "success" ? "View requests" : "Submit request"
+          dialog === "success" ? t("viewBookingRequests") : t("submitBookingRequest")
         }
-        cancelLabel={dialog === "success" ? "Stay here" : "Review details"}
+        cancelLabel={dialog === "success" ? t("stayOnBooking") : t("reviewBookingDetails")}
         loading={reservation.isPending}
-        error={dialog === "success" ? null : reservation.error}
+        error={dialog === "success" ? null : bookingError(reservation.error, t)}
         onClose={() => {
           setDialog(null);
         }}
@@ -955,7 +970,7 @@ export default function RoomDetailScreen() {
             </Text>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Close photo preview"
+              accessibilityLabel={t("closeRoomPhoto")}
               onPress={() => setLightboxVisible(false)}
               style={styles.lightboxClose}
             >
@@ -976,7 +991,7 @@ export default function RoomDetailScreen() {
             <View style={styles.lightboxControls}>
               <AppButton
                 label="Previous"
-                accessibilityLabel="Previous photo"
+                accessibilityLabel={t("previousRoomPhoto")}
                 variant="secondary"
                 size="sm"
                 disabled={safePhotoIndex === 0}
@@ -985,7 +1000,7 @@ export default function RoomDetailScreen() {
               />
               <AppButton
                 label="Next"
-                accessibilityLabel="Next photo"
+                accessibilityLabel={t("nextRoomPhoto")}
                 variant="secondary"
                 size="sm"
                 disabled={safePhotoIndex >= galleryPhotos.length - 1}

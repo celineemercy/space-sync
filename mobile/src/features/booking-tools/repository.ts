@@ -76,7 +76,7 @@ export const bookingTools = {
     if (input.minCapacity) query.set("minCapacity", String(input.minCapacity));
     if (input.facilityIds?.length)
       query.set("facilityIds", input.facilityIds.join(","));
-    return apiRequest<{ suggestions: Suggestion[] }>(
+    return apiRequest<{ suggestions: Suggestion[]; timeZone?: string }>(
       `/rooms/alternatives?${query}`,
       {},
       token,

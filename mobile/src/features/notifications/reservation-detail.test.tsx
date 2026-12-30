@@ -14,6 +14,7 @@ let mockId = "mine";
 let mockReservations: Reservation[] = [ownReservation];
 
 jest.mock("@/features/booking-tools/change-list", () => ({ ChangeList: () => null }));
+jest.mock("@/features/rooms/booking-context", () => ({ useBookingContext: () => ({ data: "Asia/Jakarta", refetch: jest.fn() }) }));
 jest.mock("expo-router", () => ({
   useLocalSearchParams: () => ({ id: mockId }),
   useRouter: () => ({ push: mockPush, replace: jest.fn() }),
@@ -25,7 +26,7 @@ beforeEach(() => { mockId = "mine"; mockReservations = [ownReservation]; });
 it("shows the matching reservation and its decision", async () => {
   const screen = await render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { gcTime: 0 }, mutations: { gcTime: 0 } } })}><ReservationDetailScreen /></QueryClientProvider>);
   expect(screen.getByText("Study Room")).toBeTruthy();
-  expect(screen.getByText("Status: rejected")).toBeTruthy();
+  expect(screen.getByText("Status: Rejected")).toBeTruthy();
   expect(screen.getByText("Reason: Document is incomplete.")).toBeTruthy();
 });
 
@@ -37,14 +38,20 @@ it("does not expose a reservation missing from the signed-in account", async () 
 });
 
 it("opens the scanner for an eligible confirmed booking", async () => {
-  mockReservations = [{ ...ownReservation, status: "CONFIRMED", startsAt: new Date(Date.now() + 5 * 60_000).toISOString() }];
+  const now = Date.now();
+  mockReservations = [{ ...ownReservation, status: "CONFIRMED", checkInWindow: {
+    opensAt: new Date(now - 60_000).toISOString(), closesAt: new Date(now + 60_000).toISOString(),
+  } }];
   const screen = await render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { gcTime: 0 }, mutations: { gcTime: 0 } } })}><ReservationDetailScreen /></QueryClientProvider>);
   await fireEvent.press(screen.getByLabelText("Scan QR to check in"));
   expect(mockPush).toHaveBeenCalledWith({ pathname: "/(app)/scan", params: { reservationId: "mine" } });
 });
 
 it.each([-16, 16])("hides check-in when the start is %s minutes from now", async (minutes) => {
-  mockReservations = [{ ...ownReservation, status: "CONFIRMED", startsAt: new Date(Date.now() + minutes * 60_000).toISOString() }];
+  const start = Date.now() + minutes * 60_000;
+  mockReservations = [{ ...ownReservation, status: "CONFIRMED", checkInWindow: {
+    opensAt: new Date(start - 900_000).toISOString(), closesAt: new Date(start + 900_000).toISOString(),
+  } }];
   const screen = await render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { gcTime: 0 }, mutations: { gcTime: 0 } } })}><ReservationDetailScreen /></QueryClientProvider>);
   expect(screen.queryByLabelText("Scan QR to check in")).toBeNull();
 });

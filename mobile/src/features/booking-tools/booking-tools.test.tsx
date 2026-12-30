@@ -81,10 +81,10 @@ it("uses the chosen alternative including room, duration and time", async () => 
     />,
   );
   await fireEvent.press(
-    screen.getByText("Cari saran ruang / waktu alternatif"),
+    screen.getByText("Find another room or time"),
   );
-  await screen.findByText("Pilih alternatif");
-  await fireEvent.press(screen.getByText("Pilih alternatif"));
+  await screen.findByText("Choose alternative");
+  await fireEvent.press(screen.getByText("Choose alternative"));
   expect(onSelect).toHaveBeenCalledWith(suggestion);
   expect(bookingTools.alternatives).toHaveBeenCalledWith(
     expect.objectContaining({ minCapacity: 10, facilityIds: ["projector"] }),
@@ -113,17 +113,17 @@ it("offers withdrawal to the student and retains the old booking on server confl
     .mocked(bookingTools.decide)
     .mockRejectedValue(new Error("Permintaan sudah ditutup."));
   await wrap(<ChangeList reservationId="booking" />);
-  await screen.findByText("Tarik permintaan perubahan");
+  await screen.findByText("Withdraw change request");
   expect(screen.queryByText("Setujui perubahan")).toBeNull();
-  await fireEvent.press(screen.getByText("Tarik permintaan perubahan"));
-  await screen.findByText("Permintaan sudah ditutup.");
+  await fireEvent.press(screen.getByText("Withdraw change request"));
+  await screen.findByText("The request could not be completed. Try again.");
   expect(bookingTools.decide).toHaveBeenCalledWith(
     "change",
     "withdraw",
     "",
     "token",
   );
-  expect(screen.getByText(/Semula: A/)).toBeTruthy();
+  expect(screen.getByText(/Original: A/)).toBeTruthy();
 });
 
 it("requires a description and submits a report without a photo", async () => {

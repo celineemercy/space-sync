@@ -1,3 +1,7 @@
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import sharp from 'sharp';
 import { describe, expect, it } from 'vitest';
 import { DocumentsService } from './documents.service.js';
 
@@ -58,5 +62,49 @@ describe('permission document validation', () => {
         size: 5,
       } as Express.Multer.File),
     ).rejects.toThrow();
+  });
+
+  it('re-encodes JPEG/PNG permission images with sharp to strip EXIF metadata and rejects corrupt images on save', async () => {
+    const tempDir = await mkdtemp(join(tmpdir(), 'space-sync-doc-exif-'));
+    const previous = process.env.DOCUMENT_STORAGE_DIR;
+    process.env.DOCUMENT_STORAGE_DIR = tempDir;
+    try {
+      const jpegWithExif = await sharp({
+        create: { width: 8, height: 8, channels: 3, background: { r: 10, g: 20, b: 30 } },
+      })
+        .jpeg()
+        .withExif({ IFD0: { ImageDescription: 'SENSITIVE-GPS-SECRET' } })
+        .toBuffer();
+      expect(jpegWithExif.includes(Buffer.from('SENSITIVE-GPS-SECRET'))).toBe(true);
+
+      const saved = await service.save({
+        buffer: jpegWithExif,
+        size: jpegWithExif.length,
+        originalname: 'permit.jpg',
+        mimetype: 'image/jpeg',
+      } as Express.Multer.File);
+
+      const stored = await readFile(join(tempDir, saved.documentKey));
+      expect(stored.includes(Buffer.from('SENSITIVE-GPS-SECRET'))).toBe(false);
+      expect(saved.documentMime).toBe('image/jpeg');
+      expect(saved.documentSize).toBe(stored.length);
+
+      // Corrupt image with JPEG header + EOI footer is rejected by sharp during save.
+      await expect(
+        service.save(
+          {
+            buffer: VALID_JPEG,
+            size: VALID_JPEG.length,
+            originalname: 'corrupt.jpg',
+            mimetype: 'image/jpeg',
+          } as Express.Multer.File,
+          'image/jpeg',
+        ),
+      ).rejects.toMatchObject({ response: { code: 'INVALID_DOCUMENT' } });
+    } finally {
+      if (previous === undefined) delete process.env.DOCUMENT_STORAGE_DIR;
+      else process.env.DOCUMENT_STORAGE_DIR = previous;
+      await rm(tempDir, { recursive: true, force: true });
+    }
   });
 });

@@ -28,6 +28,7 @@ import type { AuthUser } from '../auth/auth-user.js';
 import { CurrentUser } from '../auth/current-user.decorator.js';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard.js';
 import { ApiException } from '../common/api-exception.js';
+import { campusTimeZone } from '../common/campus-date.js';
 import {
   MAX_STAGED_FILES,
   stagingDirectory,
@@ -134,6 +135,12 @@ export class RoomsController {
   @UseGuards(JwtAuthGuard)
   listFacilities() {
     return this.rooms.listFacilities();
+  }
+
+  @Get('booking-context')
+  @UseGuards(JwtAuthGuard)
+  bookingContext() {
+    return { timeZone: campusTimeZone() };
   }
 
   @Post()

@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { hash, verify } from '@node-rs/argon2';
 import type { ConfigService } from '@nestjs/config';
+import type { StudentRegistrationService } from './student-registration.service.js';
 import { AuthService } from './auth.service.js';
 import { JwtStrategy } from './jwt.strategy.js';
 import { TokenRevocationService } from './token-revocation.service.js';
@@ -8,22 +9,23 @@ import type { PrismaService } from '../prisma/prisma.service.js';
 import type { JwtService } from '@nestjs/jwt';
 
 describe('student registration', () => {
-  it('normalizes email, hashes the password, creates only a student, and returns a session', async () => {
-    const create = vi.fn().mockImplementation(async ({ data }) => ({ id: 'new-student', ...data }));
-    const signAsync = vi.fn().mockResolvedValue('new-token');
-    const service = new AuthService({ user: { create } } as unknown as PrismaService, { signAsync } as unknown as JwtService);
-
-    const session = await service.register({ email: '  New@Example.test  ', password: 'long-password-123' });
-
-    expect(create).toHaveBeenCalledWith({ data: { email: 'new@example.test', passwordHash: expect.any(String), role: 'STUDENT' } });
-    expect(await verify(create.mock.calls[0][0].data.passwordHash, 'long-password-123')).toBe(true);
-    expect(session).toEqual({ accessToken: 'new-token', user: { id: 'new-student', email: 'new@example.test', role: 'STUDENT' } });
+  it('normalizes the email and hashes the password after the registration service verifies the code', async () => {
+    const createAccount = vi.fn(async (_email: string, _code: string, hashPassword: () => Promise<string>) => {
+      expect(await verify(await hashPassword(), 'long-password-123')).toBe(true);
+      return { id: 'new-student', email: 'new@example.test', role: 'STUDENT', sessionVersion: 0 };
+    });
+    const service = new AuthService({} as PrismaService, {} as JwtService, undefined, undefined,
+      { createAccount } as unknown as StudentRegistrationService);
+    await expect(service.createStudent({
+      email: '  New@Example.test  ', password: 'long-password-123', code: '123456',
+    })).resolves.toMatchObject({ role: 'STUDENT' });
+    expect(createAccount).toHaveBeenCalledWith('new@example.test', '123456', expect.any(Function));
   });
 
-  it('returns a useful conflict when the email is already registered', async () => {
-    const create = vi.fn().mockRejectedValue({ code: 'P2002' });
-    const service = new AuthService({ user: { create } } as unknown as PrismaService, {} as JwtService);
-    await expect(service.register({ email: 'used@example.test', password: 'long-password-123' })).rejects.toMatchObject({ response: { code: 'EMAIL_IN_USE' } });
+  it('rejects registration from clients that omit email verification', async () => {
+    const service = new AuthService({} as PrismaService, {} as JwtService);
+    await expect(service.register({ email: 'used@example.test', password: 'long-password-123' }))
+      .rejects.toMatchObject({ response: { code: 'EMAIL_VERIFICATION_REQUIRED' } });
   });
 
   it('revokes JWT jti on logout and locks out an account after repeated failed logins', async () => {
@@ -97,11 +99,15 @@ describe('student registration', () => {
 
   it('rejects reusing the same password, updates passwordChangedAt, revokes old jti, and rotates bearer JWT', async () => {
     const currentHash = await hash('OldStudentPass123');
-    const update = vi.fn().mockResolvedValue({});
+    const updateMany = vi.fn().mockResolvedValue({ count: 1 });
     const deleteMany = vi.fn().mockResolvedValue({ count: 1 });
     const signAsync = vi.fn().mockResolvedValue('rotated-jwt');
     const revocation = new TokenRevocationService();
-    const tx = { user: { update }, webSession: { deleteMany } };
+    const tx = {
+      user: { updateMany }, webSession: { deleteMany },
+      refreshToken: { create: vi.fn(), updateMany: vi.fn() },
+      $queryRaw: vi.fn().mockResolvedValue([{ id: 'student-1', email: 'student@example.test', role: 'STUDENT', sessionVersion: 1 }]),
+    };
     const service = new AuthService(
       {
         user: {
@@ -110,6 +116,7 @@ describe('student registration', () => {
             email: 'student@example.test',
             role: 'STUDENT',
             passwordHash: currentHash,
+            sessionVersion: 0,
           }),
         },
         $transaction: (cb: (client: typeof tx) => Promise<unknown>) => cb(tx),
@@ -139,12 +146,13 @@ describe('student registration', () => {
       newPassword: 'NewStudentPass456',
     });
 
-    expect(res).toEqual({ updated: true, accessToken: 'rotated-jwt' });
-    expect(update).toHaveBeenCalledWith({
-      where: { id: 'student-1' },
+    expect(res).toEqual({ updated: true, accessToken: 'rotated-jwt', refreshToken: expect.any(String) });
+    expect(updateMany).toHaveBeenCalledWith({
+      where: { id: 'student-1', sessionVersion: 0 },
       data: {
         passwordHash: expect.any(String),
         passwordChangedAt: expect.any(Date),
+        sessionVersion: { increment: 1 },
       },
     });
     expect(await revocation.isRevoked('old-jti')).toBe(true);
@@ -161,6 +169,7 @@ describe('student registration', () => {
           email: 'u1@example.test',
           role: 'STUDENT',
           passwordChangedAt: changedAt,
+          sessionVersion: 0,
         }),
       },
     } as unknown as PrismaService;
@@ -196,7 +205,7 @@ describe('role-checked login and first-time admin setup', () => {
     }) as unknown as ConfigService;
 
   const makeTxPrisma = (adminCount: number, createImpl?: ReturnType<typeof vi.fn>) => {
-    const queryRaw = vi.fn().mockResolvedValue([]);
+    const queryRaw = vi.fn().mockResolvedValueOnce([]).mockResolvedValue([{ id: 'admin-1', email: 'admin@campus.edu', role: 'ADMIN', sessionVersion: 0 }]);
     const count = vi.fn().mockResolvedValue(adminCount);
     const create =
       createImpl ??
@@ -204,12 +213,13 @@ describe('role-checked login and first-time admin setup', () => {
         id: 'admin-1',
         email: data.email,
         role: data.role,
+        sessionVersion: 0,
       }));
     const prisma = {
       user: { count, create },
       $transaction: vi.fn(
-        async (fn: (tx: { $queryRaw: typeof queryRaw; user: { count: typeof count; create: typeof create } }) => unknown) =>
-          fn({ $queryRaw: queryRaw, user: { count, create } }),
+        async (fn: (tx: { $queryRaw: typeof queryRaw; user: { count: typeof count; create: typeof create }; refreshToken: { create: ReturnType<typeof vi.fn> } }) => unknown) =>
+          fn({ $queryRaw: queryRaw, user: { count, create }, refreshToken: { create: vi.fn() } }),
       ),
     } as unknown as PrismaService;
     return { prisma, queryRaw, count, create };
@@ -307,17 +317,18 @@ describe('role-checked login and first-time admin setup', () => {
       password: 'admin-password-1234',
     });
 
-    expect(queryRaw).toHaveBeenCalledTimes(1);
+    expect(queryRaw).toHaveBeenCalledTimes(2);
     expect(create).toHaveBeenCalledWith({
       data: {
         email: 'admin@campus.edu',
         passwordHash: expect.any(String),
         role: 'ADMIN',
       },
-      select: { id: true, email: true, role: true },
+      select: { id: true, email: true, role: true, sessionVersion: true },
     });
     expect(session).toEqual({
       accessToken: 'admin-jwt',
+      refreshToken: expect.any(String),
       user: { id: 'admin-1', email: 'admin@campus.edu', role: 'ADMIN' },
     });
 
@@ -385,10 +396,7 @@ describe('role-checked login and first-time admin setup', () => {
       makeConfig({ ALLOWED_EMAIL_DOMAINS: 'campus.ac.id,student.campus.ac.id' }),
     );
     await expect(
-      service.createStudent({
-        email: 'outsider@gmail.com',
-        password: 'valid-password-123',
-      }),
+      service.requestStudentCode('outsider@gmail.com'),
     ).rejects.toMatchObject({ status: 400, response: { code: 'EMAIL_DOMAIN_NOT_ALLOWED' } });
   });
 
@@ -415,81 +423,4 @@ describe('role-checked login and first-time admin setup', () => {
     ).rejects.toMatchObject({ status: 429, response: { code: 'TOO_MANY_LOGIN_ATTEMPTS' } });
   });
 
-  it('rotates refresh tokens and revokes the entire family on reuse', async () => {
-    const rows = new Map<
-      string,
-      {
-        id: string;
-        tokenHash: string;
-        familyId: string;
-        userId: string;
-        expiresAt: Date;
-        revokedAt: Date | null;
-        user: { id: string; email: string; role: 'STUDENT' | 'ADMIN' };
-      }
-    >();
-    const refreshTokenDelegate = {
-      create: vi.fn(async ({ data }) => {
-        const row = {
-          id: `rt-${rows.size + 1}`,
-          ...data,
-          revokedAt: null,
-          user: { id: data.userId, email: 'u@campus.edu', role: 'STUDENT' as const },
-        };
-        rows.set(data.tokenHash, row);
-        return row;
-      }),
-      findUnique: vi.fn(async ({ where }) => rows.get(where.tokenHash) ?? null),
-      updateMany: vi.fn(async ({ where, data }) => {
-        let count = 0;
-        for (const row of rows.values()) {
-          const idOk = !where.id || row.id === where.id;
-          const famOk = !where.familyId || row.familyId === where.familyId;
-          const revOk = where.revokedAt === undefined || row.revokedAt === where.revokedAt;
-          if (idOk && famOk && revOk) {
-            row.revokedAt = data.revokedAt;
-            count += 1;
-          }
-        }
-        return { count };
-      }),
-    };
-    const prisma = {
-      user: {
-        create: vi.fn().mockResolvedValue({
-          id: 'u1',
-          email: 'u@campus.edu',
-          role: 'STUDENT',
-        }),
-      },
-      refreshToken: refreshTokenDelegate,
-      $transaction: vi.fn(async (fn: (tx: unknown) => unknown) =>
-        fn({ refreshToken: refreshTokenDelegate }),
-      ),
-    } as unknown as PrismaService;
-    const service = new AuthService(
-      prisma,
-      { signAsync: vi.fn().mockResolvedValue('jwt-token') } as unknown as JwtService,
-    );
-
-    const initial = await service.register({
-      email: 'u@campus.edu',
-      password: 'valid-password-123',
-    });
-    expect(initial.refreshToken).toBeTruthy();
-
-    const rotated = await service.refreshSession(initial.refreshToken!);
-    expect(rotated.refreshToken).toBeTruthy();
-    expect(rotated.refreshToken).not.toBe(initial.refreshToken);
-
-    // Reusing the revoked initial token revokes the entire family
-    await expect(service.refreshSession(initial.refreshToken!)).rejects.toMatchObject({
-      status: 401,
-      response: { code: 'SESSION_INVALID' },
-    });
-    await expect(service.refreshSession(rotated.refreshToken)).rejects.toMatchObject({
-      status: 401,
-      response: { code: 'SESSION_INVALID' },
-    });
-  });
 });

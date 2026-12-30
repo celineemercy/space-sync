@@ -2,7 +2,7 @@ import { blockOverlap, offerOverlap, occupiedEnd } from '../common/room-workflow
 import { ApiException } from '../common/api-exception.js';
 import {
   campusDate,
-  campusDay,
+  campusDateTime,
   campusTimeZone,
 } from '../common/campus-date.js';
 import type { AuthUser } from '../auth/auth-user.js';
@@ -112,9 +112,10 @@ export class AvailabilityService {
       endsAt: endsAt.toISOString(),
     }));
     if (query.roomId || sameTime.length === 0) {
-      const day = campusDay(campusDate(startsAt));
-      const opening = new Date(+day.startsAt + 8 * 3600000);
-      const closing = new Date(+day.startsAt + 20 * 3600000);
+      const zone = campusTimeZone();
+      const date = campusDate(startsAt, zone);
+      const opening = campusDateTime(date, zone, 8);
+      const closing = campusDateTime(date, zone, 20);
       const timeRooms = await this.prisma.room.findMany({
         where: {
           ...(query.roomId ? { id: query.roomId } : {}),
@@ -137,7 +138,7 @@ export class AvailabilityService {
               ...activeReservationOverlap(opening, closing),
               ...(excludedId ? { id: { not: excludedId } } : {}),
             },
-            select: { startsAt: true, endsAt: true },
+            select: { startsAt: true, endsAt: true, checkedOutAt: true },
           },
         },
         orderBy: { code: 'asc' },

@@ -44,7 +44,7 @@ export class IssuesController {
     return this.issues.list(user, query, cursor);
   }
   @Post()
-  @PrivateUpload('photo', 5 * 1024 * 1024, IMAGE_ONLY_UPLOAD_MIMES)
+  @PrivateUpload('photo', 5 * 1024 * 1024, IMAGE_ONLY_UPLOAD_MIMES, 'issue')
   create(
     @CurrentUser() user: AuthUser,
     @Body() body: CreateFacilityIssueDto,

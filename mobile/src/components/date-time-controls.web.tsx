@@ -2,12 +2,14 @@ import { useMemo, type ChangeEvent, type CSSProperties } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { Spacing, Typography } from "@/constants/theme";
 import { campusTodayStart } from "@/lib/date-time";
+import { useI18n } from "@/providers/language-provider";
 import { useTheme } from "@/providers/theme-provider";
 
 type Props = {
   date: Date;
   startsAt: Date;
   endsAt: Date;
+  timeZone?: string;
   onDateChange: (value: Date) => void;
   onStartChange: (value: Date) => void;
   onEndChange: (value: Date) => void;
@@ -36,14 +38,14 @@ function withDate(current: Date, value: string) {
   return Number.isFinite(next.getTime()) ? next : current;
 }
 
-function withTime(current: Date, value: string) {
+function withTime(current: Date, value: string, timeZone?: string) {
   if (!value) return current;
   const parts = value.split(":").map(Number);
   if (parts.length < 2 || parts.slice(0, 2).some((part) => !Number.isFinite(part))) {
     return current;
   }
   const [hours, minutes] = parts;
-  const next = new Date(current);
+  const next = timeZone ? new Date(2000, 0, 15) : new Date(current);
   next.setHours(hours, minutes, 0, 0);
   return Number.isFinite(next.getTime()) ? next : current;
 }
@@ -52,15 +54,19 @@ export function DateTimeControls({
   date,
   startsAt,
   endsAt,
+  timeZone,
   onDateChange,
   onStartChange,
   onEndChange,
 }: Props) {
-  const minDate = useMemo(() => dateValue(campusTodayStart()), []);
+  const { colors } = useTheme();
+  const { t } = useI18n();
+  const minDate = useMemo(() => dateValue(campusTodayStart(new Date(), timeZone)), [timeZone]);
   return (
     <View style={styles.group}>
+      {timeZone ? <Text style={[styles.label, { color: colors.textSecondary }]}>{timeZone}</Text> : null}
       <WebPicker
-        label="Date"
+        label={t("bookingDate")}
         type="date"
         value={dateValue(date)}
         min={minDate}
@@ -69,20 +75,20 @@ export function DateTimeControls({
       <View style={styles.row}>
         <View style={styles.flex}>
           <WebPicker
-            label="Start time"
+            label={t("bookingStart")}
             type="time"
             value={timeValue(startsAt)}
             onChange={(event) =>
-              onStartChange(withTime(startsAt, event.target.value))
+              onStartChange(withTime(startsAt, event.target.value, timeZone))
             }
           />
         </View>
         <View style={styles.flex}>
           <WebPicker
-            label="End time"
+            label={t("bookingEnd")}
             type="time"
             value={timeValue(endsAt)}
-            onChange={(event) => onEndChange(withTime(endsAt, event.target.value))}
+            onChange={(event) => onEndChange(withTime(endsAt, event.target.value, timeZone))}
           />
         </View>
       </View>

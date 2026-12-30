@@ -26,7 +26,10 @@ const environmentSchema = z.object({
     z.coerce.number().int().min(1).max(65_535).optional(),
   ),
   REDIS_PASSWORD: optionalString,
-  CHECK_IN_QR_SECRET: z.preprocess(emptyToUndefined, z.string().min(32).optional()),
+  CHECK_IN_QR_SECRET: z.preprocess(
+    emptyToUndefined,
+    z.string().min(32).optional(),
+  ),
   WAITLIST_ENABLED: optionalBooleanString,
   CHECK_IN_QR_REQUIRED: optionalBooleanString,
   JWT_SECRET: z.string().min(32),
@@ -64,6 +67,15 @@ const environmentSchema = z.object({
     z.string().min(16).max(256).optional(),
   ),
   ALLOWED_EMAIL_DOMAINS: optionalString,
+  REGISTRATION_SMTP_URL: z.preprocess(
+    emptyToUndefined,
+    z.url({ protocol: /^smtps?$/ }).optional(),
+  ),
+  REGISTRATION_EMAIL_FROM: z.preprocess(emptyToUndefined, z.email().optional()),
+  REGISTRATION_CODE_SECRET: z.preprocess(
+    emptyToUndefined,
+    z.string().min(32).optional(),
+  ),
   REFRESH_TOKEN_TTL_DAYS: z.coerce.number().int().min(1).max(90).default(14),
   THROTTLER_FAIL_OPEN_READS: optionalBooleanString,
 });
@@ -110,14 +122,18 @@ export function validateEnvironment(values: Record<string, unknown>) {
   }
   parseAllowedOrigins(result.data.CORS_ORIGIN);
   if (result.data.CHECK_IN_QR_REQUIRED && !result.data.CHECK_IN_QR_SECRET) {
-    throw new Error('CHECK_IN_QR_SECRET is required when dynamic check-in QR is mandatory.');
+    throw new Error(
+      'CHECK_IN_QR_SECRET is required when dynamic check-in QR is mandatory.',
+    );
   }
   if (
     result.data.NODE_ENV === 'production' &&
     !result.data.REDIS_URL &&
     !result.data.REDIS_HOST
   ) {
-    throw new Error('REDIS_URL is required in production for shared rate limits.');
+    throw new Error(
+      'REDIS_URL is required in production for shared rate limits.',
+    );
   }
   return result.data;
 }
@@ -133,7 +149,9 @@ export function parseTrustProxy(raw?: string): boolean | number | string {
 export function jwtExpirationSeconds(value: string): number {
   const match = /^([1-9]\d*)([smhd])$/.exec(value);
   if (!match) {
-    throw new Error('JWT_EXPIRES_IN must use a positive integer with s, m, h, or d.');
+    throw new Error(
+      'JWT_EXPIRES_IN must use a positive integer with s, m, h, or d.',
+    );
   }
   const amount = Number(match[1]);
   const factors: Record<string, number> = { s: 1, m: 60, h: 3600, d: 86_400 };

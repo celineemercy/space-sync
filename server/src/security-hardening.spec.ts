@@ -24,18 +24,23 @@ import {
   PENDING_EXPIRY_MS,
   validateBookingWindow,
 } from './common/booking-policy.js';
+import { AppThrottlerGuard } from './common/app-throttler.guard.js';
 import { RedisThrottlerStorage } from './common/redis-throttler.storage.js';
 import { UploadLimiterService } from './common/upload-limiter.service.js';
 import { HealthController } from './health/health.controller.js';
 import { NotificationsService } from './notifications/notifications.service.js';
 import { PrismaService } from './prisma/prisma.service.js';
 import { BookingUploadLimitGuard } from './reservations/booking-upload.guard.js';
+import { ChangesService } from './reservations/changes.service.js';
 import { DocumentsService } from './reservations/documents.service.js';
+import { IssuesService } from './reservations/issues.service.js';
 import { ReservationsController } from './reservations/reservations.controller.js';
 import { ReservationsService } from './reservations/reservations.service.js';
 import { StagingCleanupInterceptor } from './reservations/staging-cleanup.interceptor.js';
 import { RoomsController } from './rooms/rooms.controller.js';
 import { RoomsService } from './rooms/rooms.service.js';
+import { StudentRegistrationService } from './auth/student-registration.service.js';
+import { JwtService } from '@nestjs/jwt';
 
 const studentA = {
   userId: 'student-a',
@@ -682,5 +687,202 @@ describe('HTTP security integration: limiter outages, auth limits, download head
       .get('/api/v1/rooms/availability')
       .query({ startsAt, endsAt, facilityIds: tooManyFacilities })
       .expect(400);
+  });
+
+  it('enforces IP-only throttling on public auth routes even when rotating valid Bearer tokens', async () => {
+    const jwtSecret = 'test-jwt-secret-with-at-least-thirty-two-characters';
+    const jwt = new JwtService({ secret: jwtSecret });
+    const moduleRef = await Test.createTestingModule({
+      imports: [
+        ConfigModule.forRoot({
+          isGlobal: true,
+          ignoreEnvFile: true,
+          load: [
+            () => ({
+              NODE_ENV: 'test',
+              JWT_SECRET: jwtSecret,
+              CORS_ORIGIN: 'http://localhost:8081',
+            }),
+          ],
+        }),
+        ThrottlerModule.forRoot({
+          throttlers: [
+            { name: 'default', ttl: 60_000, limit: 120 },
+            { name: 'ip-burst', ttl: 60_000, limit: 2_000 },
+          ],
+        }),
+      ],
+      controllers: [AuthController],
+      providers: [
+        { provide: APP_GUARD, useClass: AppThrottlerGuard },
+        {
+          provide: AuthService,
+          useValue: {
+            login: vi.fn().mockResolvedValue({ accessToken: 'tok', user: studentA }),
+          },
+        },
+        { provide: NotificationsService, useValue: { register: vi.fn(), remove: vi.fn() } },
+        {
+          provide: WebSessionService,
+          useValue: {
+            allowedOrigins: ['http://localhost:8081'],
+            cookieSecure: false,
+            lookupThrottleUserId: vi.fn().mockReturnValue(null),
+          },
+        },
+      ],
+    }).compile();
+
+    const localApp = moduleRef.createNestApplication();
+    configureApp(localApp);
+    await localApp.init();
+    try {
+      const server = localApp.getHttpServer();
+      for (let i = 0; i < 5; i++) {
+        const rotatingToken = jwt.sign({ sub: `attacker-${i}` }, { algorithm: 'HS256' });
+        await request(server)
+          .post('/api/v1/auth/login')
+          .set('Authorization', `Bearer ${rotatingToken}`)
+          .send({ email: 'student@example.test', password: 'password12345' })
+          .expect(201);
+      }
+      const sixthToken = jwt.sign({ sub: 'attacker-5' }, { algorithm: 'HS256' });
+      await request(server)
+        .post('/api/v1/auth/login')
+        .set('Authorization', `Bearer ${sixthToken}`)
+        .send({ email: 'student@example.test', password: 'password12345' })
+        .expect(429);
+    } finally {
+      await localApp.close();
+    }
+  });
+});
+
+describe('Security hardening regressions: cursors, ENOENT, prefix match, existing registration, and early checkout', () => {
+  it('rejects foreign or unknown cursors with 400 INVALID_CURSOR and maps missing files to 404', async () => {
+    const enoent = Object.assign(new Error('missing'), { code: 'ENOENT' });
+    const changes = new ChangesService(
+      {
+        reservationChangeRequest: {
+          updateMany: vi.fn().mockResolvedValue({ count: 0 }),
+          findFirst: vi.fn().mockResolvedValue(null),
+          findMany: vi.fn().mockResolvedValue([]),
+        },
+      } as never,
+      { openStream: vi.fn().mockRejectedValue(enoent) } as never,
+      { decision: vi.fn() } as never,
+    );
+    await expect(
+      changes.list(studentA, undefined, { cursor: 'other-user-change' }),
+    ).rejects.toMatchObject({ status: 400, response: { code: 'INVALID_CURSOR' } });
+
+    const changesDoc = new ChangesService(
+      {
+        reservationChangeRequest: {
+          findFirst: vi.fn().mockResolvedValue({
+            documentKey: 'missing-key',
+            documentMime: 'application/pdf',
+            documentName: 'permit.pdf',
+          }),
+        },
+      } as never,
+      { openStream: vi.fn().mockRejectedValue(enoent) } as never,
+      { decision: vi.fn() } as never,
+    );
+    await expect(changesDoc.document(studentA, 'c1')).rejects.toMatchObject({
+      status: 404,
+      response: { code: 'DOCUMENT_NOT_FOUND' },
+    });
+
+    const issues = new IssuesService(
+      {
+        facilityIssue: {
+          findFirst: vi.fn().mockResolvedValue(null),
+          findMany: vi.fn().mockResolvedValue([]),
+        },
+      } as never,
+      { openStream: vi.fn().mockRejectedValue(enoent) } as never,
+    );
+    await expect(
+      issues.list(studentA, {}, 'other-user-issue'),
+    ).rejects.toMatchObject({ status: 400, response: { code: 'INVALID_CURSOR' } });
+
+    const issuesPhoto = new IssuesService(
+      {
+        facilityIssue: {
+          findFirst: vi.fn().mockResolvedValue({
+            photoKey: 'missing-photo',
+            photoMime: 'image/jpeg',
+            photoName: 'broken.jpg',
+          }),
+        },
+      } as never,
+      { openStream: vi.fn().mockRejectedValue(enoent) } as never,
+    );
+    await expect(issuesPhoto.photo(studentA, 'i1')).rejects.toMatchObject({
+      status: 404,
+      response: { code: 'PHOTO_NOT_FOUND' },
+    });
+  });
+
+  it('requires exact startsWith prefix for throttler read fail-open', async () => {
+    const failingRedis = {
+      eval: vi.fn().mockRejectedValue(new Error('down')),
+      quit: vi.fn(),
+      disconnect: vi.fn(),
+    };
+    const storage = new RedisThrottlerStorage(failingRedis as never, {
+      failOpenKeyPrefix: 'read:',
+    });
+    await expect(
+      storage.increment('read:abc', 60_000, 10, 0, 'default'),
+    ).resolves.toMatchObject({ totalHits: 1, isBlocked: false });
+    await expect(
+      storage.increment('write:read:abc', 60_000, 10, 0, 'default'),
+    ).rejects.toMatchObject({ status: 503, response: { code: 'RATE_LIMIT_UNAVAILABLE' } });
+  });
+
+  it('does not send registration OTP emails for already-registered accounts', async () => {
+    const executeRaw = vi.fn();
+    const prisma = {
+      user: { findUnique: vi.fn().mockResolvedValue({ id: 'existing-user' }) },
+      $executeRaw: executeRaw,
+    };
+    const config = {
+      get: (key: string) =>
+        ({
+          REGISTRATION_CODE_SECRET: 'a-very-long-registration-secret-with-32-chars',
+          REGISTRATION_EMAIL_FROM: 'no-reply@campus.edu',
+          REGISTRATION_SMTP_URL: 'smtps://smtp.campus.edu:465',
+          ALLOWED_EMAIL_DOMAINS: 'campus.edu',
+        })[key],
+    };
+    const reg = new StudentRegistrationService(prisma as never, config as never);
+    await expect(reg.requestCode('admin@campus.edu')).resolves.toEqual({
+      accepted: true,
+      resendAfterSeconds: 60,
+    });
+    expect(executeRaw).not.toHaveBeenCalled();
+  });
+
+  it('selects checkedOutAt when computing same-day alternative times', async () => {
+    const startsAt = new Date(Date.now() + 2 * 86_400_000);
+    startsAt.setUTCHours(2, 0, 0, 0); // 09:00 WIB
+    const endsAt = new Date(startsAt.getTime() + 3_600_000); // 10:00 WIB
+    const findMany = vi
+      .fn()
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([]);
+    const availability = new AvailabilityService({ room: { findMany } } as never);
+    await availability.alternatives(studentA, {
+      roomId: 'room-1',
+      startsAt: startsAt.toISOString(),
+      endsAt: endsAt.toISOString(),
+    });
+    expect(findMany.mock.calls[1][0].include.reservations.select).toEqual({
+      startsAt: true,
+      endsAt: true,
+      checkedOutAt: true,
+    });
   });
 });

@@ -30,9 +30,9 @@ function zonedParts(instant: Date, timeZone: string) {
   };
 }
 
-function zonedMidnight(date: string, timeZone: string): Date {
+export function campusDateTime(date: string, timeZone: string, hour = 0): Date {
   const [year, month, day] = date.split('-').map(Number);
-  const targetUtc = Date.UTC(year, month - 1, day, 0, 0, 0);
+  const targetUtc = Date.UTC(year, month - 1, day, hour, 0, 0);
   const offsetAt = (ms: number) => {
     const p = zonedParts(new Date(ms), timeZone);
     return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second) - ms;
@@ -62,8 +62,8 @@ export function campusDay(date = campusDate(), timeZone = campusTimeZone()) {
     );
   }
   const nextDate = new Date(calendar.getTime() + DAY).toISOString().slice(0, 10);
-  const startsAt = zonedMidnight(date, timeZone);
-  const endsAt = zonedMidnight(nextDate, timeZone);
+  const startsAt = campusDateTime(date, timeZone);
+  const endsAt = campusDateTime(nextDate, timeZone);
   return { date, startsAt, endsAt };
 }
 
@@ -74,5 +74,5 @@ export function campusWeek(now = new Date(), timeZone = campusTimeZone()) {
   const endCalendar = new Date(calendar.getTime() + 7 * DAY);
   const endDate = endCalendar.toISOString().slice(0, 10);
   const start = campusDay(startDate, timeZone);
-  return { ...start, endsAt: zonedMidnight(endDate, timeZone) };
+  return { ...start, endsAt: campusDateTime(endDate, timeZone) };
 }

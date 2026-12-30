@@ -37,7 +37,7 @@ export function StatusMessage({ error }: { error: unknown }) {
 
 export function OfflineBanner({ updatedAt }: { updatedAt?: string | null }) {
   const { colors } = useTheme();
-  const { t } = useI18n();
+  const { t, language } = useI18n();
   return (
     <View
       style={[
@@ -57,7 +57,7 @@ export function OfflineBanner({ updatedAt }: { updatedAt?: string | null }) {
       <Text style={[styles.offlineText, { color: colors.warning }]}>
         {t("offlineData")}
         {updatedAt
-          ? ` · updated ${new Date(updatedAt).toLocaleString()}`
+          ? t("cacheUpdatedAt", { time: new Date(updatedAt).toLocaleString(language) })
           : ""}
       </Text>
     </View>

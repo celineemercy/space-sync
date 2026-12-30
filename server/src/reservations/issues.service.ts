@@ -53,15 +53,33 @@ export class IssuesService {
     return this.dto(await this.find(user, id));
   }
   async list(user: AuthUser, query: ListFacilityIssuesDto, cursor?: string) {
+    const scopeWhere = user.role === 'ADMIN' ? {} : { reporterId: user.userId };
+    const effectiveCursor = cursor ?? query.cursor;
+    const anchor = effectiveCursor
+      ? await this.prisma.facilityIssue.findFirst({
+          where: { id: effectiveCursor, ...scopeWhere },
+          select: { id: true, createdAt: true },
+        })
+      : null;
+    if (effectiveCursor && !anchor) {
+      throw new ApiException(400, 'INVALID_CURSOR', 'Invalid issue cursor.');
+    }
     const items = await this.prisma.facilityIssue.findMany({
       where: {
-        ...(user.role === 'ADMIN' ? {} : { reporterId: user.userId }),
+        ...scopeWhere,
         ...(query.status ? { status: query.status } : {}),
+        ...(anchor
+          ? {
+              OR: [
+                { createdAt: { lt: anchor.createdAt } },
+                { createdAt: anchor.createdAt, id: { lt: anchor.id } },
+              ],
+            }
+          : {}),
       },
       include,
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       take: 31,
-      ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
     });
     return {
       items: items.slice(0, 30).map((item) => this.dto(item)),
@@ -174,10 +192,17 @@ export class IssuesService {
     const issue = await this.find(user, id);
     if (!issue.photoKey || !issue.photoMime)
       throw new ApiException(404, 'PHOTO_NOT_FOUND', 'Foto tidak ditemukan.');
-    return {
-      ...(await this.documents.openStream(issue.photoKey)),
-      mime: issue.photoMime,
-      name: issue.photoName,
-    };
+    try {
+      return {
+        ...(await this.documents.openStream(issue.photoKey)),
+        mime: issue.photoMime,
+        name: issue.photoName,
+      };
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+        throw new ApiException(404, 'PHOTO_NOT_FOUND', 'Foto tidak ditemukan.');
+      }
+      throw error;
+    }
   }
 }

@@ -1,3 +1,5 @@
+import { bookingEnglish, bookingIndonesian } from "./booking-copy";
+
 export type AppLanguage = "en" | "id" | "ja" | "zh" | "ko" | "th";
 
 export const LANGUAGE_OPTIONS: {
@@ -14,6 +16,7 @@ export const LANGUAGE_OPTIONS: {
 ];
 
 export const en = {
+  ...bookingEnglish,
   // Tabs
   tabSearch: "Search",
   tabSaved: "Saved",
@@ -110,9 +113,9 @@ export const en = {
   // Room schedule
   roomAvailability: "Room availability",
   availabilityCalendar: "Availability calendar",
-  searchedDateSubtitle: "Schedule for your searched date · Asia/Jakarta",
+  searchedDateSubtitle: "Schedule for your searched date",
   nextSevenDaysSubtitle:
-    "Classes, confirmed bookings, and pending holds for the next seven days · Asia/Jakarta",
+    "Classes, confirmed bookings, and pending holds for the next seven days",
   selectedBadge: "Selected",
   requestedWindow: "Requested window · {range}",
   sevenDayOverview: "7-day overview",
@@ -199,6 +202,7 @@ export type TranslationKey = keyof typeof en;
 export type TranslationDict = Record<TranslationKey, string>;
 
 const id: TranslationDict = {
+  ...bookingIndonesian,
   tabSearch: "Cari",
   tabSaved: "Tersimpan",
   tabBookings: "Reservasi",
@@ -286,9 +290,9 @@ const id: TranslationDict = {
 
   roomAvailability: "Ketersediaan ruang",
   availabilityCalendar: "Kalender ketersediaan",
-  searchedDateSubtitle: "Jadwal di tanggal yang kamu cari · WIB",
+  searchedDateSubtitle: "Jadwal di tanggal yang kamu cari",
   nextSevenDaysSubtitle:
-    "Jadwal kelas, reservasi disetujui, dan pengajuan 7 hari ke depan · WIB",
+    "Jadwal kelas, reservasi disetujui, dan pengajuan 7 hari ke depan",
   selectedBadge: "Dipilih",
   requestedWindow: "Jam yang dicari · {range}",
   sevenDayOverview: "Ringkasan 7 hari",
@@ -365,6 +369,7 @@ const id: TranslationDict = {
 };
 
 const ja: TranslationDict = {
+  ...bookingEnglish,
   tabSearch: "検索",
   tabSaved: "保存済み",
   tabBookings: "予約",
@@ -451,8 +456,8 @@ const ja: TranslationDict = {
 
   roomAvailability: "空き状況",
   availabilityCalendar: "空き状況カレンダー",
-  searchedDateSubtitle: "検索した日付のスケジュール · Asia/Jakarta",
-  nextSevenDaysSubtitle: "今後7日間の授業・予約状況 · Asia/Jakarta",
+  searchedDateSubtitle: "検索した日付のスケジュール",
+  nextSevenDaysSubtitle: "今後7日間の授業・予約状況",
   selectedBadge: "選択中",
   requestedWindow: "希望時間 · {range}",
   sevenDayOverview: "7日間の概要",
@@ -527,6 +532,7 @@ const ja: TranslationDict = {
 };
 
 const zh: TranslationDict = {
+  ...bookingEnglish,
   tabSearch: "查找",
   tabSaved: "已收藏",
   tabBookings: "预约",
@@ -611,8 +617,8 @@ const zh: TranslationDict = {
 
   roomAvailability: "教室可用性",
   availabilityCalendar: "可用性日历",
-  searchedDateSubtitle: "您查询日期的安排 · Asia/Jakarta",
-  nextSevenDaysSubtitle: "未来 7 天的课程与预约情况 · Asia/Jakarta",
+  searchedDateSubtitle: "您查询日期的安排",
+  nextSevenDaysSubtitle: "未来 7 天的课程与预约情况",
   selectedBadge: "已选",
   requestedWindow: "所选时段 · {range}",
   sevenDayOverview: "7 天概览",
@@ -686,6 +692,7 @@ const zh: TranslationDict = {
 };
 
 const ko: TranslationDict = {
+  ...bookingEnglish,
   tabSearch: "검색",
   tabSaved: "저장됨",
   tabBookings: "예약",
@@ -771,8 +778,8 @@ const ko: TranslationDict = {
 
   roomAvailability: "공간 이용 가능 여부",
   availabilityCalendar: "이용 가능 달력",
-  searchedDateSubtitle: "검색한 날짜의 일정 · Asia/Jakarta",
-  nextSevenDaysSubtitle: "향후 7일간 수업 및 예약 현황 · Asia/Jakarta",
+  searchedDateSubtitle: "검색한 날짜의 일정",
+  nextSevenDaysSubtitle: "향후 7일간 수업 및 예약 현황",
   selectedBadge: "선택됨",
   requestedWindow: "요청 시간 · {range}",
   sevenDayOverview: "7일 요약",
@@ -847,6 +854,7 @@ const ko: TranslationDict = {
 };
 
 const th: TranslationDict = {
+  ...bookingEnglish,
   tabSearch: "ค้นหา",
   tabSaved: "ที่บันทึก",
   tabBookings: "การจอง",
@@ -932,8 +940,8 @@ const th: TranslationDict = {
 
   roomAvailability: "สถานะห้องว่าง",
   availabilityCalendar: "ปฏิทินห้องว่าง",
-  searchedDateSubtitle: "ตารางเวลาสำหรับวันที่คุณค้นหา · Asia/Jakarta",
-  nextSevenDaysSubtitle: "ตารางเรียนและการจองในอีก 7 วันข้างหน้า · Asia/Jakarta",
+  searchedDateSubtitle: "ตารางเวลาสำหรับวันที่คุณค้นหา",
+  nextSevenDaysSubtitle: "ตารางเรียนและการจองในอีก 7 วันข้างหน้า",
   selectedBadge: "เลือกแล้ว",
   requestedWindow: "ช่วงเวลาที่ค้นหา · {range}",
   sevenDayOverview: "ภาพรวม 7 วัน",

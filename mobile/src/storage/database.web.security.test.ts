@@ -9,6 +9,7 @@ import {
   getCachedReservations,
   getCachedRooms,
   getCachedRoomSchedule,
+  getCachedRoomWeek,
   initializeDatabase,
 } from "@/storage/database.web";
 
@@ -150,5 +151,14 @@ describe("Web offline cache hardening", () => {
     await expect(initializeDatabase()).resolves.toBeUndefined();
     await expect(getCachedRooms()).resolves.toEqual({ rooms: [], updatedAt: null });
     await expect(cacheRooms([sampleRoom])).resolves.toBeUndefined();
+  });
+
+  it("clears web saved-room notes on sign-out and tolerates corrupt room-week cache JSON", async () => {
+    window.localStorage.setItem("space-sync.saved-rooms.v2:user-a", JSON.stringify([{ id: "room-1", note: "Private note" }]));
+    window.localStorage.setItem("space-sync.room-week:room-1", "{corrupt-json");
+
+    await expect(getCachedRoomWeek("room-1")).resolves.toEqual([]);
+    await clearAllCachedUserData();
+    expect(window.localStorage.getItem("space-sync.saved-rooms.v2:user-a")).toBeNull();
   });
 });

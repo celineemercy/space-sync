@@ -44,8 +44,18 @@ const reservationCutoffIso = () =>
   new Date(Date.now() - RESERVATION_RETENTION_MS).toISOString();
 const retainReservation = (reservation: Reservation) =>
   new Date(reservation.endsAt).getTime() >= Date.now() - RESERVATION_RETENTION_MS;
-const campusToday = () =>
-  new Date(Date.now() + 7 * 3_600_000).toISOString().slice(0, 10);
+const campusToday = (timeZone = "Asia/Jakarta") => {
+  try {
+    return new Intl.DateTimeFormat("en-CA", {
+      timeZone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).format(new Date());
+  } catch {
+    return new Date(Date.now() + 7 * 3_600_000).toISOString().slice(0, 10);
+  }
+};
 
 type CachedAvailabilityEntry = {
   value: AvailabilityResponse;
@@ -142,7 +152,13 @@ export async function getCachedRoomWeek(roomId: string): Promise<CachedRoomSched
   const row = await db.getFirstAsync<{ value: string }>(
     "SELECT value FROM cache_metadata WHERE key = ?", `room-week:${roomId}`,
   );
-  return row ? JSON.parse(row.value) : [];
+  if (!row) return [];
+  try {
+    const parsed: unknown = JSON.parse(row.value);
+    return Array.isArray(parsed) ? (parsed as CachedRoomSchedule[]) : [];
+  } catch {
+    return [];
+  }
 }
 
 export async function cacheRoomSchedules(

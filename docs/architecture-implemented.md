@@ -232,7 +232,7 @@ flowchart TD
     Register --> Search
     AdminSetup --> AdminDash
     Search --> RoomDetail
-    Search --> Scan
+    Search --> Scan 
     Scan --> RoomDetail
     Scan --> ResDetail
     Saved --> RoomDetail

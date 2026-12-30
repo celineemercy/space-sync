@@ -11,6 +11,7 @@ import { JwtStrategy } from './jwt.strategy.js';
 import { TokenRevocationService } from './token-revocation.service.js';
 import { WebSessionService } from './web-session.service.js';
 import { NotificationsModule } from '../notifications/notifications.module.js';
+import { StudentRegistrationService } from './student-registration.service.js';
 
 @Module({
   imports: [
@@ -32,6 +33,7 @@ import { NotificationsModule } from '../notifications/notifications.module.js';
   controllers: [AuthController],
   providers: [
     AuthService,
+    StudentRegistrationService,
     JwtStrategy,
     JwtAuthGuard,
     AdminGuard,

@@ -8,6 +8,7 @@ import type { LoginInput, RegisterInput } from "./validation";
 
 export type LoginRole = "STUDENT" | "ADMIN";
 export type LoginCredentials = LoginInput & { expectedRole?: LoginRole };
+type Registration = Pick<RegisterInput, "email" | "password" | "code">;
 export type AdminSetupPayload = {
   email: string;
   password: string;
@@ -29,13 +30,17 @@ export const authRepository = {
       skipUnauthorizedHandler: true,
     });
   },
-  signUp({
-    email,
-    password,
-  }: Pick<RegisterInput, "email" | "password">): Promise<LoginResponse> {
+  requestRegistrationCode(email: string): Promise<{ accepted: true; resendAfterSeconds: number }> {
+    return apiRequest("/auth/register/request-code", {
+      method: "POST",
+      body: JSON.stringify({ email }),
+      skipUnauthorizedHandler: true,
+    });
+  },
+  signUp(input: Registration): Promise<LoginResponse> {
     return apiRequest<LoginResponse>("/auth/register", {
       method: "POST",
-      body: JSON.stringify({ email, password }),
+      body: JSON.stringify(input),
       skipUnauthorizedHandler: true,
     });
   },
@@ -85,13 +90,10 @@ export const authRepository = {
       skipUnauthorizedHandler: true,
     });
   },
-  signUpWeb({
-    email,
-    password,
-  }: Pick<RegisterInput, "email" | "password">): Promise<WebSessionResponse> {
+  signUpWeb(input: Registration): Promise<WebSessionResponse> {
     return apiRequest<WebSessionResponse>("/auth/web/register", {
       method: "POST",
-      body: JSON.stringify({ email, password }),
+      body: JSON.stringify(input),
       skipUnauthorizedHandler: true,
     });
   },

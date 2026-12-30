@@ -6,16 +6,17 @@ import { DateTimeControls } from "@/components/date-time-controls";
 import { RoomCard } from "@/components/room-card";
 import { AppButton } from "@/components/ui/app-button";
 import { AppHeader } from "@/components/ui/app-header";
-import { ErrorState } from "@/components/ui/async-state";
+import { ErrorState, LoadingState } from "@/components/ui/async-state";
 import { FormField } from "@/components/ui/form-field";
 import { Screen } from "@/components/ui/screen";
 import { RoomCardSkeletonList } from "@/components/ui/skeleton";
 import { OfflineBanner, StatusMessage } from "@/components/ui/status-message";
 import { Radius, Shadows, Spacing, Typography } from "@/constants/theme";
 import { Alternatives } from "@/features/booking-tools/alternatives";
+import { bookingError } from "@/features/reservations/booking-error";
+import { useBookingContext } from "@/features/rooms/booking-context";
 import { useAvailabilitySearch, useRooms } from "@/features/rooms/queries";
 import {
-  combineDateAndTime,
   defaultSearchRange,
   isFutureStart,
   isValidRange,
@@ -29,10 +30,15 @@ export default function SearchScreen() {
   const router = useRouter();
   const { colors } = useTheme();
   const { t } = useI18n();
-  const [initial] = useState(defaultSearchRange);
-  const [date, setDate] = useState(initial.date);
-  const [startsAt, setStartsAt] = useState(initial.startsAt);
-  const [endsAt, setEndsAt] = useState(initial.endsAt);
+  const bookingContext = useBookingContext();
+  const timeZone = bookingContext.data;
+  const initial = useMemo(() => defaultSearchRange(new Date(), timeZone), [timeZone]);
+  const [dateInput, setDate] = useState<Date>();
+  const [startInput, setStartsAt] = useState<Date>();
+  const [endInput, setEndsAt] = useState<Date>();
+  const date = dateInput ?? initial.date;
+  const startsAt = startInput ?? initial.startsAt;
+  const endsAt = endInput ?? initial.endsAt;
   const [queryText, setQueryText] = useState("");
   const [capacity, setCapacity] = useState("");
   const [selectedFacilities, setSelectedFacilities] = useState<string[]>([]);
@@ -68,27 +74,30 @@ export default function SearchScreen() {
   const applyDate = (nextDate: Date) => {
     clearSearch();
     setDate(nextDate);
-    setStartsAt(combineDateAndTime(nextDate, startsAt));
-    setEndsAt(combineDateAndTime(nextDate, endsAt));
   };
 
   const search = () => {
-    const start = toCampusInstant(combineDateAndTime(date, startsAt));
-    const end = toCampusInstant(combineDateAndTime(date, endsAt));
+    if (!timeZone) return;
+    const start = toCampusInstant(date, timeZone, startsAt);
+    const end = toCampusInstant(date, timeZone, endsAt);
+    if (!Number.isFinite(+start) || !Number.isFinite(+end)) {
+      setValidationError(t("clockChange"));
+      return;
+    }
     if (!isValidRange(start, end)) {
-      setValidationError("End time must be later than start time.");
+      setValidationError(t("invalidTimeOrder"));
       return;
     }
     if (!isFutureStart(start)) {
-      setValidationError("Choose a start time in the future.");
+      setValidationError(t("futureStart"));
       return;
     }
     if (start.getTime() > Date.now() + 30 * 86_400_000) {
-      setValidationError("Choose a date within the next 30 days.");
+      setValidationError(t("bookingHorizon"));
       return;
     }
     if (end.getTime() - start.getTime() > 8 * 3_600_000) {
-      setValidationError("Choose a period up to eight hours.");
+      setValidationError(t("searchDuration"));
       return;
     }
     const parsedCapacity = capacity ? Number(capacity) : undefined;
@@ -99,7 +108,7 @@ export default function SearchScreen() {
         parsedCapacity > 10_000)
     ) {
       setValidationError(
-        "Capacity must be a whole number between 1 and 10,000.",
+        t("invalidCapacity"),
       );
       return;
     }
@@ -125,6 +134,7 @@ export default function SearchScreen() {
 
   const handleRefresh = () => {
     void roomsQuery.refetch();
+    void bookingContext.refetch();
     if (searchedInput) {
       availability.mutate(searchedInput);
     }
@@ -170,8 +180,7 @@ export default function SearchScreen() {
           <>
             <OfflineBanner updatedAt={searchResult.updatedAt} />
             <Text style={[styles.offlineNotice, { color: colors.warning }]}>
-              Availability may have changed. Reconnect and search again before
-              booking.
+              {t("staleAvailability")}
             </Text>
           </>
         ) : null}
@@ -188,7 +197,7 @@ export default function SearchScreen() {
         >
           <Ionicons name="search-outline" size={18} color={colors.textMuted} />
           <TextInput
-            accessibilityLabel="Search rooms by name, code, or location"
+            accessibilityLabel={t("roomSearchLabel")}
             placeholder={t("searchPlaceholder")}
             placeholderTextColor={colors.textMuted}
             value={queryText}
@@ -198,7 +207,7 @@ export default function SearchScreen() {
           {queryText ? (
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Clear room search"
+              accessibilityLabel={t("clearRoomSearch")}
               onPress={() => setQueryText("")}
               style={styles.clearBtn}
             >
@@ -218,7 +227,8 @@ export default function SearchScreen() {
             { backgroundColor: colors.surface, borderColor: colors.border },
           ]}
         >
-          <DateTimeControls
+          {timeZone ? <DateTimeControls
+            timeZone={timeZone}
             date={date}
             startsAt={startsAt}
             endsAt={endsAt}
@@ -231,7 +241,9 @@ export default function SearchScreen() {
               clearSearch();
               setEndsAt(value);
             }}
-          />
+          /> : bookingContext.error ? (
+            <ErrorState error={new Error(t("campusTimeUnavailable"))} retrying={bookingContext.isFetching} onRetry={() => void bookingContext.refetch()} />
+          ) : <LoadingState label={t("loadingCampusTime")} />}
           <Text style={[styles.hint, { color: colors.textMuted }]}>
             {t("searchWindowHint")}
           </Text>
@@ -323,13 +335,14 @@ export default function SearchScreen() {
                     ? t("filtersCountButton", { count: filterCount })
                     : t("filtersButton")
               }
-              accessibilityLabel="Filters"
+              accessibilityLabel={t("roomFiltersLabel")}
               variant="secondary"
               size="sm"
               onPress={() => setShowFilters((current) => !current)}
             />
             <AppButton
               label={t("searchAvailability")}
+              disabled={!timeZone}
               loading={availability.isPending}
               loadingLabel={t("searchingRooms")}
               onPress={search}
@@ -347,7 +360,7 @@ export default function SearchScreen() {
               {capacity ? (
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel={`Remove capacity filter, ${capacity} seats`}
+                  accessibilityLabel={t("removeCapacityFilter", { count: capacity })}
                   onPress={() => {
                     clearSearch();
                     setCapacity("");
@@ -371,7 +384,7 @@ export default function SearchScreen() {
                   <Pressable
                     key={id}
                     accessibilityRole="button"
-                    accessibilityLabel={`Remove ${facility?.name ?? id} filter`}
+                    accessibilityLabel={t("removeFacilityFilter", { facility: facility?.name ?? id })}
                     onPress={() => {
                       clearSearch();
                       setSelectedFacilities((current) =>
@@ -418,18 +431,18 @@ export default function SearchScreen() {
         </View>
 
         {!searchedInput && roomsQuery.isLoading ? (
-          <RoomCardSkeletonList label="Loading campus rooms..." />
+          <RoomCardSkeletonList label={t("roomSearchLoading")} />
         ) : !searchedInput && roomsQuery.error && !roomsQuery.data ? (
           <ErrorState
-            error={roomsQuery.error}
+            error={bookingError(roomsQuery.error, t)}
             retrying={roomsQuery.isFetching}
             onRetry={() => void roomsQuery.refetch()}
           />
         ) : searchedInput && availability.isPending ? (
-          <RoomCardSkeletonList label="Searching available rooms..." />
+          <RoomCardSkeletonList label={t("availabilitySearchLoading")} />
         ) : searchedInput && availability.error ? (
           <ErrorState
-            error={availability.error}
+            error={bookingError(availability.error, t)}
             retrying={availability.isPending}
             onRetry={() => availability.mutate(searchedInput)}
           />
@@ -450,6 +463,7 @@ export default function SearchScreen() {
             {searchedInput ? (
               <View style={{ marginTop: Spacing.sm, width: "100%" }}>
                 <Alternatives
+                  timeZone={timeZone}
                   input={searchedInput}
                   onSelect={(suggestion) =>
                     router.push({

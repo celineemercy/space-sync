@@ -117,3 +117,16 @@ it.each([false, true])("submits a dynamic QR without a room-list lookup (targete
     expect(mockCheckInByRoom).toHaveBeenCalledWith({ roomCode: "A 1", checkInToken });
   }
 });
+
+it("shows invalid-QR error instead of network error on malformed percent-encoding in dynamic QR", async () => {
+  const screen = await render(<ScanRoomScreen />);
+  const checkInToken = `1893456000000.${"a".repeat(43)}`;
+  await fireEvent(screen.getByTestId("camera"), "barcodeScanned", {
+    data: `space-sync:check-in:%E0%A4%A:${checkInToken}`,
+  });
+  await waitFor(() =>
+    expect(screen.getByText(/does not match a space-sync room/i)).toBeTruthy(),
+  );
+  expect(mockCheckIn).not.toHaveBeenCalled();
+  expect(mockCheckInByRoom).not.toHaveBeenCalled();
+});

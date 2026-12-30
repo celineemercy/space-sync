@@ -3,6 +3,7 @@ import { AppButton } from "@/components/ui/app-button";
 import { StatusMessage } from "@/components/ui/status-message";
 import { Radius, Spacing, Typography } from "@/constants/theme";
 import { useTheme } from "@/providers/theme-provider";
+import { useI18n } from "@/providers/language-provider";
 
 export function LoadingState({ label = "Loading..." }: { label?: string }) {
   const { colors } = useTheme();
@@ -31,11 +32,12 @@ export function ErrorState({
   onRetry: () => void;
   retrying?: boolean;
 }) {
+  const { t } = useI18n();
   return (
     <View style={styles.error} testID="error-state">
       <StatusMessage error={error} />
       <AppButton
-        label="Try again"
+        label={t("tryAgainAction")}
         loading={retrying}
         onPress={onRetry}
         variant="secondary"

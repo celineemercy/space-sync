@@ -1,4 +1,9 @@
-import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import {
+  createHash,
+  createHmac,
+  randomBytes,
+  timingSafeEqual,
+} from 'node:crypto';
 import {
   Injectable,
   Logger,
@@ -9,6 +14,7 @@ import { ConfigService } from '@nestjs/config';
 import { WEB_SESSION_CLEANUP_LOCK_KEY } from '../common/advisory-locks.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { parseAllowedOrigins } from '../config/environment.js';
+import { lockSessionAccount, sessionInvalid } from './session-account.js';
 
 export type ResolvedWebSession = {
   id: string;
@@ -31,6 +37,10 @@ export type CreatedWebSession = ResolvedWebSession & {
 export class WebSessionService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(WebSessionService.name);
   private readonly cachedAllowedOrigins: string[];
+  private readonly throttleSessionCache = new Map<
+    string,
+    { userId: string; expiresAt: number }
+  >();
   private cleanupTimer?: ReturnType<typeof setInterval>;
   private cleanupRunning = false;
 
@@ -93,7 +103,12 @@ export class WebSessionService implements OnModuleInit, OnModuleDestroy {
   }
 
   async create(
-    user: { id: string; email: string; role: 'STUDENT' | 'ADMIN' },
+    user: {
+      id: string;
+      email: string;
+      role: 'STUDENT' | 'ADMIN';
+      sessionVersion?: number;
+    },
     now = new Date(),
   ): Promise<CreatedWebSession> {
     const rawToken = randomBytes(32).toString('base64url');
@@ -101,21 +116,31 @@ export class WebSessionService implements OnModuleInit, OnModuleDestroy {
     const ttl = this.ttlSeconds;
     const expiresAt = new Date(now.getTime() + ttl * 1000);
 
-    const session = await this.prisma.webSession.create({
+    const data = {
       data: {
         tokenHash,
         userId: user.id,
         createdAt: now,
         expiresAt,
       },
-      select: {
-        id: true,
-        createdAt: true,
-        expiresAt: true,
-      },
-    });
+      select: { id: true, createdAt: true, expiresAt: true } as const,
+    };
+    const session =
+      user.sessionVersion === undefined
+        ? await this.prisma.webSession.create(data)
+        : await this.prisma.$transaction(async (tx) => {
+            const account = await lockSessionAccount(tx, user.id);
+            if (
+              !account ||
+              account.sessionVersion !== user.sessionVersion ||
+              account.role !== user.role
+            ) {
+              throw sessionInvalid();
+            }
+            return tx.webSession.create(data);
+          });
 
-    return {
+    const created = {
       id: session.id,
       user: { id: user.id, email: user.email, role: user.role },
       createdAt: session.createdAt,
@@ -124,6 +149,37 @@ export class WebSessionService implements OnModuleInit, OnModuleDestroy {
       rawToken,
       maxAgeSeconds: ttl,
     };
+    this.rememberThrottleSession(tokenHash, user.id, session.expiresAt.getTime());
+    return created;
+  }
+
+  private rememberThrottleSession(
+    tokenHash: string,
+    userId: string,
+    expiresAtMs: number,
+  ) {
+    if (this.throttleSessionCache.size >= 10_000) {
+      const now = Date.now();
+      for (const [key, entry] of this.throttleSessionCache) {
+        if (entry.expiresAt <= now) this.throttleSessionCache.delete(key);
+      }
+      if (this.throttleSessionCache.size >= 10_000) {
+        const oldest = this.throttleSessionCache.keys().next().value;
+        if (oldest !== undefined) this.throttleSessionCache.delete(oldest);
+      }
+    }
+    this.throttleSessionCache.set(tokenHash, { userId, expiresAt: expiresAtMs });
+  }
+
+  lookupThrottleUserId(rawToken: string, now = Date.now()): string | null {
+    const tokenHash = this.hashToken(rawToken);
+    const entry = this.throttleSessionCache.get(tokenHash);
+    if (!entry) return null;
+    if (entry.expiresAt <= now) {
+      this.throttleSessionCache.delete(tokenHash);
+      return null;
+    }
+    return entry.userId;
   }
 
   async resolve(
@@ -148,9 +204,20 @@ export class WebSessionService implements OnModuleInit, OnModuleDestroy {
       },
     });
 
-    if (!session || !session.user) return null;
-    if (session.expiresAt.getTime() <= now.getTime()) return null;
+    if (!session || !session.user) {
+      this.throttleSessionCache.delete(tokenHash);
+      return null;
+    }
+    if (session.expiresAt.getTime() <= now.getTime()) {
+      this.throttleSessionCache.delete(tokenHash);
+      return null;
+    }
 
+    this.rememberThrottleSession(
+      tokenHash,
+      session.user.id,
+      session.expiresAt.getTime(),
+    );
     return {
       id: session.id,
       user: {
@@ -166,6 +233,7 @@ export class WebSessionService implements OnModuleInit, OnModuleDestroy {
 
   async revoke(rawToken: string): Promise<boolean> {
     const tokenHash = this.hashToken(rawToken);
+    this.throttleSessionCache.delete(tokenHash);
     const result = await this.prisma.webSession.deleteMany({
       where: { tokenHash },
     });
@@ -175,31 +243,34 @@ export class WebSessionService implements OnModuleInit, OnModuleDestroy {
   async cleanupExpired(now = new Date(), limit = 200): Promise<number> {
     if (this.cleanupRunning) return 0;
     this.cleanupRunning = true;
-    let lockAcquired = false;
     try {
-      if (typeof this.prisma.$queryRaw === 'function') {
-        const rows = await this.prisma.$queryRaw<
-          Array<{ acquired: boolean }>
-        >`SELECT pg_try_advisory_lock(${WEB_SESSION_CLEANUP_LOCK_KEY}) AS acquired`;
-        lockAcquired = Boolean(rows[0]?.acquired);
-        if (!lockAcquired) return 0;
+      const runBatch = async (client: {
+        $queryRaw?: PrismaService['$queryRaw'];
+        webSession: Pick<PrismaService['webSession'], 'findMany' | 'deleteMany'>;
+      }) => {
+        if (typeof client.$queryRaw === 'function') {
+          const rows = await client.$queryRaw<
+            Array<{ acquired: boolean }>
+          >`SELECT pg_try_advisory_xact_lock(${WEB_SESSION_CLEANUP_LOCK_KEY}) AS acquired`;
+          if (!rows[0]?.acquired) return 0;
+        }
+        const expired = await client.webSession.findMany({
+          where: { expiresAt: { lte: now } },
+          select: { id: true },
+          take: limit,
+        });
+        if (!expired.length) return 0;
+        const result = await client.webSession.deleteMany({
+          where: { id: { in: expired.map((row) => row.id) } },
+        });
+        return result.count;
+      };
+
+      if (typeof this.prisma.$transaction === 'function') {
+        return await this.prisma.$transaction((tx) => runBatch(tx));
       }
-      const expired = await this.prisma.webSession.findMany({
-        where: { expiresAt: { lte: now } },
-        select: { id: true },
-        take: limit,
-      });
-      if (!expired.length) return 0;
-      const result = await this.prisma.webSession.deleteMany({
-        where: { id: { in: expired.map((row) => row.id) } },
-      });
-      return result.count;
+      return await runBatch(this.prisma);
     } finally {
-      if (lockAcquired && typeof this.prisma.$queryRaw === 'function') {
-        await this.prisma
-          .$queryRaw`SELECT pg_advisory_unlock(${WEB_SESSION_CLEANUP_LOCK_KEY})`
-          .catch(() => {});
-      }
       this.cleanupRunning = false;
     }
   }

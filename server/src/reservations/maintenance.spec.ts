@@ -76,3 +76,49 @@ it('cleans up orphaned room preview and gallery images during maintenance', asyn
     vi.useRealTimers();
   }
 });
+
+it('uses a Redis TTL lock and detaches expired resolved/rejected facility issue photos', async () => {
+  vi.useFakeTimers();
+  const redisClient = {
+    set: vi.fn().mockResolvedValueOnce(null).mockResolvedValueOnce('OK'),
+    eval: vi.fn().mockResolvedValue(1),
+  };
+  const issueFindMany = vi.fn().mockResolvedValue([{ id: 'issue-old', photoKey: 'photo-old' }]);
+  const issueUpdateMany = vi.fn().mockResolvedValue({ count: 1 });
+  const reservationUpdateMany = vi.fn().mockResolvedValue({ count: 0 });
+  const service = new ReservationsService(
+    {
+      reservation: {
+        updateMany: reservationUpdateMany,
+        findMany: vi.fn().mockResolvedValue([]),
+      },
+      facilityIssue: {
+        findMany: issueFindMany,
+        updateMany: issueUpdateMany,
+      },
+    } as never,
+    {} as never,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    { client: redisClient } as never,
+  );
+  try {
+    service.onModuleInit();
+    await vi.advanceTimersByTimeAsync(0);
+    // First run skipped because Redis lock was held by another worker.
+    expect(reservationUpdateMany).not.toHaveBeenCalled();
+    expect(redisClient.eval).not.toHaveBeenCalled();
+
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(issueFindMany).toHaveBeenCalledTimes(1);
+    expect(issueUpdateMany).toHaveBeenCalledWith(
+      expect.objectContaining({ data: { photoKey: null } }),
+    );
+    expect(redisClient.eval).toHaveBeenCalledTimes(1);
+  } finally {
+    service.onModuleDestroy();
+    vi.useRealTimers();
+  }
+});

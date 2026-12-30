@@ -83,12 +83,13 @@ export class UploadLimiterService implements OnModuleDestroy {
     }
   }
 
-  async acquire(userId: string): Promise<UploadPermit> {
+  async acquire(userId: string, scope = 'booking'): Promise<UploadPermit> {
     const token = randomUUID();
+    const keyScope = scope === 'booking' ? userId : `${scope}:${userId}`;
     if (this.redis) {
-      return this.acquireRedis(userId, token);
+      return this.acquireRedis(keyScope, token);
     }
-    return this.acquireMemory(userId, token);
+    return this.acquireMemory(keyScope, token);
   }
 
   private async acquireRedis(userId: string, token: string): Promise<UploadPermit> {

@@ -1,12 +1,11 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { Radius, Shadows, Spacing, Typography } from "@/constants/theme";
-import { LANGUAGE_OPTIONS } from "@/i18n/translations";
 import { useI18n } from "@/providers/language-provider";
 import { useTheme } from "@/providers/theme-provider";
 
 export function LanguageSelector() {
-  const { language, setLanguage, t } = useI18n();
+  const { language, languageOptions, setLanguage, t } = useI18n();
   const { colors } = useTheme();
 
   return (
@@ -31,7 +30,7 @@ export function LanguageSelector() {
         accessibilityRole="radiogroup"
         accessibilityLabel={t("languageTitle")}
       >
-        {LANGUAGE_OPTIONS.map((option) => {
+        {languageOptions.map((option) => {
           const selected = language === option.id;
           return (
             <Pressable

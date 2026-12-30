@@ -1,6 +1,10 @@
 import { Platform } from "react-native";
 import * as FileSystem from "expo-file-system/legacy";
-import { apiRequest } from "./api";
+import {
+  apiRequest,
+  setRefreshHandler,
+  setUnauthorizedHandler,
+} from "./api";
 
 jest.mock("expo-file-system/legacy", () => ({
   FileSystemUploadType: { MULTIPART: 1 },
@@ -11,6 +15,8 @@ const originalFetch = globalThis.fetch;
 const originalOs = Platform.OS;
 
 afterEach(() => {
+  setRefreshHandler(undefined);
+  setUnauthorizedHandler(undefined);
   globalThis.fetch = originalFetch;
   Platform.OS = originalOs;
   jest.resetAllMocks();
@@ -62,4 +68,32 @@ it("falls back to FileSystem.uploadAsync when native FormData fetch fails", asyn
       headers: { Accept: "application/json", Authorization: "Bearer token-123" },
     },
   );
+});
+
+it("invokes unauthorizedHandler if the retried request after token refresh still returns 401", async () => {
+  Platform.OS = "android";
+  process.env.EXPO_PUBLIC_API_URL = "https://api.example.test/api/v1";
+  const onUnauthorized = jest.fn();
+  const onRefresh = jest.fn().mockResolvedValue("fresh-token-456");
+  setUnauthorizedHandler(onUnauthorized);
+  setRefreshHandler(onRefresh);
+
+  globalThis.fetch = jest
+    .fn()
+    .mockResolvedValueOnce({
+      ok: false,
+      status: 401,
+      headers: { get: () => null },
+      json: async () => ({ code: "UNAUTHORIZED", message: "Expired" }),
+    })
+    .mockResolvedValueOnce({
+      ok: false,
+      status: 401,
+      headers: { get: () => null },
+      json: async () => ({ code: "UNAUTHORIZED", message: "Revoked" }),
+    });
+
+  await expect(apiRequest("/rooms", {}, "stale-token-123")).rejects.toThrow("Revoked");
+  expect(onRefresh).toHaveBeenCalledTimes(1);
+  expect(onUnauthorized).toHaveBeenCalledTimes(1);
 });

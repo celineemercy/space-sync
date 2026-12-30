@@ -63,6 +63,7 @@ export type Reservation = {
   decidedById?: string | null;
   rejectionReason?: string | null;
   pendingExpiresAt?: string | null;
+  checkInWindow?: { opensAt: string; closesAt: string };
   policyReviewRequired?: boolean;
   purpose?: string | null;
   organization?: string | null;

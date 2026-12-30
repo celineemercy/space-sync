@@ -1,10 +1,15 @@
 import { fireEvent, render } from "@testing-library/react-native";
 import ReservationsScreen from "@/app/(app)/(tabs)/reservations";
+import { LanguageProvider } from "@/providers/language-provider";
 import type { Reservation } from "@/types/domain";
 
 const mockPush = jest.fn();
 jest.mock("expo-router", () => ({ useRouter: () => ({ push: mockPush }) }));
 const mockRefetchReservations = jest.fn();
+const mockRefetchCampus = jest.fn();
+let mockZone: string | undefined;
+jest.mock("@/features/rooms/booking-context", () => ({ useBookingContext: () => ({ data: mockZone, refetch: mockRefetchCampus }) }));
+jest.mock("@/storage/database", () => ({ getPreference: jest.fn(async () => "id"), setPreference: jest.fn() }));
 const mockReservationsQuery: {
   data:
     | {
@@ -55,7 +60,7 @@ const confirmedReservation: Reservation = {
 };
 
 jest.mock("@/providers/auth-provider", () => ({
-  useAuth: () => ({ user: { id: "user", email: "student@example.test" } }),
+  useAuth: () => ({ user: { id: "user", email: "student@example.test", role: "STUDENT" } }),
 }));
 jest.mock("@/features/reservations/queries", () => ({
   useReservations: () => mockReservationsQuery,
@@ -63,6 +68,8 @@ jest.mock("@/features/reservations/queries", () => ({
 }));
 
 beforeEach(() => {
+  mockZone = "Asia/Makassar";
+  mockRefetchCampus.mockReset();
   mockReservationsQuery.data = {
     reservations: [confirmedReservation],
     stale: false,
@@ -95,10 +102,37 @@ it("opens a booking from its card", async () => {
 });
 
 it("shows a check-in action during the allowed window", async () => {
-  mockReservationsQuery.data = { reservations: [{ ...confirmedReservation, startsAt: new Date(Date.now() + 5 * 60_000).toISOString() }], stale: false, updatedAt: null };
+  const now = Date.now();
+  mockReservationsQuery.data = { reservations: [{ ...confirmedReservation, checkInWindow: {
+    opensAt: new Date(now - 60_000).toISOString(), closesAt: new Date(now + 60_000).toISOString(),
+  } }], stale: false, updatedAt: null };
   const screen = await render(<ReservationsScreen />);
   await fireEvent.press(screen.getByLabelText("Check in"));
-  expect(mockPush).toHaveBeenCalledWith({ pathname: "/(app)/reservation/[id]", params: { id: "reservation-1" } });
+  expect(mockPush).toHaveBeenCalledWith({ pathname: "/(app)/scan", params: { reservationId: "reservation-1" } });
+});
+
+it("prompts to refresh an overdue pending request without claiming it is expired", async () => {
+  mockReservationsQuery.data!.reservations = [{ ...confirmedReservation, status: "PENDING", pendingExpiresAt: new Date(Date.now() - 60_000).toISOString() }];
+  const screen = await render(<LanguageProvider><ReservationsScreen /></LanguageProvider>);
+  expect(await screen.findByText("Batas persetujuan sudah lewat. Muat ulang untuk memastikan status.")).toBeTruthy();
+  expect(screen.queryByText("Kedaluwarsa")).toBeNull();
+  await fireEvent.press(screen.getByLabelText("Muat ulang reservasi"));
+  expect(mockRefetchReservations).toHaveBeenCalled();
+  expect(mockRefetchCampus).toHaveBeenCalled();
+});
+
+it("does not open the scanner on offline data or without a campus zone", async () => {
+  const now = Date.now();
+  mockReservationsQuery.data = { reservations: [{ ...confirmedReservation, checkInWindow: {
+    opensAt: new Date(now - 60_000).toISOString(), closesAt: new Date(now + 60_000).toISOString(),
+  } }], stale: true, updatedAt: null };
+  const screen = await render(<ReservationsScreen />);
+  expect(screen.queryByLabelText("Check in")).toBeNull();
+  mockReservationsQuery.data.stale = false;
+  mockZone = undefined;
+  await screen.rerender(<ReservationsScreen />);
+  expect(screen.queryByLabelText("Check in")).toBeNull();
+  expect(screen.getByLabelText("Refresh booking")).toBeTruthy();
 });
 
 describe("ReservationsScreen primary states", () => {
@@ -112,6 +146,8 @@ describe("ReservationsScreen primary states", () => {
     mockReservationsQuery.data = { reservations: [{ ...confirmedReservation, status: "REJECTED", rejectionReason: "Missing signature" }], stale: false, updatedAt: null };
     const screen = await render(<ReservationsScreen />);
     expect(screen.getByLabelText("Rejection reason: Missing signature")).toBeTruthy();
+    await fireEvent.press(screen.getByLabelText("Request this room again"));
+    expect(mockPush).toHaveBeenCalledWith({ pathname: "/(app)/room/[id]", params: { id: "room-1" } });
     mockReservationsQuery.data.reservations[0].status = "CONFIRMED";
     await screen.rerender(<ReservationsScreen />);
     expect(screen.queryByText("Reason: Missing signature")).toBeNull();
@@ -152,7 +188,7 @@ describe("ReservationsScreen primary states", () => {
     );
     const screen = await render(<ReservationsScreen />);
     await fireEvent.press(screen.getByLabelText("Try again"));
-    expect(screen.getByText("Reservations could not be loaded.")).toBeTruthy();
+    expect(screen.getByText("The request could not be completed. Try again.")).toBeTruthy();
     expect(mockRefetchReservations).toHaveBeenCalledTimes(1);
   });
 

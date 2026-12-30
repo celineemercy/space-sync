@@ -140,4 +140,6 @@ it("shows the app version footer and language selector on Login", async () => {
   expect(screen.getByText(/space-sync v/i)).toBeTruthy();
   await fireEvent.press(screen.getByLabelText("Language"));
   expect(await screen.findByLabelText("Language Indonesian")).toBeTruthy();
+  expect(screen.getByLabelText("Language English")).toBeTruthy();
+  expect(screen.queryByLabelText("Language Japanese")).toBeNull();
 });

@@ -11,8 +11,18 @@ const ROOMS_UPDATED_AT_KEY = "space-sync.cached-rooms-updated-at";
 const AVAILABILITY_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 const MAX_AVAILABILITY_ENTRIES_PER_USER = 20;
 
-const campusToday = () =>
-  new Date(Date.now() + 7 * 3_600_000).toISOString().slice(0, 10);
+const campusToday = (timeZone = "Asia/Jakarta") => {
+  try {
+    return new Intl.DateTimeFormat("en-CA", {
+      timeZone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).format(new Date());
+  } catch {
+    return new Date(Date.now() + 7 * 3_600_000).toISOString().slice(0, 10);
+  }
+};
 
 type CachedAvailabilityEntry = {
   value: AvailabilityResponse;
@@ -157,8 +167,14 @@ export async function cacheRoomWeek(roomId: string, week: CachedRoomSchedule[]) 
 }
 
 export async function getCachedRoomWeek(roomId: string): Promise<CachedRoomSchedule[]> {
-  const value = localStore()?.getItem(`space-sync.room-week:${roomId}`);
-  return value ? JSON.parse(value) : [];
+  const value = safeGetItem(localStore(), `space-sync.room-week:${roomId}`);
+  if (!value) return [];
+  try {
+    const parsed: unknown = JSON.parse(value);
+    return Array.isArray(parsed) ? (parsed as CachedRoomSchedule[]) : [];
+  } catch {
+    return [];
+  }
 }
 
 export async function cacheRoomSchedules(
@@ -341,7 +357,11 @@ export async function clearAllCachedUserData() {
     local.key(index),
   );
   for (const key of keys) {
-    if (key?.startsWith("space-sync.availability:")) {
+    if (
+      key?.startsWith("space-sync.availability:") ||
+      key?.startsWith("space-sync.saved-rooms.v2:") ||
+      key === "space-sync.saved-rooms.v1"
+    ) {
       local.removeItem(key);
     }
   }

@@ -6,6 +6,7 @@ import { RoomStatusBadge } from "@/components/room-status-badge";
 import { Radius, Shadows, Spacing, Typography } from "@/constants/theme";
 import { resolvePreviewImageUrl } from "@/features/rooms/model";
 import { useTheme } from "@/providers/theme-provider";
+import { useI18n } from "@/providers/language-provider";
 import type { Room } from "@/types/domain";
 
 export const RoomCard = memo(function RoomCard({
@@ -18,6 +19,7 @@ export const RoomCard = memo(function RoomCard({
   interval?: string;
 }) {
   const { colors } = useTheme();
+  const { t } = useI18n();
   const imageUri = resolvePreviewImageUrl(room.previewImageUrl);
   const status = room.status ?? "ACTIVE";
   const unavailable = status !== "ACTIVE";
@@ -25,11 +27,17 @@ export const RoomCard = memo(function RoomCard({
     room.imageCount ?? room.images?.length ?? (imageUri ? 1 : 0);
   const shownFacilities = room.facilities.slice(0, 4);
   const extraCount = Math.max(0, room.facilities.length - shownFacilities.length);
+  const statusLabel = t(status === "MAINTENANCE" ? "roomRenovationBadge" : status === "DISABLED" ? "roomDisabledBadge" : "roomActiveBadge");
+  const badge = interval && !unavailable ? t("roomOpenAt", { time: interval }) : statusLabel;
 
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`${room.name}, capacity ${room.capacity}${interval ? `, available ${interval}` : ""}${unavailable ? `, ${status === "MAINTENANCE" ? "under renovation" : "disabled"}` : ""}`}
+      accessibilityLabel={[
+        t("roomCardA11y", { room: room.name, count: room.capacity }),
+        interval ? t("roomAvailableAt", { time: interval }) : undefined,
+        unavailable ? statusLabel : undefined,
+      ].filter(Boolean).join(", ")}
       onPress={onPress}
       style={({ pressed }) => [
         styles.card,
@@ -49,7 +57,7 @@ export const RoomCard = memo(function RoomCard({
             style={styles.media}
             contentFit="cover"
             transition={200}
-            accessibilityLabel={`Preview photo of ${room.name}`}
+            accessibilityLabel={t("roomPhotoPreview", { room: room.name })}
           />
           <View style={styles.mediaOverlayTop}>
             <View style={styles.codePill}>
@@ -57,13 +65,13 @@ export const RoomCard = memo(function RoomCard({
             </View>
             <RoomStatusBadge
               status={status}
-              label={interval && !unavailable ? `Open · ${interval}` : undefined}
+              label={badge}
             />
           </View>
           {photoCount > 1 ? (
             <View
               style={styles.photoCountBadge}
-              accessibilityLabel={`${photoCount} photos`}
+              accessibilityLabel={t("roomPhotoCount", { count: photoCount })}
             >
               <Ionicons name="images-outline" size={12} color="#FFFFFF" />
               <Text style={styles.photoCountText}>{photoCount}</Text>
@@ -84,7 +92,7 @@ export const RoomCard = memo(function RoomCard({
           </View>
           <RoomStatusBadge
             status={status}
-            label={interval && !unavailable ? `Open · ${interval}` : undefined}
+            label={badge}
           />
         </View>
       )}
@@ -180,7 +188,7 @@ export const RoomCard = memo(function RoomCard({
                   },
                 ]}
               >
-                +{extraCount} more
+                {t("moreFacilities", { count: extraCount })}
               </Text>
             ) : null}
           </View>

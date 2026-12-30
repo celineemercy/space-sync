@@ -23,6 +23,7 @@ import { NotificationsService } from '../notifications/notifications.service.js'
 import { PrismaService } from '../prisma/prisma.service.js';
 import { AuthController } from './auth.controller.js';
 import { AuthService } from './auth.service.js';
+import { StudentRegistrationService } from './student-registration.service.js';
 import type { AuthUser } from './auth-user.js';
 import { CurrentUser } from './current-user.decorator.js';
 import { JwtAuthGuard } from './jwt-auth.guard.js';
@@ -64,6 +65,7 @@ type StoredUser = {
   email: string;
   passwordHash: string;
   role: 'STUDENT' | 'ADMIN';
+  sessionVersion: number;
 };
 
 type StoredSession = {
@@ -99,6 +101,7 @@ describe('Web cookie authentication, CSRF, CORS, and Bearer coexistence', () => 
           email: 'student@example.test',
           passwordHash,
           role: 'STUDENT',
+          sessionVersion: 0,
         },
       ],
       [
@@ -108,6 +111,7 @@ describe('Web cookie authentication, CSRF, CORS, and Bearer coexistence', () => 
           email: 'admin@example.test',
           passwordHash,
           role: 'ADMIN',
+          sessionVersion: 0,
         },
       ],
     ]);
@@ -143,6 +147,7 @@ describe('Web cookie authentication, CSRF, CORS, and Bearer coexistence', () => 
             const created: StoredUser = {
               id: `user-${users.size + 1}`,
               ...data,
+              sessionVersion: 0,
             };
             users.set(created.id, created);
             return created;
@@ -187,8 +192,9 @@ describe('Web cookie authentication, CSRF, CORS, and Bearer coexistence', () => 
     (prismaMock as unknown as { $transaction: unknown }).$transaction = vi.fn(
       async (fn: (tx: unknown) => unknown) =>
         fn({
-          $queryRaw: vi.fn().mockResolvedValue([]),
+          $queryRaw: vi.fn(async (_sql: TemplateStringsArray, id: string) => users.has(id) ? [users.get(id)] : []),
           user: (prismaMock as unknown as { user: unknown }).user,
+          webSession: prismaMock.webSession,
         }),
     );
 
@@ -217,6 +223,11 @@ describe('Web cookie authentication, CSRF, CORS, and Bearer coexistence', () => 
       controllers: [AuthController, ProtectedProbeController],
       providers: [
         AuthService,
+        { provide: StudentRegistrationService, useValue: {
+          requestCode: vi.fn().mockResolvedValue({ accepted: true, resendAfterSeconds: 60 }),
+          createAccount: async (email: string, _code: string, hashPassword: () => Promise<string>) =>
+            prismaMock.user.create({ data: { email, passwordHash: await hashPassword(), role: 'STUDENT' } }),
+        } },
         JwtStrategy,
         JwtAuthGuard,
         WebSessionService,
@@ -297,6 +308,17 @@ describe('Web cookie authentication, CSRF, CORS, and Bearer coexistence', () => 
       .expect(403);
   });
 
+  it('rejects registration without a code and rejects untrusted web code requests', async () => {
+    const credentials = { email: 'fresh@example.test', password: 'long-password-123' };
+    await request(app.getHttpServer()).post('/api/v1/auth/register').send(credentials).expect(409);
+    await request(app.getHttpServer()).post('/api/v1/auth/web/register')
+      .set('Origin', trustedOrigin).send(credentials).expect(409);
+    await request(app.getHttpServer()).post('/api/v1/auth/register/request-code')
+      .set('Origin', untrustedOrigin).send({ email: credentials.email }).expect(403);
+    await request(app.getHttpServer()).post('/api/v1/auth/register/request-code')
+      .set('Origin', trustedOrigin).send({ email: credentials.email }).expect(202);
+  });
+
   it('supports web registration, session inspection without extending expiry, and exact 1-hour expiry', async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-12-04T10:00:00.000Z'));
@@ -304,7 +326,7 @@ describe('Web cookie authentication, CSRF, CORS, and Bearer coexistence', () => 
     const register = await request(app.getHttpServer())
       .post('/api/v1/auth/web/register')
       .set('Origin', trustedOrigin)
-      .send({ email: 'fresh@example.test', password: 'long-password-123' })
+      .send({ email: 'fresh@example.test', password: 'long-password-123', code: '012345' })
       .expect(201);
 
     const cookiePair = extractCookie(register).split(';')[0];

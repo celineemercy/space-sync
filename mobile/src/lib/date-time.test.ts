@@ -1,4 +1,4 @@
-import { combineDateAndTime, isFutureStart, isValidRange, toCampusInstant } from "./date-time";
+import { campusDateKey, campusTimeRange, combineDateAndTime, fromCampusInstant, isFutureStart, isValidRange, toCampusInstant } from "./date-time";
 
 describe("date and time helpers", () => {
   it("interprets picker wall time as Jakarta time", () => {
@@ -27,6 +27,20 @@ describe("date and time helpers", () => {
     expect(result.getDate()).toBe(21);
     expect(result.getHours()).toBe(13);
     expect(result.getMinutes()).toBe(45);
+  });
+
+  it("uses the Makassar calendar date and round-trips a preset UTC instant", () => {
+    const start = new Date("2030-01-01T16:15:00Z");
+    const end = new Date("2030-01-01T17:00:00Z");
+    expect(campusDateKey(start, "Asia/Jakarta")).toBe("2030-01-01");
+    expect(campusDateKey(start, "Asia/Makassar")).toBe("2030-01-02");
+    expect(campusTimeRange(start, end, "Asia/Makassar")).toMatch(/00[.:]15.*01[.:]00/);
+    expect(toCampusInstant(fromCampusInstant(start, "Asia/Makassar"), "Asia/Makassar")).toEqual(start);
+  });
+
+  it("rejects skipped and repeated times in the configured campus zone", () => {
+    expect(+toCampusInstant(new Date(2030, 2, 10, 2, 30), "America/New_York")).toBeNaN();
+    expect(+toCampusInstant(new Date(2030, 10, 3, 1, 30), "America/New_York")).toBeNaN();
   });
 
   it("accepts increasing ranges and rejects equal or reversed ranges", () => {

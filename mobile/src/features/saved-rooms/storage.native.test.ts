@@ -9,15 +9,29 @@ const mockDatabase = {
   getFirstAsync: async (sql: string, ...params: unknown[]) => mockSqlite.prepare(sql).get(...params),
   runAsync: async (sql: string, ...params: unknown[]) => mockSqlite.prepare(sql).run(...params),
 };
+const mockSecureStoreMap = new Map<string, string>();
+jest.mock("expo-secure-store", () => ({
+  getItemAsync: jest.fn(async (key: string) => mockSecureStoreMap.get(key) ?? null),
+  setItemAsync: jest.fn(async (key: string, value: string) => {
+    mockSecureStoreMap.set(key, value);
+  }),
+  deleteItemAsync: jest.fn(async (key: string) => {
+    mockSecureStoreMap.delete(key);
+  }),
+  AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY: 2,
+}));
 jest.mock("expo-sqlite", () => ({ openDatabaseAsync: async () => mockDatabase }));
 const room: Room = { id: "room-native", code: "N-1", name: "Native room", location: "Library", capacity: 6, description: null, facilities: [] };
 afterAll(() => mockSqlite.close());
 
-it("persists native SQLite notes through reload, isolates accounts, and removes notes with unsave", async () => {
+it("persists encrypted native SQLite notes through reload, isolates accounts, and removes notes with unsave", async () => {
   const storage = jest.requireActual<typeof import("./storage")>("./storage");
   await storage.insertSavedRoom("a", { room, note: "Original note" });
   await storage.insertSavedRoom("b", { room, note: "B private note" });
   await storage.updateSavedRoom("a", { id: room.id, note: "Edited note" });
+  const rawRows = mockSqlite.prepare("SELECT user_id, note FROM saved_rooms").all() as { user_id: string; note: string }[];
+  expect(rawRows.every((row) => row.note.startsWith("enc:v1:"))).toBe(true);
+  expect(rawRows.some((row) => row.note.includes("Edited note") || row.note.includes("B private note"))).toBe(false);
   jest.resetModules();
   const reloaded = jest.requireActual<typeof import("./storage")>("./storage");
   expect((await reloaded.readSavedRooms("a"))[0].note).toBe("Edited note");

@@ -7,7 +7,6 @@ import { Screen } from "@/components/ui/screen";
 import { Radius, Shadows, Spacing, Typography } from "@/constants/theme";
 import { LoginForm } from "@/features/auth/login-form";
 import { authRepository, type LoginRole } from "@/features/auth/repository";
-import { LANGUAGE_OPTIONS } from "@/i18n/translations";
 import { useI18n } from "@/providers/language-provider";
 import { useTheme } from "@/providers/theme-provider";
 
@@ -22,7 +21,7 @@ const ROLE_OPTIONS: {
 export default function LoginScreen() {
   const router = useRouter();
   const { colors } = useTheme();
-  const { language, setLanguage, t } = useI18n();
+  const { language, languageOptions, setLanguage, t } = useI18n();
   const [role, setRole] = useState<LoginRole>("STUDENT");
   const [canSetupAdmin, setCanSetupAdmin] = useState<boolean | null>(null);
   const [languageMenuOpen, setLanguageMenuOpen] = useState(false);
@@ -183,7 +182,7 @@ export default function LoginScreen() {
               {t("languageTitle")}
             </Text>
             <View style={styles.langList}>
-              {LANGUAGE_OPTIONS.map((option) => {
+              {languageOptions.map((option) => {
                 const selected = option.id === language;
                 return (
                   <Pressable

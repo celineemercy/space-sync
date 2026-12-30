@@ -56,6 +56,9 @@ Config-as-Code files are included for both services:
 | `CAMPUS_TIMEZONE` | No | `Asia/Jakarta` | Valid IANA timezone. |
 | `ADMIN_SETUP_TOKEN` | Optional | *(>= 16 random chars)* | One-time in-app first-admin setup; remove after setup. |
 | `ALLOWED_EMAIL_DOMAINS` | Optional | `campus.ac.id` | Comma-separated registration domain allowlist. |
+| `REGISTRATION_SMTP_URL` | For student signup | `smtps://smtp.example.test:465` | SMTP connection URL. Encode any username and password in the URL. |
+| `REGISTRATION_EMAIL_FROM` | For student signup | `registration@example.test` | Sender address authorized by the SMTP provider. |
+| `REGISTRATION_CODE_SECRET` | For student signup | *(32 or more random characters)* | Secret used to store verification codes securely. Set the same value across replicas. |
 | `THROTTLER_FAIL_OPEN_READS` | No | `false` | If `true`, `GET` throttling falls back to memory during Redis outages. |
 | `CHECK_IN_QR_SECRET` | Optional | *(>= 32 random chars)* | Required if `CHECK_IN_QR_REQUIRED=true`. |
 | `CHECK_IN_QR_REQUIRED` | No | `false` | Enforces dynamic QR check-in. |

@@ -8,16 +8,24 @@ export const PENDING_EXPIRY_MS = 24 * 60 * 60 * 1000;
 export const CHECK_IN_EARLY_MS = 15 * 60 * 1000;
 export const CHECK_IN_GRACE_MS = 15 * 60 * 1000;
 
+export function checkInWindow(startsAt: Date, endsAt?: Date) {
+  const start = startsAt.getTime();
+  const graceEnd = start + CHECK_IN_GRACE_MS;
+  return {
+    opensAt: new Date(start - CHECK_IN_EARLY_MS),
+    closesAt: new Date(
+      endsAt ? Math.min(graceEnd, endsAt.getTime()) : graceEnd,
+    ),
+  };
+}
+
 export function isWithinCheckInWindow(
   startsAt: Date,
   now = Date.now(),
   endsAt?: Date,
 ): boolean {
-  const startMs = startsAt.getTime();
-  const graceEnd = endsAt
-    ? Math.min(startMs + CHECK_IN_GRACE_MS, endsAt.getTime())
-    : startMs + CHECK_IN_GRACE_MS;
-  return now >= startMs - CHECK_IN_EARLY_MS && now <= graceEnd;
+  const { opensAt, closesAt } = checkInWindow(startsAt, endsAt);
+  return now >= opensAt.getTime() && now <= closesAt.getTime();
 }
 
 export function validateBookingWindow(
@@ -61,6 +69,9 @@ export function validateBookingWindow(
   }
 }
 
-export function computePendingExpiresAt(startsAt: Date, now = Date.now()): Date {
+export function computePendingExpiresAt(
+  startsAt: Date,
+  now = Date.now(),
+): Date {
   return new Date(Math.min(now + PENDING_EXPIRY_MS, startsAt.getTime()));
 }

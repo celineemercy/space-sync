@@ -1,4 +1,9 @@
-import { type ExecutionContext, Injectable, Optional } from '@nestjs/common';
+import {
+  type ExecutionContext,
+  Injectable,
+  Optional,
+  SetMetadata,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Reflector } from '@nestjs/core';
 import { JwtService } from '@nestjs/jwt';
@@ -10,8 +15,12 @@ import {
   type ThrottlerStorage,
 } from '@nestjs/throttler';
 import type { Request } from 'express';
+import { extractWebSessionToken } from '../auth/web-auth.utils.js';
+import { WebSessionService } from '../auth/web-session.service.js';
 
 const BEARER_RE = /^Bearer\s+(\S+)$/i;
+export const IP_THROTTLE_ONLY_KEY = 'ip_throttle_only';
+export const IpThrottleOnly = () => SetMetadata(IP_THROTTLE_ONLY_KEY, true);
 
 @Injectable()
 export class AppThrottlerGuard extends ThrottlerGuard {
@@ -23,6 +32,7 @@ export class AppThrottlerGuard extends ThrottlerGuard {
     @InjectThrottlerStorage() storageService: ThrottlerStorage,
     reflector: Reflector,
     @Optional() config?: ConfigService,
+    @Optional() private readonly webSessions?: WebSessionService,
   ) {
     super(options, storageService, reflector);
     const secret = config?.get<string>('JWT_SECRET') ?? process.env.JWT_SECRET;
@@ -61,6 +71,19 @@ export class AppThrottlerGuard extends ThrottlerGuard {
       }
     }
 
+    if (this.webSessions) {
+      const webToken = extractWebSessionToken(
+        request,
+        this.webSessions.cookieSecure,
+      );
+      if (webToken) {
+        const userId = this.webSessions.lookupThrottleUserId(webToken);
+        if (userId) {
+          return `user:${userId}`;
+        }
+      }
+    }
+
     return `ip:${ip}`;
   }
 
@@ -70,8 +93,12 @@ export class AppThrottlerGuard extends ThrottlerGuard {
     name: string,
   ): string {
     const request = context.switchToHttp().getRequest<Request>();
+    const ipOnly = this.reflector.getAllAndOverride<boolean>(
+      IP_THROTTLE_ONLY_KEY,
+      [context.getHandler(), context.getClass()],
+    );
     const effectiveSuffix =
-      name === 'ip-burst' ? `ip:${request?.ip ?? 'unknown'}` : suffix;
+      name === 'ip-burst' || ipOnly ? `ip:${request?.ip ?? 'unknown'}` : suffix;
     const base = super.generateKey(context, effectiveSuffix, name);
     if (this.failOpenReads && request?.method?.toUpperCase() === 'GET') {
       return `read:${base}`;

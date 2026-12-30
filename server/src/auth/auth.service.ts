@@ -18,6 +18,12 @@ import type { LoginDto } from './dto/login.dto.js';
 import type { RegisterDto } from './dto/register.dto.js';
 import type { SetupAdminDto } from './dto/setup-admin.dto.js';
 import { TokenRevocationService } from './token-revocation.service.js';
+import { StudentRegistrationService } from './student-registration.service.js';
+import {
+  lockSessionAccount,
+  sessionInvalid,
+  type SessionAccount,
+} from './session-account.js';
 
 const ARGON2_OPTIONS = {
   algorithm: 2, // Algorithm.Argon2id (numeric literal for isolatedModules compatibility)
@@ -54,11 +60,16 @@ export class AuthService {
     private readonly jwt: JwtService,
     @Optional() private readonly revocation?: TokenRevocationService,
     @Optional() private readonly config?: ConfigService,
+    @Optional()
+    private readonly studentRegistration?: StudentRegistrationService,
   ) {}
 
   async verifyCredentials(input: LoginDto, clientIp?: string) {
     const email = input.email.trim().toLowerCase();
-    if (this.revocation && (await this.revocation.isLoginLocked(email, clientIp))) {
+    if (
+      this.revocation &&
+      (await this.revocation.isLoginLocked(email, clientIp))
+    ) {
       throw new ApiException(
         429,
         'TOO_MANY_LOGIN_ATTEMPTS',
@@ -91,33 +102,44 @@ export class AuthService {
       );
     }
 
-    return { id: user.id, email: user.email, role: user.role };
+    return {
+      id: user.id,
+      email: user.email,
+      role: user.role,
+      sessionVersion: user.sessionVersion,
+    };
+  }
+
+  async requestStudentCode(emailInput: string) {
+    const email = emailInput.trim().toLowerCase();
+    this.assertAllowedEmailDomain(email);
+    return this.registration().requestCode(email);
+  }
+
+  private registration() {
+    if (!this.studentRegistration) {
+      throw new ApiException(
+        503,
+        'REGISTRATION_UNAVAILABLE',
+        'Student registration is temporarily unavailable.',
+      );
+    }
+    return this.studentRegistration;
   }
 
   async createStudent(input: RegisterDto) {
+    if (!input.code) {
+      throw new ApiException(
+        409,
+        'EMAIL_VERIFICATION_REQUIRED',
+        'Update the app to verify your email and register.',
+      );
+    }
     const email = input.email.trim().toLowerCase();
     this.assertAllowedEmailDomain(email);
-    const passwordHash = await hash(input.password, ARGON2_OPTIONS);
-    try {
-      const user = await this.prisma.user.create({
-        data: { email, passwordHash, role: 'STUDENT' },
-      });
-      return { id: user.id, email: user.email, role: user.role };
-    } catch (error) {
-      if (
-        error &&
-        typeof error === 'object' &&
-        'code' in error &&
-        error.code === 'P2002'
-      ) {
-        throw new ApiException(
-          409,
-          'EMAIL_IN_USE',
-          'An account with this email already exists.',
-        );
-      }
-      throw error;
-    }
+    return this.registration().createAccount(email, input.code, () =>
+      hash(input.password, ARGON2_OPTIONS),
+    );
   }
 
   async login(input: LoginDto, clientIp?: string) {
@@ -154,7 +176,9 @@ export class AuthService {
 
   private getAdminSetupConfig() {
     const nodeEnv =
-      this.config?.get<string>('NODE_ENV') ?? process.env.NODE_ENV ?? 'development';
+      this.config?.get<string>('NODE_ENV') ??
+      process.env.NODE_ENV ??
+      'development';
     const rawToken =
       this.config?.get<string>('ADMIN_SETUP_TOKEN') ??
       process.env.ADMIN_SETUP_TOKEN;
@@ -230,7 +254,7 @@ export class AuthService {
         }
         return tx.user.create({
           data: { email, passwordHash, role: 'ADMIN' },
-          select: { id: true, email: true, role: true },
+          select: { id: true, email: true, role: true, sessionVersion: true },
         });
       });
 
@@ -265,91 +289,52 @@ export class AuthService {
 
   async refreshSession(rawToken: string) {
     const tokenHash = hashRefreshToken(rawToken);
-    const now = new Date();
-    const existing = await this.prisma.refreshToken.findUnique({
-      where: { tokenHash },
-      include: {
-        user: { select: { id: true, email: true, role: true } },
-      },
-    });
-    if (!existing || !existing.user) {
-      throw new ApiException(
-        401,
-        'SESSION_INVALID',
-        'Your session has expired. Please sign in again.',
-      );
-    }
-    if (existing.revokedAt !== null) {
-      // Reuse detection: revoke the entire token family immediately.
-      await this.prisma.refreshToken.updateMany({
-        where: { familyId: existing.familyId, revokedAt: null },
-        data: { revokedAt: now },
-      });
-      this.logger.warn(
-        JSON.stringify({
-          event: 'refresh_token_reuse_detected',
-          userId: existing.userId,
-          familyId: existing.familyId,
-        }),
-      );
-      throw new ApiException(
-        401,
-        'SESSION_INVALID',
-        'Your session has expired. Please sign in again.',
-      );
-    }
-    if (existing.expiresAt.getTime() <= now.getTime()) {
-      throw new ApiException(
-        401,
-        'SESSION_INVALID',
-        'Your session has expired. Please sign in again.',
-      );
-    }
-
     const nextRawToken = randomBytes(32).toString('base64url');
-    const nextHash = hashRefreshToken(nextRawToken);
-    const nextExpiresAt = new Date(now.getTime() + this.refreshTokenTtlMs());
-
-    await this.prisma.$transaction(async (tx) => {
-      const revoked = await tx.refreshToken.updateMany({
-        where: { id: existing.id, revokedAt: null },
-        data: { revokedAt: now },
+    const user = await this.prisma.$transaction(async (tx) => {
+      const initial = await tx.refreshToken.findUnique({
+        where: { tokenHash },
+        select: { userId: true },
       });
-      if (revoked.count === 0) {
+      if (!initial) return null;
+      const account = await lockSessionAccount(tx, initial.userId);
+      if (!account) return null;
+      const existing = await tx.refreshToken.findUnique({
+        where: { tokenHash },
+      });
+      const now = new Date();
+      if (!existing) return null;
+      if (existing.revokedAt !== null) {
         await tx.refreshToken.updateMany({
           where: { familyId: existing.familyId, revokedAt: null },
           data: { revokedAt: now },
         });
-        throw new ApiException(
-          401,
-          'SESSION_INVALID',
-          'Your session has expired. Please sign in again.',
+        this.logger.warn(
+          JSON.stringify({
+            event: 'refresh_token_reuse_detected',
+            userId: existing.userId,
+            familyId: existing.familyId,
+          }),
         );
+        return null;
       }
+      if (existing.expiresAt <= now) return null;
+
+      await tx.refreshToken.update({
+        where: { id: existing.id },
+        data: { revokedAt: now },
+      });
       await tx.refreshToken.create({
         data: {
-          tokenHash: nextHash,
+          tokenHash: hashRefreshToken(nextRawToken),
           familyId: existing.familyId,
-          userId: existing.userId,
-          expiresAt: nextExpiresAt,
+          userId: account.id,
+          expiresAt: new Date(now.getTime() + this.refreshTokenTtlMs()),
         },
       });
+      return account;
     });
-
-    const accessToken = await this.jwt.signAsync({
-      sub: existing.user.id,
-      email: existing.user.email,
-      jti: randomUUID(),
-    });
-    return {
-      accessToken,
-      refreshToken: nextRawToken,
-      user: {
-        id: existing.user.id,
-        email: existing.user.email,
-        role: existing.user.role,
-      },
-    };
+    if (!user) throw sessionInvalid();
+    return this.nativeResponse(user, nextRawToken);
   }
 
   async logout(user: AuthUser) {
@@ -364,9 +349,12 @@ export class AuthService {
       await this.revocation?.revoke(user.jti, user.expiresAt);
     }
     if (this.prisma.refreshToken) {
-      await this.prisma.refreshToken.updateMany({
-        where: { userId: user.userId, revokedAt: null },
-        data: { revokedAt: new Date() },
+      await this.prisma.$transaction(async (tx) => {
+        await lockSessionAccount(tx, user.userId);
+        await tx.refreshToken.updateMany({
+          where: { userId: user.userId, revokedAt: null },
+          data: { revokedAt: new Date() },
+        });
       });
     }
     return { loggedOut: true };
@@ -400,7 +388,13 @@ export class AuthService {
     }
     const existing = await this.prisma.user.findUnique({
       where: { id: user.userId },
-      select: { id: true, email: true, role: true, passwordHash: true },
+      select: {
+        id: true,
+        email: true,
+        role: true,
+        passwordHash: true,
+        sessionVersion: true,
+      },
     });
     if (!existing) {
       throw new ApiException(404, 'USER_NOT_FOUND', 'Account not found.');
@@ -410,7 +404,10 @@ export class AuthService {
       input.currentPassword,
     ).catch(() => false);
     if (!valid) {
-      await this.revocation?.recordActionFailure('password-change', user.userId);
+      await this.revocation?.recordActionFailure(
+        'password-change',
+        user.userId,
+      );
       this.logger.warn(
         JSON.stringify({
           event: 'password_change_failed',
@@ -427,10 +424,15 @@ export class AuthService {
     const nextHash = await hash(input.newPassword, ARGON2_OPTIONS);
     const changedAt = new Date();
     await this.prisma.$transaction(async (tx) => {
-      await tx.user.update({
-        where: { id: user.userId },
-        data: { passwordHash: nextHash, passwordChangedAt: changedAt },
+      const changed = await tx.user.updateMany({
+        where: { id: user.userId, sessionVersion: existing.sessionVersion },
+        data: {
+          passwordHash: nextHash,
+          passwordChangedAt: changedAt,
+          sessionVersion: { increment: 1 },
+        },
       });
+      if (!changed.count) throw sessionInvalid();
       await tx.webSession.deleteMany({
         where: {
           userId: user.userId,
@@ -455,6 +457,7 @@ export class AuthService {
             id: existing.id,
             email: existing.email,
             role: existing.role,
+            sessionVersion: existing.sessionVersion + 1,
           })
         : null;
 
@@ -478,32 +481,40 @@ export class AuthService {
     };
   }
 
-  private async sessionFor(user: {
-    id: string;
-    email: string;
-    role: 'STUDENT' | 'ADMIN';
-  }) {
+  private async sessionFor(user: SessionAccount) {
+    const raw = randomBytes(32).toString('base64url');
+    const account = await this.prisma.$transaction(async (tx) => {
+      const current = await lockSessionAccount(tx, user.id);
+      if (
+        !current ||
+        current.sessionVersion !== user.sessionVersion ||
+        current.role !== user.role
+      ) {
+        throw sessionInvalid();
+      }
+      await tx.refreshToken.create({
+        data: {
+          tokenHash: hashRefreshToken(raw),
+          familyId: randomUUID(),
+          userId: current.id,
+          expiresAt: new Date(Date.now() + this.refreshTokenTtlMs()),
+        },
+      });
+      return current;
+    });
+    return this.nativeResponse(account, raw);
+  }
+
+  private async nativeResponse(user: SessionAccount, refreshToken: string) {
     const accessToken = await this.jwt.signAsync({
       sub: user.id,
       email: user.email,
       jti: randomUUID(),
+      sessionVersion: user.sessionVersion,
     });
-    let refreshToken: string | undefined;
-    if (this.prisma.refreshToken) {
-      const raw = randomBytes(32).toString('base64url');
-      await this.prisma.refreshToken.create({
-        data: {
-          tokenHash: hashRefreshToken(raw),
-          familyId: randomUUID(),
-          userId: user.id,
-          expiresAt: new Date(Date.now() + this.refreshTokenTtlMs()),
-        },
-      });
-      refreshToken = raw;
-    }
     return {
       accessToken,
-      ...(refreshToken ? { refreshToken } : {}),
+      refreshToken,
       user: { id: user.id, email: user.email, role: user.role },
     };
   }

@@ -1,5 +1,6 @@
 import { issueWaitlistOffers, reservedByWorkflow, waitlistEnabled, notify } from '../common/room-workflows.js';
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit, Optional } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
 import { unlink } from 'node:fs/promises';
 import { verifyCheckInToken } from '../common/check-in-token.js';
 import { ApiException } from '../common/api-exception.js';
@@ -22,10 +23,19 @@ import { ChangesService } from './changes.service.js';
 import { DocumentsService } from './documents.service.js';
 import { reservationWithRoom, toReservationDto } from './reservation.mapper.js';
 import { campusDay, campusWeek, CAMPUS_TIME_ZONE } from '../common/campus-date.js';
-import { RESERVATION_MAINTENANCE_LOCK_KEY } from '../common/advisory-locks.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { CacheService } from '../redis/cache.service.js';
+import { RedisService } from '../redis/redis.service.js';
 import { RoomImagesService } from '../rooms/room-images.service.js';
+
+const MAINTENANCE_LOCK_KEY = 'lock:reservation-maintenance';
+const MAINTENANCE_LOCK_TTL_MS = 55_000;
+const RELEASE_LOCK_SCRIPT = `
+if redis.call('GET', KEYS[1]) == ARGV[1] then
+  return redis.call('DEL', KEYS[1])
+end
+return 0
+`;
 
 @Injectable()
 export class ReservationsService implements OnModuleInit, OnModuleDestroy {
@@ -39,6 +49,7 @@ export class ReservationsService implements OnModuleInit, OnModuleDestroy {
     @Optional() private readonly changes?: ChangesService,
     @Optional() private readonly roomImages?: RoomImagesService,
     @Optional() private readonly cache?: CacheService,
+    @Optional() private readonly redis?: RedisService,
   ) {}
 
   onModuleInit() {
@@ -56,14 +67,25 @@ export class ReservationsService implements OnModuleInit, OnModuleDestroy {
   private async maintain() {
     if (this.maintenanceRunning) return;
     this.maintenanceRunning = true;
-    let lockAcquired = false;
+    const lockToken = randomUUID();
+    const redisClient = this.redis?.client;
+    let redisLockAcquired = false;
     try {
-      if (typeof this.prisma.$queryRaw === 'function') {
-        const rows = await this.prisma.$queryRaw<
-          Array<{ acquired: boolean }>
-        >`SELECT pg_try_advisory_lock(${RESERVATION_MAINTENANCE_LOCK_KEY}) AS acquired`;
-        lockAcquired = Boolean(rows[0]?.acquired);
-        if (!lockAcquired) return;
+      if (redisClient) {
+        try {
+          const locked = await redisClient.set(
+            MAINTENANCE_LOCK_KEY,
+            lockToken,
+            'PX',
+            MAINTENANCE_LOCK_TTL_MS,
+            'NX',
+          );
+          if (locked !== 'OK') return;
+          redisLockAcquired = true;
+        } catch {
+          this.logger.warn('Reservation maintenance skipped because Redis lock was unavailable.');
+          return;
+        }
       }
       await this.changes?.expire();
       const expiredPending = await this.expirePending();
@@ -108,6 +130,35 @@ export class ReservationsService implements OnModuleInit, OnModuleDestroy {
             data: { documentKey: null },
           })).count
         : 0;
+      let detachedIssuePhotos = 0;
+      if (
+        typeof this.prisma.facilityIssue?.findMany === 'function' &&
+        typeof this.prisma.facilityIssue?.updateMany === 'function'
+      ) {
+        const issueRetentionFilter = {
+          photoKey: { not: null },
+          status: { in: ['RESOLVED' as const, 'REJECTED' as const] },
+          updatedAt: { lt: cutoff },
+        };
+        const expiredIssues = await this.prisma.facilityIssue.findMany({
+          where: issueRetentionFilter,
+          select: { id: true, photoKey: true },
+          take: 100,
+        });
+        if (expiredIssues.length) {
+          detachedIssuePhotos = (
+            await this.prisma.facilityIssue.updateMany({
+              where: {
+                AND: [
+                  issueRetentionFilter,
+                  { id: { in: expiredIssues.map((row) => row.id) } },
+                ],
+              },
+              data: { photoKey: null },
+            })
+          ).count;
+        }
+      }
       const removedStaging = await this.documents.cleanupStaleStaging?.() ?? 0;
       let removedOrphans = 0;
       if (typeof this.documents.cleanupOrphanedFiles === 'function') {
@@ -163,6 +214,7 @@ export class ReservationsService implements OnModuleInit, OnModuleDestroy {
         expiredPending > 0 ||
         releasedNoShows > 0 ||
         detached > 0 ||
+        detachedIssuePhotos > 0 ||
         removedStaging > 0 ||
         removedOrphans > 0 ||
         removedRoomImageOrphans > 0
@@ -173,6 +225,7 @@ export class ReservationsService implements OnModuleInit, OnModuleDestroy {
             expiredPending,
             releasedNoShows,
             detachedDocuments: detached,
+            detachedIssuePhotos,
             removedStaging,
             removedOrphans,
             removedRoomImageOrphans,
@@ -181,9 +234,9 @@ export class ReservationsService implements OnModuleInit, OnModuleDestroy {
         );
       }
     } finally {
-      if (lockAcquired && typeof this.prisma.$queryRaw === 'function') {
-        await this.prisma
-          .$queryRaw`SELECT pg_advisory_unlock(${RESERVATION_MAINTENANCE_LOCK_KEY})`
+      if (redisLockAcquired && redisClient) {
+        await redisClient
+          .eval(RELEASE_LOCK_SCRIPT, 1, MAINTENANCE_LOCK_KEY, lockToken)
           .catch(() => {});
       }
       this.maintenanceRunning = false;
@@ -519,34 +572,54 @@ export class ReservationsService implements OnModuleInit, OnModuleDestroy {
       );
     }
 
-    const result = await this.prisma.reservation.updateMany({
-      where: {
-        id: reservationId,
-        userId: user.userId,
-        checkedOutAt: null,
-        endsAt: { gt: now },
-        OR: [
-          { status: ReservationStatus.CONFIRMED },
-          {
-            status: ReservationStatus.PENDING,
-            pendingExpiresAt: { gt: now },
-          },
-        ],
-      },
-      data: { status: ReservationStatus.CANCELLED, cancelledAt: now },
-    });
-    if (result.count !== 1) {
-      throw new ApiException(
-        409,
-        'RESERVATION_NOT_CANCELLABLE',
-        'This reservation can no longer be cancelled.',
+    const runCancel = async (tx: PrismaService | import('../generated/prisma/client.js').Prisma.TransactionClient) => {
+      if (typeof tx.$queryRaw === 'function') {
+        await tx.$queryRaw`SELECT "id" FROM "Room" WHERE "id" = ${reservation.roomId} FOR UPDATE`;
+      }
+      const result = await tx.reservation.updateMany({
+        where: {
+          id: reservationId,
+          userId: user.userId,
+          roomId: reservation.roomId,
+          checkedOutAt: null,
+          endsAt: { gt: now },
+          OR: [
+            { status: ReservationStatus.CONFIRMED },
+            {
+              status: ReservationStatus.PENDING,
+              pendingExpiresAt: { gt: now },
+            },
+          ],
+        },
+        data: { status: ReservationStatus.CANCELLED, cancelledAt: now },
+      });
+      if (result.count !== 1) {
+        throw new ApiException(
+          409,
+          'RESERVATION_NOT_CANCELLABLE',
+          'This reservation can no longer be cancelled.',
+        );
+      }
+      if (tx.reservationChangeRequest) {
+        await tx.reservationChangeRequest.updateMany({
+          where: { reservationId, status: 'PENDING' },
+          data: { status: 'EXPIRED', decidedAt: now },
+        });
+      }
+      await issueWaitlistOffers(
+        tx as import('../generated/prisma/client.js').Prisma.TransactionClient,
+        reservation.roomId,
       );
-    }
+      return tx.reservation.findUniqueOrThrow({
+        where: { id: reservationId },
+        include: reservationWithRoom,
+      });
+    };
 
-    const updated = await this.prisma.reservation.findUniqueOrThrow({
-      where: { id: reservationId },
-      include: reservationWithRoom,
-    });
+    const updated =
+      typeof this.prisma.$transaction === 'function'
+        ? await this.prisma.$transaction((tx) => runCancel(tx))
+        : await runCancel(this.prisma);
     await this.cache?.bumpVersion('availability');
     return toReservationDto(updated);
   }
@@ -906,6 +979,9 @@ export class ReservationsService implements OnModuleInit, OnModuleDestroy {
           'REQUEST_ALREADY_DECIDED',
           'This request is no longer pending.',
         );
+      }
+      if (status === 'REJECTED') {
+        await issueWaitlistOffers(transaction, request.roomId);
       }
       const item = await transaction.reservation.findUniqueOrThrow({
         where: { id },
