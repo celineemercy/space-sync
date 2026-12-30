@@ -75,3 +75,22 @@ it("confirms checkout for a checked-in reservation", async () => {
     "/reservations/mine/check-out", { method: "POST" }, "token",
   ));
 });
+
+it("confirms cancellation directly from the reservation detail screen", async () => {
+  mockCheckout.mockClear();
+  mockReservations = [{
+    ...ownReservation,
+    status: "CONFIRMED",
+    startsAt: new Date(Date.now() + 3_600_000).toISOString(),
+    endsAt: new Date(Date.now() + 7_200_000).toISOString(),
+  }];
+  const screen = await render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { gcTime: 0 }, mutations: { gcTime: 0 } } })}><ReservationDetailScreen /></QueryClientProvider>);
+  const cancelButtons = screen.getAllByLabelText("Cancel reservation");
+  await fireEvent.press(cancelButtons[0]);
+  expect(mockCheckout).not.toHaveBeenCalled();
+  const confirmButtons = screen.getAllByLabelText("Cancel reservation");
+  await fireEvent.press(confirmButtons[confirmButtons.length - 1]);
+  await waitFor(() => expect(mockCheckout).toHaveBeenCalledWith(
+    "/reservations/mine/cancel", { method: "PATCH" }, "token",
+  ));
+});

@@ -46,6 +46,7 @@ export default function ReservationDetailScreen() {
       : t("bookingTimeUnknown");
   const client = useQueryClient();
   const [confirmCheckout, setConfirmCheckout] = useState(false);
+  const [confirmCancel, setConfirmCancel] = useState(false);
   const checkout = useMutation({
     mutationFn: () =>
       apiRequest(
@@ -55,6 +56,23 @@ export default function ReservationDetailScreen() {
       ),
     onSuccess: async () => {
       setConfirmCheckout(false);
+      await cancelReminder(id).catch(() => undefined);
+      await Promise.all(
+        ["reservations", "room-schedule", "availability", "waitlist"].map(
+          (key) => client.invalidateQueries({ queryKey: [key] }),
+        ),
+      );
+    },
+  });
+  const cancelMutation = useMutation({
+    mutationFn: () =>
+      apiRequest(
+        `/reservations/${encodeURIComponent(id)}/cancel`,
+        { method: "PATCH" },
+        accessToken,
+      ),
+    onSuccess: async () => {
+      setConfirmCancel(false);
       await cancelReminder(id).catch(() => undefined);
       await Promise.all(
         ["reservations", "room-schedule", "availability", "waitlist"].map(
@@ -180,6 +198,19 @@ export default function ReservationDetailScreen() {
               }}
             />
           ) : null}
+          {!query.data?.stale &&
+          ["PENDING", "CONFIRMED"].includes(reservation.status) &&
+          !reservation.checkedOutAt &&
+          nowMs < endMs ? (
+            <AppButton
+              label={t("cancelBooking")}
+              variant="danger"
+              onPress={() => {
+                cancelMutation.reset();
+                setConfirmCancel(true);
+              }}
+            />
+          ) : null}
           <ReservationNextStep
             reservation={reservation}
             now={nowMs}
@@ -198,6 +229,25 @@ export default function ReservationDetailScreen() {
         onClose={() => setConfirmCheckout(false)}
         loading={checkout.isPending}
         error={bookingError(checkout.error, t)}
+      />
+      <ConfirmationDialog
+        visible={confirmCancel}
+        title={t("cancelBookingTitle")}
+        description={
+          reservation
+            ? t("cancelBookingMessage", {
+                room: reservation.room.name,
+                time: formatTime(reservation.startsAt),
+              })
+            : ""
+        }
+        confirmLabel={t("cancelBooking")}
+        cancelLabel={t("keepBooking")}
+        tone="danger"
+        onConfirm={() => cancelMutation.mutate()}
+        onClose={() => setConfirmCancel(false)}
+        loading={cancelMutation.isPending}
+        error={bookingError(cancelMutation.error, t)}
       />
     </Screen>
   );
