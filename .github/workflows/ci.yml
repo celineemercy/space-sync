@@ -95,8 +95,8 @@ jobs:
         run: |
           npm run db:migrate:deploy
           npx prisma migrate status
-      - name: Verify authentication transactions on PostgreSQL
-        run: npm run test:e2e -- test/auth-security.e2e-spec.ts
+      - name: Verify PostgreSQL E2E suites
+        run: npm run test:e2e
       - run: npm run db:seed
       - name: Run live API smoke test
         env:
