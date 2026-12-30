@@ -66,14 +66,14 @@ export function waitlistEnabled() {
 export async function issueWaitlistOffers(
   tx: Prisma.TransactionClient,
   roomId: string,
-) {
-  if (!waitlistEnabled()) return;
+): Promise<string[]> {
+  if (!waitlistEnabled()) return [];
   const now = new Date();
   const room = await tx.room.findUnique({
     where: { id: roomId },
     select: { status: true },
   });
-  if (room?.status !== 'ACTIVE') return;
+  if (room?.status !== 'ACTIVE') return [];
   const queued = await tx.waitlistEntry.findMany({
     where: {
       roomId,
@@ -84,6 +84,7 @@ export async function issueWaitlistOffers(
     },
     orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
   });
+  const offeredIds: string[] = [];
   for (const entry of queued) {
     const { startsAt, endsAt } = entry;
     const [classes, bookings, workflow] = await Promise.all([
@@ -110,7 +111,9 @@ export async function issueWaitlistOffers(
       entry.id,
       `waitlist:${entry.id}`,
     );
+    offeredIds.push(entry.id);
   }
+  return offeredIds;
 }
 
 export function occupiedEnd<

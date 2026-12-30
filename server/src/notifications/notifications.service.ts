@@ -150,6 +150,80 @@ export class NotificationsService implements OnModuleDestroy {
     this.logger.warn('Decision push delivery attempts exhausted.');
   }
 
+  async waitlistOffer(waitlistEntryId: string) {
+    if (!this.prisma.waitlistEntry?.findUnique) return;
+    const entry = await this.prisma.waitlistEntry.findUnique({
+      where: { id: waitlistEntryId },
+      select: {
+        id: true,
+        userId: true,
+        startsAt: true,
+        endsAt: true,
+        offerExpiresAt: true,
+        withdrawnAt: true,
+        reservationId: true,
+        room: { select: { code: true, name: true } },
+        user: { select: { pushToken: true, pushTokenExpiresAt: true } },
+      },
+    });
+    if (
+      !entry ||
+      entry.withdrawnAt ||
+      entry.reservationId ||
+      !entry.offerExpiresAt ||
+      entry.offerExpiresAt.getTime() <= Date.now() ||
+      !entry.user.pushToken ||
+      !entry.user.pushTokenExpiresAt ||
+      entry.user.pushTokenExpiresAt.getTime() <= Date.now()
+    ) {
+      return;
+    }
+    const registration = {
+      userId: entry.userId,
+      token: entry.user.pushToken,
+      expiresAt: entry.user.pushTokenExpiresAt,
+    };
+    const timeZone = campusTimeZone();
+    const format = getDateFormatter(timeZone);
+    const tzLabel = timeZone === 'Asia/Jakarta' ? 'WIB' : timeZone;
+    const payload = {
+      to: registration.token,
+      sound: 'default',
+      channelId: 'reservation-decisions',
+      title: `Waitlist slot available: ${entry.room.code}`,
+      body: `${entry.room.name.slice(0, 140)} · ${format.format(entry.startsAt)}–${format.format(entry.endsAt)} ${tzLabel} · Claim within 10 min`,
+      data: { waitlistEntryId: entry.id, kind: 'WAITLIST_OFFER' },
+    };
+    for (let attempt = 0; attempt < 3 && !this.stopped; attempt++) {
+      if (!(await this.current(registration))) return;
+      try {
+        const response = await this.request('send', payload);
+        const ticket = (Array.isArray(response.data) ? response.data[0] : response.data) as Receipt | undefined;
+        if (ticket?.details?.error === 'DeviceNotRegistered') {
+          await this.clear(registration);
+          return;
+        }
+        if (ticket?.status === 'ok' && ticket.id) {
+          this.later(() => {
+            void this.checkReceipt(ticket.id!, registration);
+          }, 15 * 60_000);
+          return;
+        }
+        if (ticket?.details?.error !== 'MessageRateExceeded') {
+          this.logger.warn('Waitlist offer push ticket rejected.');
+          return;
+        }
+      } catch (error) {
+        if ((error as { retryable?: boolean }).retryable === false) {
+          this.logger.warn('Waitlist offer push request rejected.');
+          return;
+        }
+      }
+      if (attempt < 2) await this.sleep(1000 * 2 ** attempt);
+    }
+    this.logger.warn('Waitlist offer push delivery attempts exhausted.');
+  }
+
   onModuleDestroy() {
     this.stopped = true;
     for (const timer of this.timers) clearTimeout(timer);

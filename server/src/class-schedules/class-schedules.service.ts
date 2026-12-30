@@ -6,6 +6,7 @@ import { activeReservationOverlap } from '../common/active-reservation-overlap.j
 import { campusDay } from '../common/campus-date.js';
 import { parseTimeRange } from '../common/time-range.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { NotificationsService } from '../notifications/notifications.service.js';
 import type {
   CreateClassScheduleDto,
   ImportClassSchedulesDto,
@@ -51,6 +52,7 @@ export class ClassSchedulesService {
   constructor(
     private readonly prisma: PrismaService,
     @Optional() private readonly cache?: CacheService,
+    @Optional() private readonly notifications?: NotificationsService,
   ) {}
 
   async list(query: ListClassSchedulesDto) {
@@ -267,18 +269,20 @@ export class ClassSchedulesService {
           'The class schedule does not exist.',
         );
       }
-      await issueWaitlistOffers(
+      return issueWaitlistOffers(
         tx as import('../generated/prisma/client.js').Prisma.TransactionClient,
         existing.roomId,
       );
     };
 
-    if (typeof this.prisma.$transaction === 'function') {
-      await this.prisma.$transaction((tx) => runDelete(tx));
-    } else {
-      await runDelete(this.prisma);
-    }
+    const offeredIds =
+      typeof this.prisma.$transaction === 'function'
+        ? await this.prisma.$transaction((tx) => runDelete(tx))
+        : await runDelete(this.prisma);
     await this.cache?.bumpVersion('availability');
+    for (const entryId of offeredIds) {
+      void this.notifications?.waitlistOffer?.(entryId).catch(() => undefined);
+    }
     return { deleted: true, id };
   }
 

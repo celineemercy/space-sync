@@ -219,8 +219,8 @@ export class ChangesService {
             },
             include: reservationWithRoom,
           });
-          await issueWaitlistOffers(tx, r.roomId);
-          return { dto: toReservationDto(updated), availabilityChanged: true };
+          const offeredIds = await issueWaitlistOffers(tx, r.roomId);
+          return { dto: toReservationDto(updated), availabilityChanged: true, offeredIds };
         }
         await tx.reservationChangeRequest.create({
           data: {
@@ -246,10 +246,14 @@ export class ChangesService {
             }),
           ),
           availabilityChanged: false,
+          offeredIds: [] as string[],
         };
       });
       if (result.availabilityChanged) {
         await this.cache?.bumpVersion('availability');
+      }
+      for (const entryId of result.offeredIds) {
+        void this.notifications?.waitlistOffer?.(entryId).catch(() => undefined);
       }
       return result.dto;
     } catch (error) {
@@ -326,6 +330,7 @@ export class ChangesService {
         'Alasan penolakan wajib diisi.',
       );
     await this.expire();
+    let approvedOfferedIds: string[] = [];
     const result = await this.prisma.$transaction(async (tx) => {
       const snapshot = await tx.reservationChangeRequest.findUnique({
         where: { id: changeId },
@@ -387,7 +392,7 @@ export class ChangesService {
         });
       }
       if (action === 'APPROVED') {
-        await issueWaitlistOffers(tx, r.roomId);
+        approvedOfferedIds = await issueWaitlistOffers(tx, r.roomId);
       }
       if (action !== 'WITHDRAWN') {
         await notify(tx, r.userId, `CHANGE_${action}`, r.id, `change:${changeId}:${action}`);
@@ -410,6 +415,9 @@ export class ChangesService {
     });
     if (action === 'APPROVED') {
       await this.cache?.bumpVersion('availability');
+      for (const entryId of approvedOfferedIds) {
+        void this.notifications?.waitlistOffer?.(entryId).catch(() => undefined);
+      }
     }
     if (action !== 'WITHDRAWN')
       void this.notifications

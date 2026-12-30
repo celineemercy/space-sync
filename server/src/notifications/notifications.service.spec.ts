@@ -109,3 +109,29 @@ it('returns the committed decision despite push failure and never notifies a rol
   await expect(service.decide(admin, 'reservation', 'CONFIRMED')).rejects.toThrow('rollback');
   expect(decision).toHaveBeenCalledOnce();
 });
+
+it('sends a waitlist offer push notification with room code and 10-minute claim notice', async () => {
+  const { service, prisma } = fixture();
+  (prisma as Record<string, unknown>).waitlistEntry = {
+    findUnique: vi.fn().mockResolvedValue({
+      id: 'wl-1',
+      userId: auth.userId,
+      startsAt: new Date('2030-01-01T02:00:00Z'),
+      endsAt: new Date('2030-01-01T03:00:00Z'),
+      offerExpiresAt: new Date('2030-01-01T00:10:00Z'),
+      withdrawnAt: null,
+      reservationId: null,
+      room: { code: 'A1', name: 'Study Room' },
+      user: { pushToken: token, pushTokenExpiresAt: expiresAt },
+    }),
+  };
+  await service.waitlistOffer('wl-1');
+  const payload = JSON.parse(vi.mocked(fetch).mock.calls[0][1]!.body as string);
+  expect(payload).toMatchObject({
+    to: token,
+    title: 'Waitlist slot available: A1',
+    data: { waitlistEntryId: 'wl-1', kind: 'WAITLIST_OFFER' },
+  });
+  expect(payload.body).toContain('Study Room');
+  expect(payload.body).toContain('10 min');
+});

@@ -64,6 +64,15 @@ export class ReservationsService implements OnModuleInit, OnModuleDestroy {
     if (this.maintenance) clearInterval(this.maintenance);
   }
 
+  private notifyWaitlistOffers(offeredIds: string[]) {
+    if (!this.notifications?.waitlistOffer || !offeredIds.length) return;
+    for (const entryId of offeredIds) {
+      void this.notifications
+        .waitlistOffer(entryId)
+        .catch(() => this.logger.warn('Waitlist offer push failed.'));
+    }
+  }
+
   private async maintain() {
     if (this.maintenanceRunning) return;
     this.maintenanceRunning = true;
@@ -99,10 +108,11 @@ export class ReservationsService implements OnModuleInit, OnModuleDestroy {
           distinct: ['roomId'], select: { roomId: true },
         });
         for (const { roomId } of rooms) {
-          await this.prisma.$transaction(async (tx) => {
+          const offeredIds = await this.prisma.$transaction(async (tx) => {
             await tx.$queryRaw`SELECT "id" FROM "Room" WHERE "id" = ${roomId} FOR UPDATE`;
-            await issueWaitlistOffers(tx, roomId);
+            return issueWaitlistOffers(tx, roomId);
           });
+          this.notifyWaitlistOffers(offeredIds);
         }
       }
       const cutoff = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
@@ -606,21 +616,23 @@ export class ReservationsService implements OnModuleInit, OnModuleDestroy {
           data: { status: 'EXPIRED', decidedAt: now },
         });
       }
-      await issueWaitlistOffers(
+      const offeredIds = await issueWaitlistOffers(
         tx as import('../generated/prisma/client.js').Prisma.TransactionClient,
         reservation.roomId,
       );
-      return tx.reservation.findUniqueOrThrow({
+      const updated = await tx.reservation.findUniqueOrThrow({
         where: { id: reservationId },
         include: reservationWithRoom,
       });
+      return { updated, offeredIds };
     };
 
-    const updated =
+    const { updated, offeredIds } =
       typeof this.prisma.$transaction === 'function'
         ? await this.prisma.$transaction((tx) => runCancel(tx))
         : await runCancel(this.prisma);
     await this.cache?.bumpVersion('availability');
+    this.notifyWaitlistOffers(offeredIds);
     return toReservationDto(updated);
   }
 
@@ -632,7 +644,7 @@ export class ReservationsService implements OnModuleInit, OnModuleDestroy {
       await tx.$queryRaw`SELECT "id" FROM "Room" WHERE "id" = ${initial.roomId} FOR UPDATE`;
       const booking = await tx.reservation.findUniqueOrThrow({ where: { id }, include: reservationWithRoom });
       const now = new Date();
-      if (booking.checkedOutAt) return toReservationDto(booking);
+      if (booking.checkedOutAt) return { dto: toReservationDto(booking), offeredIds: [] as string[] };
       if (booking.roomId !== initial.roomId || booking.status !== 'CONFIRMED' ||
           !booking.checkedInAt || booking.endsAt <= now) {
         throw new ApiException(409, 'CHECKOUT_NOT_ALLOWED', 'Check out during your checked-in reservation.');
@@ -646,11 +658,12 @@ export class ReservationsService implements OnModuleInit, OnModuleDestroy {
         where: { reservationId: id, status: 'PENDING' },
         data: { status: 'EXPIRED', decidedAt: now },
       });
-      await issueWaitlistOffers(tx, booking.roomId);
-      return toReservationDto({ ...booking, checkedOutAt: now });
+      const offeredIds = await issueWaitlistOffers(tx, booking.roomId);
+      return { dto: toReservationDto({ ...booking, checkedOutAt: now }), offeredIds };
     });
     await this.cache?.bumpVersion('availability');
-    return result;
+    this.notifyWaitlistOffers(result.offeredIds);
+    return result.dto;
   }
 
   async checkIn(user: AuthUser, reservationId: string, roomCode: string, token?: string) {
@@ -921,6 +934,7 @@ export class ReservationsService implements OnModuleInit, OnModuleDestroy {
         'Enter a rejection reason up to 500 characters.',
       );
     }
+    let rejectedOfferedIds: string[] = [];
     const result = await this.prisma.$transaction(async (transaction) => {
       const request = await transaction.reservation.findUnique({
         where: { id },
@@ -981,7 +995,7 @@ export class ReservationsService implements OnModuleInit, OnModuleDestroy {
         );
       }
       if (status === 'REJECTED') {
-        await issueWaitlistOffers(transaction, request.roomId);
+        rejectedOfferedIds = await issueWaitlistOffers(transaction, request.roomId);
       }
       const item = await transaction.reservation.findUniqueOrThrow({
         where: { id },
@@ -991,6 +1005,7 @@ export class ReservationsService implements OnModuleInit, OnModuleDestroy {
       return toReservationDto(item);
     });
     await this.cache?.bumpVersion('availability');
+    this.notifyWaitlistOffers(rejectedOfferedIds);
     // Notification failures must never roll back a committed reservation decision.
     if (this.notifications) {
       void this.notifications.decision(id).catch(() => this.logger.error('Decision push failed.'));
