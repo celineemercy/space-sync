@@ -12,6 +12,7 @@ import { StatusMessage } from "@/components/ui/status-message";
 import { Radius, Shadows, Spacing, Typography, type ThemeColors } from "@/constants/theme";
 import { openPermissionDocument } from "@/features/admin/open-document";
 import { decideRequest, getAdminRequest } from "@/features/admin/repository";
+import { useBookingContext } from "@/features/rooms/booking-context";
 import { toCampusLabel } from "@/lib/date-time";
 import { logRuntime } from "@/lib/runtime-log";
 import { useAuth } from "@/providers/auth-provider";
@@ -26,6 +27,11 @@ export default function AdminRequestScreen() {
   const authed = isAuthenticated ?? Boolean(accessToken);
   const router = useRouter();
   const client = useQueryClient();
+  const bookingContext = useBookingContext();
+  const timeZone =
+    typeof bookingContext.data === "string"
+      ? bookingContext.data
+      : "Asia/Jakarta";
   const [reason, setReason] = useState("");
   const [decision, setDecision] = useState<"approve" | "reject" | null>(null);
   const [openError, setOpenError] = useState<string | null>(null);
@@ -98,7 +104,7 @@ export default function AdminRequestScreen() {
           {item.room.code} · {item.room.location}
         </Text>
         <Text style={styles.subvalue}>
-          {toCampusLabel(item.startsAt)} – {toCampusLabel(item.endsAt)}
+          {toCampusLabel(item.startsAt, timeZone)} – {toCampusLabel(item.endsAt, timeZone)}
         </Text>
 
         <Text style={styles.label}>Status</Text>
@@ -138,7 +144,7 @@ export default function AdminRequestScreen() {
 
         {item.status === "PENDING" && item.pendingExpiresAt ? (
           <Text style={styles.subvalue}>
-            Request expires {toCampusLabel(item.pendingExpiresAt)}
+            Request expires {toCampusLabel(item.pendingExpiresAt, timeZone)}
           </Text>
         ) : null}
 
@@ -202,7 +208,7 @@ export default function AdminRequestScreen() {
       <ConfirmationDialog
         visible={decision !== null}
         title={decision === "approve" ? "Approve this request?" : "Reject this request?"}
-        description={`${item.room.name} · ${toCampusLabel(item.startsAt)} – ${toCampusLabel(item.endsAt)}. ${decision === "approve" ? `Confirm for ${item.student.email}?` : `Reason: ${reason.trim()}`}`}
+        description={`${item.room.name} · ${toCampusLabel(item.startsAt, timeZone)} – ${toCampusLabel(item.endsAt, timeZone)}. ${decision === "approve" ? `Confirm for ${item.student.email}?` : `Reason: ${reason.trim()}`}`}
         confirmLabel={decision === "approve" ? "Approve" : "Reject"}
         cancelLabel="Go back"
         tone={decision === "reject" ? "danger" : undefined}
