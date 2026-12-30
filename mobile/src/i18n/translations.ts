@@ -196,6 +196,27 @@ export const en = {
     "Optional alerts when an admin approves or rejects your request.",
   enableDecisionAlerts: "Enable decision alerts",
   disableDecisionAlerts: "Turn off decision alerts",
+
+  // Change password validation
+  passwordUpdatedSuccess: "Password updated successfully.",
+  enterCurrentPassword: "Enter your current password.",
+  newPasswordTooShort: "New password must be at least {min} characters.",
+  newPasswordMustDiffer:
+    "New password must be different from your current password.",
+  newPasswordsMismatch: "New passwords do not match.",
+
+  // Notification inbox
+  inboxApproved: "Reservation approved",
+  inboxRejected: "Reservation rejected",
+  inboxChangeApproved: "Reservation change approved",
+  inboxChangeRejected: "Reservation change rejected",
+  inboxWaitlistOffer: "A waitlisted room is available",
+  inboxUpdate: "Reservation update",
+  inboxLoading: "Loading notifications...",
+  inboxMarkAllRead: "Mark all as read",
+  inboxEmpty: "No notifications yet.",
+  inboxUnread: "Unread",
+  inboxLoadOlder: "Load older notifications",
 } as const;
 
 export type TranslationKey = keyof typeof en;
@@ -366,6 +387,25 @@ const id: TranslationDict = {
     "Pemberitahuan opsional saat admin menyetujui atau menolak pengajuanmu.",
   enableDecisionAlerts: "Aktifkan notifikasi keputusan",
   disableDecisionAlerts: "Matikan notifikasi keputusan",
+
+  passwordUpdatedSuccess: "Kata sandi berhasil diperbarui.",
+  enterCurrentPassword: "Masukkan kata sandi saat ini.",
+  newPasswordTooShort: "Kata sandi baru minimal {min} karakter.",
+  newPasswordMustDiffer:
+    "Kata sandi baru harus berbeda dari kata sandi saat ini.",
+  newPasswordsMismatch: "Konfirmasi kata sandi baru tidak cocok.",
+
+  inboxApproved: "Reservasi disetujui",
+  inboxRejected: "Reservasi ditolak",
+  inboxChangeApproved: "Perubahan reservasi disetujui",
+  inboxChangeRejected: "Perubahan reservasi ditolak",
+  inboxWaitlistOffer: "Ruangan di daftar tunggu tersedia",
+  inboxUpdate: "Pembaruan reservasi",
+  inboxLoading: "Memuat notifikasi...",
+  inboxMarkAllRead: "Tandai semua sudah dibaca",
+  inboxEmpty: "Belum ada notifikasi.",
+  inboxUnread: "Belum dibaca",
+  inboxLoadOlder: "Muat notifikasi sebelumnya",
 };
 
 const ja: TranslationDict = {
@@ -529,6 +569,24 @@ const ja: TranslationDict = {
   decisionPushHint: "管理者が申請を承認または却下したときに通知します。",
   enableDecisionAlerts: "結果通知を有効にする",
   disableDecisionAlerts: "結果通知をオフにする",
+
+  passwordUpdatedSuccess: "パスワードを更新しました。",
+  enterCurrentPassword: "現在のパスワードを入力してください。",
+  newPasswordTooShort: "新しいパスワードは{min}文字以上にしてください。",
+  newPasswordMustDiffer: "現在のパスワードとは異なるパスワードを設定してください。",
+  newPasswordsMismatch: "新しいパスワードが一致しません。",
+
+  inboxApproved: "予約が承認されました",
+  inboxRejected: "予約が却下されました",
+  inboxChangeApproved: "予約変更が承認されました",
+  inboxChangeRejected: "予約変更が却下されました",
+  inboxWaitlistOffer: "キャンセル待ちの部屋が利用可能です",
+  inboxUpdate: "予約の更新",
+  inboxLoading: "通知を読み込み中...",
+  inboxMarkAllRead: "すべて既読にする",
+  inboxEmpty: "通知はまだありません。",
+  inboxUnread: "未読",
+  inboxLoadOlder: "過去の通知を読み込む",
 };
 
 const zh: TranslationDict = {
@@ -689,6 +747,24 @@ const zh: TranslationDict = {
   decisionPushHint: "管理员批准或拒绝您的申请时发送可选提醒。",
   enableDecisionAlerts: "开启审批通知",
   disableDecisionAlerts: "关闭审批通知",
+
+  passwordUpdatedSuccess: "密码更新成功。",
+  enterCurrentPassword: "请输入当前密码。",
+  newPasswordTooShort: "新密码至少需要 {min} 个字符。",
+  newPasswordMustDiffer: "新密码必须与当前密码不同。",
+  newPasswordsMismatch: "两次输入的新密码不一致。",
+
+  inboxApproved: "预约已批准",
+  inboxRejected: "预约已拒绝",
+  inboxChangeApproved: "预约变更已批准",
+  inboxChangeRejected: "预约变更已拒绝",
+  inboxWaitlistOffer: "候补房间现已可用",
+  inboxUpdate: "预约更新",
+  inboxLoading: "正在加载通知...",
+  inboxMarkAllRead: "全部标为已读",
+  inboxEmpty: "暂无通知。",
+  inboxUnread: "未读",
+  inboxLoadOlder: "加载更早的通知",
 };
 
 const ko: TranslationDict = {
@@ -851,6 +927,24 @@ const ko: TranslationDict = {
   decisionPushHint: "관리자가 예약을 승인하거나 거절할 때 알림을 받습니다.",
   enableDecisionAlerts: "결과 알림 켜기",
   disableDecisionAlerts: "결과 알림 끄기",
+
+  passwordUpdatedSuccess: "비밀번호가 업데이트되었습니다.",
+  enterCurrentPassword: "현재 비밀번호를 입력하세요.",
+  newPasswordTooShort: "새 비밀번호는 최소 {min}자 이상이어야 합니다.",
+  newPasswordMustDiffer: "새 비밀번호는 현재 비밀번호와 달라야 합니다.",
+  newPasswordsMismatch: "새 비밀번호가 일치하지 않습니다.",
+
+  inboxApproved: "예약이 승인되었습니다",
+  inboxRejected: "예약이 거절되었습니다",
+  inboxChangeApproved: "예약 변경이 승인되었습니다",
+  inboxChangeRejected: "예약 변경이 거절되었습니다",
+  inboxWaitlistOffer: "대기 중인 공간이 이용 가능합니다",
+  inboxUpdate: "예약 업데이트",
+  inboxLoading: "알림을 불러오는 중...",
+  inboxMarkAllRead: "모두 읽음으로 표시",
+  inboxEmpty: "아직 알림이 없습니다.",
+  inboxUnread: "읽지 않음",
+  inboxLoadOlder: "이전 알림 불러오기",
 };
 
 const th: TranslationDict = {
@@ -1014,6 +1108,24 @@ const th: TranslationDict = {
     "รับการแจ้งเตือนเมื่อผู้ดูแลอนุมัติหรือปฏิเสธคำขอจองของคุณ",
   enableDecisionAlerts: "เปิดการแจ้งเตือนผล",
   disableDecisionAlerts: "ปิดการแจ้งเตือนผล",
+
+  passwordUpdatedSuccess: "อัปเดตรหัสผ่านเรียบร้อยแล้ว",
+  enterCurrentPassword: "กรุณากรอกรหัสผ่านปัจจุบัน",
+  newPasswordTooShort: "รหัสผ่านใหม่ต้องมีอย่างน้อย {min} ตัวอักษร",
+  newPasswordMustDiffer: "รหัสผ่านใหม่ต้องแตกต่างจากรหัสผ่านปัจจุบัน",
+  newPasswordsMismatch: "รหัสผ่านใหม่ทั้งสองช่องไม่ตรงกัน",
+
+  inboxApproved: "อนุมัติการจองแล้ว",
+  inboxRejected: "ปฏิเสธการจองแล้ว",
+  inboxChangeApproved: "อนุมัติการแก้ไขการจองแล้ว",
+  inboxChangeRejected: "ปฏิเสธการแก้ไขการจองแล้ว",
+  inboxWaitlistOffer: "ห้องในคิวรอว่างแล้ว",
+  inboxUpdate: "อัปเดตการจอง",
+  inboxLoading: "กำลังโหลดการแจ้งเตือน...",
+  inboxMarkAllRead: "ทำเครื่องหมายว่าอ่านทั้งหมดแล้ว",
+  inboxEmpty: "ยังไม่มีการแจ้งเตือน",
+  inboxUnread: "ยังไม่อ่าน",
+  inboxLoadOlder: "โหลดการแจ้งเตือนก่อนหน้า",
 };
 
 export const TRANSLATIONS: Record<AppLanguage, TranslationDict> = {

@@ -2,8 +2,25 @@ import { useQuery } from "@tanstack/react-query";
 import { useAuth } from "@/providers/auth-provider";
 import { apiRequest } from "@/lib/api";
 
+export type InboxContext = {
+  roomCode: string;
+  roomName: string;
+  startsAt: string;
+  endsAt: string;
+  offerExpiresAt?: string | null;
+};
+
+export type InboxItem = {
+  id: string;
+  kind: string;
+  targetId: string;
+  createdAt: string;
+  readAt: string | null;
+  context?: InboxContext;
+};
+
 export type InboxPage = {
-  items: { id: string; kind: string; targetId: string; createdAt: string; readAt: string | null }[];
+  items: InboxItem[];
   unread: number;
   nextCursor: string | null;
 };

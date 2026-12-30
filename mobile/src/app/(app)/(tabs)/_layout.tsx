@@ -1,6 +1,7 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { Redirect, Tabs } from "expo-router";
 import { Spacing, Typography } from "@/constants/theme";
+import { useInbox } from "@/features/room-workflows/queries";
 import { useAuth } from "@/providers/auth-provider";
 import { useI18n } from "@/providers/language-provider";
 import { useTheme } from "@/providers/theme-provider";
@@ -11,6 +12,8 @@ export default function TabsLayout() {
   const { t } = useI18n();
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
+  const inbox = useInbox();
+  const unreadCount = inbox.data?.unread ?? 0;
   if (user?.role === "ADMIN") return <Redirect href="/(app)/admin" />;
   return (
     <Tabs
@@ -62,9 +65,11 @@ export default function TabsLayout() {
       <Tabs.Screen
         name="reservations"
         options={{
-          title: "My Reservations",
+          title: t("bookingsTitle"),
           tabBarLabel: t("tabBookings"),
           tabBarAccessibilityLabel: "My reservations",
+          tabBarBadge:
+            unreadCount > 0 ? (unreadCount > 99 ? "99+" : unreadCount) : undefined,
           tabBarIcon: ({ color, focused, size }) => (
             <Ionicons
               name={focused ? "calendar" : "calendar-outline"}

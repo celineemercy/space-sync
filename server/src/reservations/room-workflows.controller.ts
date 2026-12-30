@@ -34,6 +34,7 @@ import {
 import { parseTimeRange } from '../common/time-range.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { CacheService } from '../redis/cache.service.js';
+import { NotificationsService } from '../notifications/notifications.service.js';
 
 class SlotDto {
   @IsISO8601({ strict: true })
@@ -62,7 +63,15 @@ export class RoomWorkflowsController {
   constructor(
     private readonly db: PrismaService,
     @Optional() private readonly cache?: CacheService,
+    @Optional() private readonly notifications?: NotificationsService,
   ) {}
+
+  private notifyWaitlistOffers(offeredIds: string[]) {
+    if (!this.notifications || !offeredIds.length) return;
+    for (const entryId of offeredIds) {
+      void this.notifications.waitlistOffer(entryId).catch(() => undefined);
+    }
+  }
 
   @Get('inbox')
   async inbox(@CurrentUser() user: AuthUser, @Query('cursor') cursor?: string) {
@@ -105,8 +114,81 @@ export class RoomWorkflowsController {
       }),
     ]);
     const items = rows.slice(0, 30);
+    const reservationIds = [
+      ...new Set(
+        items
+          .filter((item) => item.kind !== 'WAITLIST_OFFER')
+          .map((item) => item.targetId),
+      ),
+    ];
+    const waitlistIds = [
+      ...new Set(
+        items
+          .filter((item) => item.kind === 'WAITLIST_OFFER')
+          .map((item) => item.targetId),
+      ),
+    ];
+    const [reservations, waitlistEntries] = await Promise.all([
+      reservationIds.length && this.db.reservation?.findMany
+        ? this.db.reservation.findMany({
+            where: { id: { in: reservationIds }, userId: user.userId },
+            select: {
+              id: true,
+              startsAt: true,
+              endsAt: true,
+              room: { select: { code: true, name: true } },
+            },
+          })
+        : Promise.resolve([]),
+      waitlistIds.length && this.db.waitlistEntry?.findMany
+        ? this.db.waitlistEntry.findMany({
+            where: { id: { in: waitlistIds }, userId: user.userId },
+            select: {
+              id: true,
+              startsAt: true,
+              endsAt: true,
+              offerExpiresAt: true,
+              room: { select: { code: true, name: true } },
+            },
+          })
+        : Promise.resolve([]),
+    ]);
+    const reservationMap = new Map(reservations.map((r) => [r.id, r]));
+    const waitlistMap = new Map(waitlistEntries.map((w) => [w.id, w]));
     return {
-      items,
+      items: items.map((item) => {
+        if (item.kind === 'WAITLIST_OFFER') {
+          const entry = waitlistMap.get(item.targetId);
+          return {
+            ...item,
+            ...(entry
+              ? {
+                  context: {
+                    roomCode: entry.room.code,
+                    roomName: entry.room.name,
+                    startsAt: entry.startsAt.toISOString(),
+                    endsAt: entry.endsAt.toISOString(),
+                    offerExpiresAt: entry.offerExpiresAt?.toISOString() ?? null,
+                  },
+                }
+              : {}),
+          };
+        }
+        const booking = reservationMap.get(item.targetId);
+        return {
+          ...item,
+          ...(booking
+            ? {
+                context: {
+                  roomCode: booking.room.code,
+                  roomName: booking.room.name,
+                  startsAt: booking.startsAt.toISOString(),
+                  endsAt: booking.endsAt.toISOString(),
+                },
+              }
+            : {}),
+        };
+      }),
       unread,
       nextCursor: rows.length > 30 ? items[29].id : null,
     };
@@ -235,11 +317,11 @@ export class RoomWorkflowsController {
   @Delete('waitlist/:id')
   async leave(@CurrentUser() user: AuthUser, @Param('id') id: string) {
     this.student(user);
-    await this.db.$transaction(async (tx) => {
+    const offeredIds = await this.db.$transaction(async (tx) => {
       const entry = await tx.waitlistEntry.findFirst({
         where: { id, userId: user.userId },
       });
-      if (!entry) return;
+      if (!entry) return [];
       await tx.$queryRaw`SELECT "id" FROM "Room" WHERE "id" = ${entry.roomId} FOR UPDATE`;
       await tx.waitlistEntry.updateMany({
         where: {
@@ -250,8 +332,9 @@ export class RoomWorkflowsController {
         },
         data: { withdrawnAt: new Date() },
       });
-      await issueWaitlistOffers(tx, entry.roomId);
+      return issueWaitlistOffers(tx, entry.roomId);
     });
+    this.notifyWaitlistOffers(offeredIds);
     return { ok: true };
   }
 
@@ -381,15 +464,16 @@ export class RoomWorkflowsController {
   @Delete('rooms/:roomId/blocks/:id')
   @UseGuards(AdminGuard)
   async cancel(@Param('roomId') roomId: string, @Param('id') id: string) {
-    await this.db.$transaction(async (tx) => {
+    const offeredIds = await this.db.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT "id" FROM "Room" WHERE "id" = ${roomId} FOR UPDATE`;
       await tx.roomBlock.updateMany({
         where: { id, roomId, cancelledAt: null },
         data: { cancelledAt: new Date() },
       });
-      await issueWaitlistOffers(tx, roomId);
+      return issueWaitlistOffers(tx, roomId);
     });
     await this.cache?.bumpVersion('availability');
+    this.notifyWaitlistOffers(offeredIds);
     return { ok: true };
   }
 }
