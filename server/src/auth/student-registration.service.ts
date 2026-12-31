@@ -10,12 +10,13 @@ import nodemailer from 'nodemailer';
 import { ApiException } from '../common/api-exception.js';
 import { parseAllowedEmailDomains } from '../config/environment.js';
 import { PrismaService } from '../prisma/prisma.service.js';
-
-const CODE_LIFETIME_MS = 10 * 60_000;
-const RESEND_DELAY_MS = 60_000;
-const SEND_WINDOW_MS = 60 * 60_000;
-const MAX_SENDS_PER_WINDOW = 5;
-const MAX_ATTEMPTS = 5;
+import {
+  CODE_LIFETIME_MS,
+  MAX_ATTEMPTS,
+  MAX_SENDS_PER_WINDOW,
+  RESEND_DELAY_MS,
+  SEND_WINDOW_MS,
+} from './verification-code-policy.js';
 
 @Injectable()
 export class StudentRegistrationService

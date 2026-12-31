@@ -1014,11 +1014,6 @@ export class RoomsService {
     }
   }
 
-  async preview(roomId: string) {
-    const meta = await this.previewMetadata(roomId);
-    return this.openPreviewContent(meta);
-  }
-
   async schedule(roomId: string, date?: string) {
     const day = campusDay(date);
     const now = new Date();

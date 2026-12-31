@@ -23,8 +23,6 @@ export const roomDetailInclude = {
   },
 } satisfies Prisma.RoomInclude;
 
-export const roomWithFacilities = roomDetailInclude;
-
 type RoomImageRecord = {
   id: string;
   imageKey: string;
