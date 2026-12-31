@@ -2,7 +2,7 @@
   "expo": {
     "name": "space-sync",
     "slug": "space-sync",
-    "version": "1.6.2",
+    "version": "1.7.0",
     "orientation": "portrait",
     "icon": "./assets/images/space-sync-icon.png",
     "scheme": "space-sync",
@@ -12,7 +12,7 @@
     },
     "android": {
       "package": "com.celineemercy.spacesync",
-      "versionCode": 1,
+      "versionCode": 15,
       "allowBackup": false,
       "softwareKeyboardLayoutMode": "resize",
       "adaptiveIcon": {

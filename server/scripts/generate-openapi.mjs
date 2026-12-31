@@ -87,7 +87,7 @@ const doc = {
   openapi: '3.1.0',
   info: {
     title: 'space-sync API',
-    version: '1.6.2',
+    version: '1.7.0',
     description:
       'Campus room reservation, waitlist, check-in, and facility management API.',
   },
