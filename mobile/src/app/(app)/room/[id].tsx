@@ -27,6 +27,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiRequest, ApiClientError } from "@/lib/api";
 import { useWaitlist } from "@/features/room-workflows/queries";
 import { reservationDocumentMime } from "@/features/reservations/document";
+import { compressImageIfNeeded } from "@/lib/image-compression";
 import type { TranslationKey } from "@/i18n/translations";
 import { bookingError } from "@/features/reservations/booking-error";
 import { useCreateReservation } from "@/features/reservations/queries";
@@ -213,7 +214,11 @@ export default function RoomDetailScreen() {
         if (!selected)
           throw new Error(t("invalidBookingDocument"));
         const mimeType = reservationDocumentMime(selected);
-        setDocument({ ...selected, mimeType });
+        const prepared = await compressImageIfNeeded({
+          ...selected,
+          mimeType,
+        });
+        setDocument(prepared);
         setDocumentError(null);
       } catch {
         setDocument(null);
@@ -781,26 +786,40 @@ export default function RoomDetailScreen() {
               onPress={() => void chooseDocument()}
             />
             {document ? (
-              <View
-                style={[
-                  styles.fileChip,
-                  { backgroundColor: colors.surfaceMuted },
-                ]}
-              >
-                <Ionicons
-                  name="document-text-outline"
-                  size={16}
-                  color={colors.primary}
-                />
-                <Text
-                  numberOfLines={1}
-                  style={[styles.fileName, { color: colors.text }]}
+              <View style={{ gap: Spacing.xs }}>
+                {document.mimeType?.startsWith("image/") ? (
+                  <Image
+                    source={{ uri: document.uri }}
+                    style={{
+                      width: "100%",
+                      height: 140,
+                      borderRadius: Radius.md,
+                      backgroundColor: colors.surfaceMuted,
+                    }}
+                    contentFit="cover"
+                  />
+                ) : null}
+                <View
+                  style={[
+                    styles.fileChip,
+                    { backgroundColor: colors.surfaceMuted },
+                  ]}
                 >
-                  {document.name}
-                  {document.size
-                    ? ` · ${(document.size / 1024 / 1024).toFixed(1)} MB`
-                    : ""}
-                </Text>
+                  <Ionicons
+                    name="document-text-outline"
+                    size={16}
+                    color={colors.primary}
+                  />
+                  <Text
+                    numberOfLines={1}
+                    style={[styles.fileName, { color: colors.text }]}
+                  >
+                    {document.name}
+                    {document.size
+                      ? ` · ${(document.size / 1024 / 1024).toFixed(1)} MB`
+                      : ""}
+                  </Text>
+                </View>
               </View>
             ) : null}
             {documentError ? (

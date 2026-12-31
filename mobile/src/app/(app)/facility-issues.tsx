@@ -5,6 +5,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import * as DocumentPicker from "expo-document-picker";
+import { Image } from "expo-image";
 import { useState } from "react";
 import { Text, View } from "react-native";
 import { Screen } from "@/components/ui/screen";
@@ -20,6 +21,7 @@ import {
 } from "@/features/booking-tools/repository";
 import { openPermissionDocument } from "@/features/admin/open-document";
 import { reservationDocumentMime } from "@/features/reservations/document";
+import { compressImageIfNeeded } from "@/lib/image-compression";
 import { isOfflineError } from "@/features/reservations/use-cases";
 import { cachePrivateTools, readPrivateTools } from "@/storage/database";
 import { useAuth } from "@/providers/auth-provider";
@@ -98,7 +100,8 @@ export default function FacilityIssuesScreen() {
       const mimeType = reservationDocumentMime(asset);
       if (!mimeType.startsWith("image/") || (asset.size ?? 0) > 5 * 1024 * 1024)
         throw new Error("Gunakan foto JPG atau PNG maksimum 5 MB.");
-      setPhoto({ ...asset, mimeType });
+      const prepared = await compressImageIfNeeded({ ...asset, mimeType });
+      setPhoto(prepared);
       setError(null);
     } catch (e) {
       setError(e instanceof Error ? e : new Error("Gagal memilih foto."));
@@ -133,11 +136,23 @@ export default function FacilityIssuesScreen() {
               onPress={() => void pick()}
             />
             {photo ? (
-              <AppButton
-                label="Hapus foto"
-                variant="secondary"
-                onPress={() => setPhoto(undefined)}
-              />
+              <>
+                <Image
+                  source={{ uri: photo.uri }}
+                  style={{
+                    width: "100%",
+                    height: 150,
+                    borderRadius: Radius.md,
+                    backgroundColor: colors.surfaceMuted,
+                  }}
+                  contentFit="cover"
+                />
+                <AppButton
+                  label="Hapus foto"
+                  variant="secondary"
+                  onPress={() => setPhoto(undefined)}
+                />
+              </>
             ) : null}
             <Text style={{ ...Typography.caption, color: colors.textMuted }}>
               Laporan diperiksa admin; ketersediaan ruangan tidak berubah
