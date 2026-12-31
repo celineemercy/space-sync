@@ -13,6 +13,7 @@ import { TokenRevocationService } from './token-revocation.service.js';
 import { WebSessionService } from './web-session.service.js';
 import { NotificationsModule } from '../notifications/notifications.module.js';
 import { StudentRegistrationService } from './student-registration.service.js';
+import { PasswordResetService } from './password-reset.service.js';
 
 @Module({
   imports: [
@@ -35,6 +36,7 @@ import { StudentRegistrationService } from './student-registration.service.js';
   providers: [
     AuthService,
     StudentRegistrationService,
+    PasswordResetService,
     JwtStrategy,
     JwtAuthGuard,
     AdminGuard,

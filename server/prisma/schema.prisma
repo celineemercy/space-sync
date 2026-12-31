@@ -65,6 +65,18 @@ model StudentRegistrationCode {
   @@index([windowStartedAt])
 }
 
+model PasswordResetCode {
+  email           String   @id
+  digest          String
+  attempts        Int      @default(0)
+  sentAt          DateTime
+  expiresAt       DateTime
+  windowStartedAt DateTime
+  sentCount       Int      @default(1)
+
+  @@index([windowStartedAt])
+}
+
 model WebSession {
   id        String   @id @default(cuid())
   tokenHash String   @unique

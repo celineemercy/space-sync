@@ -127,6 +127,16 @@ export default function LoginScreen() {
         }
       />
 
+      <Pressable
+        accessibilityRole="button"
+        onPress={() => router.push("/(auth)/forgot-password")}
+        style={styles.registerLink}
+      >
+        <Text style={[styles.registerAction, { color: colors.primary }]}>
+          {language === "id" ? "Lupa kata sandi?" : "Forgot password?"}
+        </Text>
+      </Pressable>
+
       {role === "STUDENT" ? (
         <Pressable
           accessibilityRole="link"

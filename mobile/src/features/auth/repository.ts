@@ -160,4 +160,27 @@ export const authRepository = {
       token,
     );
   },
+  requestPasswordResetCode(
+    email: string,
+  ): Promise<{ accepted: boolean; resendAfterSeconds: number }> {
+    return apiRequest<{ accepted: boolean; resendAfterSeconds: number }>(
+      "/auth/password-reset/request-code",
+      {
+        method: "POST",
+        body: JSON.stringify({ email }),
+        skipUnauthorizedHandler: true,
+      },
+    );
+  },
+  confirmPasswordReset(input: {
+    email: string;
+    code: string;
+    newPassword: string;
+  }): Promise<{ updated: boolean }> {
+    return apiRequest<{ updated: boolean }>("/auth/password-reset/confirm", {
+      method: "POST",
+      body: JSON.stringify(input),
+      skipUnauthorizedHandler: true,
+    });
+  },
 };

@@ -4,6 +4,7 @@ import {
   Delete,
   Get,
   HttpCode,
+  Optional,
   Patch,
   Post,
   Req,
@@ -18,6 +19,10 @@ import { AppAttestationGuard } from './app-attestation.guard.js';
 import { AuthService } from './auth.service.js';
 import { ChangePasswordDto } from './dto/change-password.dto.js';
 import { DeleteAccountDto } from './dto/delete-account.dto.js';
+import {
+  ConfirmPasswordResetDto,
+  RequestPasswordResetCodeDto,
+} from './dto/password-reset.dto.js';
 import { LoginDto } from './dto/login.dto.js';
 import { RefreshTokenDto } from './dto/refresh-token.dto.js';
 import { RegisterDto, RequestRegistrationCodeDto } from './dto/register.dto.js';
@@ -28,6 +33,7 @@ import type { AuthUser } from './auth-user.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { PushTokenDto } from '../notifications/push-token.dto.js';
 import { WebSessionService } from './web-session.service.js';
+import { PasswordResetService } from './password-reset.service.js';
 import {
   CSRF_HEADER_NAME,
   extractWebSessionToken,
@@ -43,6 +49,7 @@ export class AuthController {
     private readonly auth: AuthService,
     private readonly notifications: NotificationsService,
     private readonly webSessions: WebSessionService,
+    @Optional() private readonly passwordReset?: PasswordResetService,
   ) {}
 
   @Post('login')
@@ -93,6 +100,62 @@ export class AuthController {
   ) {
     this.setNoStore(response);
     return this.auth.register(input);
+  }
+
+  @Post('password-reset/request-code')
+  @HttpCode(202)
+  @UseGuards(AppAttestationGuard)
+  @IpThrottleOnly()
+  @Throttle({
+    default: { limit: 5, ttl: 60_000 },
+    'ip-burst': { limit: 10, ttl: 60_000 },
+  })
+  requestPasswordResetCode(
+    @Body() input: RequestPasswordResetCodeDto,
+    @Req() request: Request,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    this.setNoStore(response);
+    if (request.get('Origin') !== undefined || request.get('Cookie'))
+      this.assertTrustedOrigin(request);
+    if (!this.passwordReset) {
+      throw new ApiException(
+        503,
+        'PASSWORD_RESET_UNAVAILABLE',
+        'Password reset is temporarily unavailable.',
+      );
+    }
+    return this.passwordReset.requestCode(input.email);
+  }
+
+  @Post('password-reset/confirm')
+  @HttpCode(200)
+  @UseGuards(AppAttestationGuard)
+  @IpThrottleOnly()
+  @Throttle({
+    default: { limit: 5, ttl: 60_000 },
+    'ip-burst': { limit: 15, ttl: 60_000 },
+  })
+  confirmPasswordReset(
+    @Body() input: ConfirmPasswordResetDto,
+    @Req() request: Request,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    this.setNoStore(response);
+    if (request.get('Origin') !== undefined || request.get('Cookie'))
+      this.assertTrustedOrigin(request);
+    if (!this.passwordReset) {
+      throw new ApiException(
+        503,
+        'PASSWORD_RESET_UNAVAILABLE',
+        'Password reset is temporarily unavailable.',
+      );
+    }
+    return this.passwordReset.confirmReset(
+      input.email,
+      input.code,
+      input.newPassword,
+    );
   }
 
   @Get('admin-setup/status')
