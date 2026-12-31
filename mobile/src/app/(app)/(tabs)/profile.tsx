@@ -1,6 +1,6 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { useRouter } from "expo-router";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { AppButton } from "@/components/ui/app-button";
 import { AppHeader } from "@/components/ui/app-header";
@@ -18,12 +18,18 @@ import { DecisionPushControl } from "@/features/notifications/decision-push-cont
 import { useAuth } from "@/providers/auth-provider";
 import { useI18n } from "@/providers/language-provider";
 import { useTheme } from "@/providers/theme-provider";
+import { useToast } from "@/providers/toast-provider";
 
 export default function ProfileScreen() {
   const router = useRouter();
   const { user, accessToken, signOut, isSigningOut } = useAuth();
   const { colors } = useTheme();
   const { t } = useI18n();
+  const { showToast } = useToast();
+  const [fullName, setFullName] = useState(user?.fullName ?? "");
+  const [studentId, setStudentId] = useState(user?.studentId ?? "");
+  const [savingProfile, setSavingProfile] = useState(false);
+  const [profileError, setProfileError] = useState<Error | null>(null);
   const [confirmSignOut, setConfirmSignOut] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deletePassword, setDeletePassword] = useState("");
@@ -32,6 +38,46 @@ export default function ProfileScreen() {
   const [error, setError] = useState<Error | null>(null);
 
   const isAdmin = user?.role === "ADMIN";
+
+  useEffect(() => {
+    if (!user || isAdmin || typeof authRepository.getProfile !== "function") {
+      return;
+    }
+    let active = true;
+    void authRepository
+      .getProfile(accessToken)
+      .then((profile) => {
+        if (!active || !profile) return;
+        setFullName(profile.fullName ?? "");
+        setStudentId(profile.studentId ?? "");
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [user, isAdmin, accessToken]);
+
+  const handleSaveProfile = async () => {
+    setProfileError(null);
+    setSavingProfile(true);
+    try {
+      const updated = await authRepository.updateProfile(
+        { fullName, studentId },
+        accessToken,
+      );
+      setFullName(updated.fullName ?? "");
+      setStudentId(updated.studentId ?? "");
+      showToast("Profile updated.", "success");
+    } catch (reason) {
+      setProfileError(
+        reason instanceof Error
+          ? reason
+          : new Error("Could not update profile. Try again."),
+      );
+    } finally {
+      setSavingProfile(false);
+    }
+  };
 
   const handleDeleteAccount = async () => {
     if (!deletePassword) {
@@ -139,6 +185,45 @@ export default function ProfileScreen() {
             variant="secondary"
             onPress={() => router.push("/(app)/facility-issues")}
           />
+        ) : null}
+
+        {!isAdmin ? (
+          <View
+            style={[
+              styles.card,
+              Shadows.card,
+              { backgroundColor: colors.surface, borderColor: colors.border },
+            ]}
+          >
+            <Text style={[styles.name, { color: colors.text }]}>
+              Student details
+            </Text>
+            <FormField
+              label="Full name"
+              value={fullName}
+              onChangeText={(value) => {
+                setProfileError(null);
+                setFullName(value);
+              }}
+              placeholder="e.g. Budi Santoso"
+            />
+            <FormField
+              label="Student ID (NIM)"
+              value={studentId}
+              onChangeText={(value) => {
+                setProfileError(null);
+                setStudentId(value);
+              }}
+              placeholder="e.g. 240123456"
+            />
+            {profileError ? <StatusMessage error={profileError} /> : null}
+            <AppButton
+              label="Save profile"
+              variant="secondary"
+              loading={savingProfile}
+              onPress={() => void handleSaveProfile()}
+            />
+          </View>
         ) : null}
 
         <ChangePasswordCard />

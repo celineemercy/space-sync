@@ -2,6 +2,8 @@ export type User = {
   id: string;
   email: string;
   role?: "STUDENT" | "ADMIN";
+  fullName?: string | null;
+  studentId?: string | null;
 };
 
 export type Facility = {
@@ -72,7 +74,9 @@ export type Reservation = {
   room: Pick<Room, "id" | "code" | "name" | "location" | "capacity">;
 };
 
-export type AdminReservation = Reservation & { student: Pick<User, "id" | "email"> };
+export type AdminReservation = Reservation & {
+  student: Pick<User, "id" | "email" | "fullName" | "studentId">;
+};
 
 export type LoginResponse = {
   accessToken: string;

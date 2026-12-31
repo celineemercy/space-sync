@@ -1,5 +1,6 @@
 import {
   IsEmail,
+  IsOptional,
   IsString,
   Matches,
   MaxLength,
@@ -22,4 +23,14 @@ export class RegisterDto extends RequestRegistrationCodeDto {
   @ValidateIf((_, value) => value !== undefined)
   @Matches(/^\d{6}$/)
   code?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  fullName?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  studentId?: string;
 }

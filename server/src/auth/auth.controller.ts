@@ -18,6 +18,7 @@ import { IpThrottleOnly } from '../common/app-throttler.guard.js';
 import { AppAttestationGuard } from './app-attestation.guard.js';
 import { AuthService } from './auth.service.js';
 import { ChangePasswordDto } from './dto/change-password.dto.js';
+import { UpdateProfileDto } from './dto/update-profile.dto.js';
 import { DeleteAccountDto } from './dto/delete-account.dto.js';
 import {
   ConfirmPasswordResetDto,
@@ -215,6 +216,29 @@ export class AuthController {
   ) {
     this.setNoStore(response);
     return this.auth.changePassword(user, input);
+  }
+
+  @Get('profile')
+  @UseGuards(JwtAuthGuard)
+  getProfile(
+    @CurrentUser() user: AuthUser,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    this.setNoStore(response);
+    return this.auth.getProfile(user);
+  }
+
+  @Patch('profile')
+  @HttpCode(200)
+  @UseGuards(JwtAuthGuard)
+  @Throttle({ default: { limit: 15, ttl: 60_000 } })
+  updateProfile(
+    @CurrentUser() user: AuthUser,
+    @Body() input: UpdateProfileDto,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    this.setNoStore(response);
+    return this.auth.updateProfile(user, input);
   }
 
   @Delete('account')

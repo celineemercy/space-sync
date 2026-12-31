@@ -21,6 +21,7 @@ import { documentDirectory } from '../reservations/documents.service.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 import type { AuthUser } from './auth-user.js';
 import type { ChangePasswordDto } from './dto/change-password.dto.js';
+import type { UpdateProfileDto } from './dto/update-profile.dto.js';
 import type { LoginDto } from './dto/login.dto.js';
 import type { RegisterDto } from './dto/register.dto.js';
 import type { SetupAdminDto } from './dto/setup-admin.dto.js';
@@ -497,6 +498,60 @@ export class AuthService {
     };
   }
 
+  async getProfile(user: AuthUser) {
+    const record = await this.prisma.user.findUnique({
+      where: { id: user.userId },
+      select: {
+        id: true,
+        email: true,
+        role: true,
+        fullName: true,
+        studentId: true,
+        deletedAt: true,
+      },
+    });
+    if (!record || record.deletedAt) {
+      throw new ApiException(404, 'USER_NOT_FOUND', 'Account not found.');
+    }
+    return {
+      id: record.id,
+      email: record.email,
+      role: record.role,
+      fullName: record.fullName ?? null,
+      studentId: record.studentId ?? null,
+    };
+  }
+
+  async updateProfile(user: AuthUser, input: UpdateProfileDto) {
+    const data: { fullName?: string | null; studentId?: string | null } = {};
+    if (input.fullName !== undefined) {
+      const trimmed = input.fullName.trim();
+      data.fullName = trimmed || null;
+    }
+    if (input.studentId !== undefined) {
+      const trimmed = input.studentId.trim();
+      data.studentId = trimmed || null;
+    }
+    const updated = await this.prisma.user.update({
+      where: { id: user.userId },
+      data,
+      select: {
+        id: true,
+        email: true,
+        role: true,
+        fullName: true,
+        studentId: true,
+      },
+    });
+    return {
+      id: updated.id,
+      email: updated.email,
+      role: updated.role,
+      fullName: updated.fullName ?? null,
+      studentId: updated.studentId ?? null,
+    };
+  }
+
   async deleteAccount(user: AuthUser, password: string) {
     if (user.role !== 'STUDENT') {
       throw new ApiException(
@@ -633,6 +688,8 @@ export class AuthService {
           where: { id: user.userId },
           data: {
             email: `deleted-${user.userId}@deleted.invalid`,
+            fullName: null,
+            studentId: null,
             passwordHash: unusableHash,
             passwordChangedAt: now,
             deletedAt: now,

@@ -34,6 +34,8 @@ model User {
   passwordChangedAt  DateTime?
   sessionVersion     Int           @default(0)
   role               UserRole      @default(STUDENT)
+  fullName           String?
+  studentId          String?
   pushToken          String?       @unique
   pushTokenExpiresAt DateTime?
   deletedAt          DateTime?
@@ -51,6 +53,7 @@ model User {
 
   @@index([role, email])
   @@index([deletedAt])
+  @@index([studentId])
 }
 
 model StudentRegistrationCode {

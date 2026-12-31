@@ -943,7 +943,12 @@ export class ReservationsService implements OnModuleInit, OnModuleDestroy {
     const [items, total] = await Promise.all([
       this.prisma.reservation.findMany({
         where,
-        include: { ...reservationWithRoom, user: { select: { id: true, email: true } } },
+        include: {
+          ...reservationWithRoom,
+          user: {
+            select: { id: true, email: true, fullName: true, studentId: true },
+          },
+        },
         orderBy: { createdAt: 'desc' },
         skip: (parsedPage - 1) * parsedLimit,
         take: parsedLimit,
@@ -966,7 +971,12 @@ export class ReservationsService implements OnModuleInit, OnModuleDestroy {
     this.admin(user);
     const item = await this.prisma.reservation.findUnique({
       where: { id },
-      include: { ...reservationWithRoom, user: { select: { id: true, email: true } } },
+      include: {
+        ...reservationWithRoom,
+        user: {
+          select: { id: true, email: true, fullName: true, studentId: true },
+        },
+      },
     });
     if (!item) {
       throw new ApiException(404, 'RESERVATION_NOT_FOUND', 'The request does not exist.');

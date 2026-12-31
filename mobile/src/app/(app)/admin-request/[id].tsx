@@ -98,6 +98,13 @@ export default function AdminRequestScreen() {
       <View style={[styles.card, Shadows.card]}>
         <Text style={styles.label}>Student</Text>
         <Text style={styles.value}>{item.student.email}</Text>
+        {item.student.fullName || item.student.studentId ? (
+          <Text style={styles.subvalue}>
+            {[item.student.fullName, item.student.studentId]
+              .filter(Boolean)
+              .join(" · ")}
+          </Text>
+        ) : null}
 
         <Text style={styles.label}>Room and time</Text>
         <Text style={styles.value}>

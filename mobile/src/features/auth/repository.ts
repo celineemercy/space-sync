@@ -2,6 +2,7 @@ import { apiRequest } from "@/lib/api";
 import type {
   AdminSetupStatus,
   LoginResponse,
+  User,
   WebSessionResponse,
 } from "@/types/domain";
 import type { LoginInput, RegisterInput } from "./validation";
@@ -182,5 +183,21 @@ export const authRepository = {
       body: JSON.stringify(input),
       skipUnauthorizedHandler: true,
     });
+  },
+  getProfile(token?: string | null): Promise<User> {
+    return apiRequest<User>("/auth/profile", { method: "GET" }, token);
+  },
+  updateProfile(
+    input: { fullName?: string; studentId?: string },
+    token?: string | null,
+  ): Promise<User> {
+    return apiRequest<User>(
+      "/auth/profile",
+      {
+        method: "PATCH",
+        body: JSON.stringify(input),
+      },
+      token,
+    );
   },
 };
