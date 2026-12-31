@@ -45,7 +45,7 @@ export class IssuesService {
       throw new ApiException(
         404,
         'ISSUE_NOT_FOUND',
-        'Laporan tidak ditemukan.',
+        'Facility report not found.',
       );
     return item;
   }
@@ -97,23 +97,23 @@ export class IssuesService {
         throw new ApiException(
           403,
           'STUDENT_REQUIRED',
-          'Akses mahasiswa diperlukan.',
+          'Student access required.',
         );
       if (!(await this.prisma.room.findUnique({ where: { id: input.roomId } })))
         throw new ApiException(
           404,
           'ROOM_NOT_FOUND',
-          'Ruangan tidak ditemukan.',
+          'Room not found.',
         );
       if (photo) {
         if (photo.size > 5 * 1024 * 1024)
-          throw new ApiException(400, 'INVALID_PHOTO', 'Foto maksimum 5 MB.');
+          throw new ApiException(400, 'INVALID_PHOTO', 'Photo must be 5 MB or smaller.');
         const mime = await this.documents.validate(photo);
         if (!['image/jpeg', 'image/png'].includes(mime))
           throw new ApiException(
             400,
             'INVALID_PHOTO',
-            'Gunakan foto JPG atau PNG.',
+            'Use a JPG or PNG photo.',
           );
         saved = await this.documents.save(photo, mime);
       }
@@ -144,12 +144,12 @@ export class IssuesService {
   }
   async update(user: AuthUser, id: string, input: UpdateFacilityIssueDto) {
     if (user.role !== 'ADMIN')
-      throw new ApiException(403, 'ADMIN_REQUIRED', 'Akses admin diperlukan.');
+      throw new ApiException(403, 'ADMIN_REQUIRED', 'Admin access required.');
     if (input.status === 'REJECTED' && !input.note?.trim())
       throw new ApiException(
         400,
         'REASON_REQUIRED',
-        'Alasan penolakan wajib diisi.',
+        'A rejection reason is required.',
       );
     return this.prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT "id" FROM "FacilityIssue" WHERE "id" = ${id} FOR UPDATE`;
@@ -158,7 +158,7 @@ export class IssuesService {
         throw new ApiException(
           404,
           'ISSUE_NOT_FOUND',
-          'Laporan tidak ditemukan.',
+          'Facility report not found.',
         );
       const allowed: Record<string, string[]> = {
         NEW: ['IN_PROGRESS', 'REJECTED'],
@@ -168,7 +168,7 @@ export class IssuesService {
         throw new ApiException(
           409,
           'INVALID_ISSUE_TRANSITION',
-          'Status laporan sudah berubah atau sudah ditutup.',
+          'This report has already been updated or closed.',
         );
       return this.dto(
         await tx.facilityIssue.update({
@@ -191,7 +191,7 @@ export class IssuesService {
   async photo(user: AuthUser, id: string) {
     const issue = await this.find(user, id);
     if (!issue.photoKey || !issue.photoMime)
-      throw new ApiException(404, 'PHOTO_NOT_FOUND', 'Foto tidak ditemukan.');
+      throw new ApiException(404, 'PHOTO_NOT_FOUND', 'Photo not found.');
     try {
       return {
         ...(await this.documents.openStream(issue.photoKey)),
@@ -200,7 +200,7 @@ export class IssuesService {
       };
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
-        throw new ApiException(404, 'PHOTO_NOT_FOUND', 'Foto tidak ditemukan.');
+        throw new ApiException(404, 'PHOTO_NOT_FOUND', 'Photo not found.');
       }
       throw error;
     }

@@ -60,7 +60,7 @@ export class ChangesService {
       throw new ApiException(
         409,
         'CHANGE_NOT_ALLOWED',
-        'Reservasi ini tidak dapat diubah lagi.',
+        'This reservation can no longer be changed.',
       );
     }
   }
@@ -75,7 +75,7 @@ export class ChangesService {
       throw new ApiException(
         404,
         'RESERVATION_NOT_FOUND',
-        'Reservasi tidak ditemukan.',
+        'Reservation not found.',
       );
     await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${before.userId} FOR UPDATE`;
     for (const roomId of [...new Set([before.roomId, targetRoomId])].sort()) {
@@ -87,7 +87,7 @@ export class ChangesService {
       throw new ApiException(
         409,
         'RESERVATION_CHANGED',
-        'Reservasi telah berubah. Muat ulang.',
+        'Reservation has changed. Please reload.',
       );
     return current;
   }
@@ -108,13 +108,13 @@ export class ChangesService {
       throw new ApiException(
         409,
         'ROOM_UNAVAILABLE',
-        'Ruangan tidak tersedia.',
+        'This room is unavailable.',
       );
     if ((r.expectedAttendees ?? 1) > room.capacity)
       throw new ApiException(
         400,
         'CAPACITY_EXCEEDED',
-        'Kapasitas ruangan tidak mencukupi.',
+        'Room capacity is insufficient for the expected attendees.',
       );
     if (
       facilityIds.some(
@@ -124,7 +124,7 @@ export class ChangesService {
       throw new ApiException(
         400,
         'FACILITY_UNAVAILABLE',
-        'Fasilitas yang dibutuhkan tidak tersedia.',
+        'The required facilities are not available in this room.',
       );
     }
     const [classes, reservations] = await Promise.all([
@@ -143,7 +143,7 @@ export class ChangesService {
       throw new ApiException(
         409,
         'RESERVATION_CONFLICT',
-        'Slot tujuan sudah terisi. Reservasi lama tetap berlaku.',
+        'The requested slot is already taken. Your original reservation remains active.',
       );
   }
 
@@ -159,7 +159,7 @@ export class ChangesService {
         throw new ApiException(
           403,
           'STUDENT_REQUIRED',
-          'Akses mahasiswa diperlukan.',
+          'Student access required.',
         );
       const { startsAt, endsAt } = parseTimeRange(input.startsAt, input.endsAt);
       validateBookingWindow(startsAt, endsAt);
@@ -171,7 +171,7 @@ export class ChangesService {
           throw new ApiException(
             404,
             'RESERVATION_NOT_FOUND',
-            'Reservasi tidak ditemukan.',
+            'Reservation not found.',
           );
         this.eligible(r);
         if (
@@ -182,7 +182,7 @@ export class ChangesService {
           throw new ApiException(
             400,
             'NO_CHANGE',
-            'Pilih ruangan atau jadwal yang berbeda.',
+            'Select a different room or time slot.',
           );
         }
         if (
@@ -193,7 +193,7 @@ export class ChangesService {
           throw new ApiException(
             409,
             'CHANGE_ALREADY_PENDING',
-            'Tarik permintaan perubahan sebelumnya terlebih dahulu.',
+            'Withdraw your previous change request first.',
           );
         }
         await this.available(
@@ -322,12 +322,12 @@ export class ChangesService {
     reason?: string,
   ) {
     if (action !== 'WITHDRAWN' && user.role !== 'ADMIN')
-      throw new ApiException(403, 'ADMIN_REQUIRED', 'Akses admin diperlukan.');
+      throw new ApiException(403, 'ADMIN_REQUIRED', 'Admin access required.');
     if (action === 'REJECTED' && !reason?.trim())
       throw new ApiException(
         400,
         'REASON_REQUIRED',
-        'Alasan penolakan wajib diisi.',
+        'A rejection reason is required.',
       );
     await this.expire();
     let approvedOfferedIds: string[] = [];
@@ -339,7 +339,7 @@ export class ChangesService {
         throw new ApiException(
           404,
           'CHANGE_NOT_FOUND',
-          'Permintaan tidak ditemukan.',
+          'Change request not found.',
         );
       const r = await this.lock(tx, snapshot.reservationId, snapshot.roomId);
       await tx.$queryRaw`SELECT "id" FROM "ReservationChangeRequest" WHERE "id" = ${changeId} FOR UPDATE`;
@@ -350,20 +350,20 @@ export class ChangesService {
         throw new ApiException(
           404,
           'CHANGE_NOT_FOUND',
-          'Permintaan tidak ditemukan.',
+          'Change request not found.',
         );
       if (c.status !== 'PENDING')
         throw new ApiException(
           409,
           'CHANGE_ALREADY_DECIDED',
-          'Permintaan sudah ditutup.',
+          'This change request has already been decided.',
         );
       this.eligible(r);
       if (r.status !== 'CONFIRMED' || c.startsAt <= new Date())
         throw new ApiException(
           409,
           'CHANGE_EXPIRED',
-          'Permintaan sudah kedaluwarsa.',
+          'This change request has expired.',
         );
       if (action === 'APPROVED') {
         validateBookingWindow(c.startsAt, c.endsAt);
@@ -423,7 +423,7 @@ export class ChangesService {
       void this.notifications
         .decision(
           result.id,
-          action === 'APPROVED' ? 'Perubahan disetujui' : 'Perubahan ditolak',
+          action === 'APPROVED' ? 'Change approved' : 'Change rejected',
         )
         .catch(() => this.logger.warn('Change push failed.'));
     return result;
@@ -442,7 +442,7 @@ export class ChangesService {
       throw new ApiException(
         404,
         'DOCUMENT_NOT_FOUND',
-        'Dokumen tidak ditemukan.',
+        'Document not found.',
       );
     try {
       return {
@@ -455,7 +455,7 @@ export class ChangesService {
         throw new ApiException(
           404,
           'DOCUMENT_NOT_FOUND',
-          'Dokumen tidak ditemukan.',
+          'Document not found.',
         );
       }
       throw error;
