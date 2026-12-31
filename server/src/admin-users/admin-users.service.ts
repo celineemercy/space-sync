@@ -7,6 +7,7 @@ import { ApiException } from '../common/api-exception.js';
 import { UserRole } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { CacheService } from '../redis/cache.service.js';
+import { AuditLogService } from '../audit/audit-log.module.js';
 import type {
   CreateAdminUserDto,
   ListAdminUsersDto,
@@ -42,6 +43,7 @@ export class AdminUsersService {
   constructor(
     private readonly prisma: PrismaService,
     @Optional() private readonly cache?: CacheService,
+    @Optional() private readonly audit?: AuditLogService,
   ) {}
 
   private assertAdmin(actor: AuthUser) {
@@ -96,6 +98,12 @@ export class AdminUsersService {
           targetId: created.id,
         }),
       );
+      await this.audit?.record({
+        actorId: actor.userId,
+        action: 'admin_user_created',
+        targetType: 'User',
+        targetId: created.id,
+      });
       return toAdminUserDto(created);
     } catch (error) {
       if (
@@ -185,6 +193,13 @@ export class AdminUsersService {
         role: updated.role,
       }),
     );
+    await this.audit?.record({
+      actorId: actor.userId,
+      action: 'admin_role_changed',
+      targetType: 'User',
+      targetId: updated.id,
+      metadata: { role: updated.role },
+    });
 
     return toAdminUserDto(updated);
   }
@@ -234,6 +249,12 @@ export class AdminUsersService {
         targetId: targetUserId,
       }),
     );
+    await this.audit?.record({
+      actorId: actor.userId,
+      action: 'admin_password_reset',
+      targetType: 'User',
+      targetId: targetUserId,
+    });
     return { updated: true, id: targetUserId };
   }
 }

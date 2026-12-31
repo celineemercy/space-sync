@@ -128,6 +128,14 @@ const environmentSchema = z.object({
     emptyToUndefined,
     z.url({ protocol: /^https?$/ }).optional(),
   ),
+  METRICS_TOKEN: z.preprocess(
+    emptyToUndefined,
+    z.string().min(16).max(256).optional(),
+  ),
+  SENTRY_DSN: z.preprocess(
+    emptyToUndefined,
+    z.url({ protocol: /^https?$/ }).optional(),
+  ),
 });
 
 export function parseAllowedEmailDomains(raw?: string): string[] {

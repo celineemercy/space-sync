@@ -80,6 +80,20 @@ model PasswordResetCode {
   @@index([windowStartedAt])
 }
 
+model AuditLog {
+  id         String   @id @default(cuid())
+  actorId    String?
+  action     String
+  targetType String
+  targetId   String
+  metadata   Json?
+  createdAt  DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([targetType, targetId])
+  @@index([actorId])
+}
+
 model WebSession {
   id        String   @id @default(cuid())
   tokenHash String   @unique

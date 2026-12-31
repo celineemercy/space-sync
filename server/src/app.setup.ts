@@ -12,6 +12,7 @@ import helmet from 'helmet';
 import { ApiExceptionFilter } from './common/api-exception.filter.js';
 import { ApiException } from './common/api-exception.js';
 import { parseAllowedOrigins, parseTrustProxy } from './config/environment.js';
+import { MetricsService } from './metrics/metrics.module.js';
 
 function flattenValidationErrors(
   errors: ValidationError[],
@@ -36,6 +37,12 @@ function flattenValidationErrors(
 export function configureApp(app: INestApplication) {
   const requestLogger = new Logger('HttpRequest');
   const config = app.get(ConfigService);
+  let metrics: MetricsService | undefined;
+  try {
+    metrics = app.get(MetricsService, { strict: false });
+  } catch {
+    metrics = undefined;
+  }
   const trustProxy = parseTrustProxy(
     config.get<string>('TRUST_PROXY') ?? process.env.TRUST_PROXY,
   );
@@ -55,6 +62,13 @@ export function configureApp(app: INestApplication) {
       const knownBookingRoute = request.method === 'POST' &&
         (path === '/api/v1/reservations' || path === '/api/v1/auth/refresh');
       const route = knownBookingRoute ? path : request.route?.path ?? 'unmatched';
+      const durationMs = Date.now() - startedAt;
+      metrics?.observeHttpRequest(
+        request.method,
+        route,
+        response.statusCode,
+        durationMs,
+      );
       requestLogger.log(
         JSON.stringify({
           requestId,
@@ -63,7 +77,7 @@ export function configureApp(app: INestApplication) {
           status: response.statusCode,
           timestamp: new Date().toISOString(),
           ...(typeof response.locals.apiErrorCode === 'string' ? { code: response.locals.apiErrorCode } : {}),
-          durationMs: Date.now() - startedAt,
+          durationMs,
         }),
       );
     });

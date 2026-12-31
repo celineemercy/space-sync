@@ -7,6 +7,8 @@ import { PrismaModule } from './prisma/prisma.module.js';
 import { RedisModule } from './redis/redis.module.js';
 import { StorageModule } from './storage/storage-adapter.js';
 import { JobsModule } from './jobs/jobs.module.js';
+import { AuditLogModule } from './audit/audit-log.module.js';
+import { MetricsModule } from './metrics/metrics.module.js';
 import { RedisService } from './redis/redis.service.js';
 import { HealthModule } from './health/health.module.js';
 import { AuthModule } from './auth/auth.module.js';
@@ -44,6 +46,8 @@ import { RedisThrottlerStorage } from './common/redis-throttler.storage.js';
     PrismaModule,
     StorageModule,
     JobsModule,
+    AuditLogModule,
+    MetricsModule,
     HealthModule,
     AuthModule,
     AdminUsersModule,

@@ -8,6 +8,7 @@ import {
 } from '@nestjs/common';
 import { unlink } from 'node:fs/promises';
 import type { Request, Response } from 'express';
+import { captureServerError } from './error-telemetry.js';
 
 type RequestWithFile = Request & { file?: Express.Multer.File };
 
@@ -59,6 +60,11 @@ export class ApiExceptionFilter implements ExceptionFilter {
         `Unhandled error on ${request.method} ${request.route?.path ?? 'unmatched'}`,
         exception,
       );
+      captureServerError(exception, {
+        method: request.method,
+        route: request.route?.path ?? 'unmatched',
+        requestId: (request as Request & { requestId?: string }).requestId,
+      });
     }
 
     const exceptionResponse =

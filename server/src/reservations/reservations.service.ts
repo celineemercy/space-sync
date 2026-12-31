@@ -27,6 +27,7 @@ import { NotificationsService } from '../notifications/notifications.service.js'
 import { CacheService } from '../redis/cache.service.js';
 import { RedisService } from '../redis/redis.service.js';
 import { RoomImagesService } from '../rooms/room-images.service.js';
+import { AuditLogService } from '../audit/audit-log.module.js';
 
 const MAINTENANCE_LOCK_KEY = 'lock:reservation-maintenance';
 const MAINTENANCE_LOCK_TTL_MS = 55_000;
@@ -50,6 +51,7 @@ export class ReservationsService implements OnModuleInit, OnModuleDestroy {
     @Optional() private readonly roomImages?: RoomImagesService,
     @Optional() private readonly cache?: CacheService,
     @Optional() private readonly redis?: RedisService,
+    @Optional() private readonly audit?: AuditLogService,
   ) {}
 
   onModuleInit() {
@@ -1201,6 +1203,13 @@ export class ReservationsService implements OnModuleInit, OnModuleDestroy {
     if (cancelledCount > 0) {
       await this.cache?.bumpVersion('availability');
     }
+    await this.audit?.record({
+      actorId: user.userId,
+      action: 'room_bulk_cancel_affected',
+      targetType: 'Room',
+      targetId: roomId,
+      metadata: { cancelledCount },
+    });
     return { roomId, cancelledCount };
   }
 
