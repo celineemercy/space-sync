@@ -21,6 +21,7 @@ import {
   useReservationClock,
 } from "@/features/reservations/reservation-next-step";
 import { bookingError } from "@/features/reservations/booking-error";
+import { shareReservationIcs } from "@/features/reservations/calendar-export";
 import { ChangeList } from "@/features/booking-tools/change-list";
 import { toCampusLabel } from "@/lib/date-time";
 
@@ -211,6 +212,28 @@ export default function ReservationDetailScreen() {
               }}
             />
           ) : null}
+          {!query.data?.stale &&
+          ["PENDING", "CONFIRMED"].includes(reservation.status) &&
+          !reservation.checkedOutAt &&
+          nowMs < endMs ? (
+            <AppButton
+              label="Add to calendar (.ics)"
+              variant="secondary"
+              onPress={() => {
+                void shareReservationIcs(reservation).catch(() => undefined);
+              }}
+            />
+          ) : null}
+          <AppButton
+            label="Book this room again"
+            variant="secondary"
+            onPress={() =>
+              router.push({
+                pathname: "/(app)/room/[id]",
+                params: { id: reservation.room.id },
+              })
+            }
+          />
           <ReservationNextStep
             reservation={reservation}
             now={nowMs}

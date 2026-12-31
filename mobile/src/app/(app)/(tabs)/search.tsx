@@ -123,6 +123,30 @@ export default function SearchScreen() {
     availability.mutate(input);
   };
 
+  const searchNextHour = () => {
+    if (!timeZone) return;
+    const now = Date.now();
+    const roundedStartMs = Math.ceil((now + 5 * 60_000) / (15 * 60_000)) * (15 * 60_000);
+    const start = new Date(roundedStartMs);
+    const end = new Date(roundedStartMs + 60 * 60_000);
+    setDate(start);
+    setStartsAt(start);
+    setEndsAt(end);
+    setValidationError(null);
+    const parsedCapacity = capacity ? Number(capacity) : undefined;
+    const input: AvailabilityInput = {
+      startsAt: start.toISOString(),
+      endsAt: end.toISOString(),
+      minCapacity:
+        parsedCapacity && Number.isInteger(parsedCapacity) && parsedCapacity > 0
+          ? parsedCapacity
+          : undefined,
+      facilityIds: selectedFacilities,
+    };
+    setSearchedInput(input);
+    availability.mutate(input);
+  };
+
   const openRoom = (room: Room) => {
     const params: Record<string, string> = { id: room.id };
     if (searchedInput && availability.data && !availability.data.stale) {
@@ -247,6 +271,24 @@ export default function SearchScreen() {
           <Text style={[styles.hint, { color: colors.textMuted }]}>
             {t("searchWindowHint")}
           </Text>
+          {timeZone ? (
+            <Pressable
+              accessibilityRole="button"
+              onPress={searchNextHour}
+              style={[
+                styles.quickChip,
+                {
+                  backgroundColor: colors.primarySurface,
+                  borderColor: colors.primary,
+                },
+              ]}
+            >
+              <Ionicons name="flash-outline" size={14} color={colors.primary} />
+              <Text style={[styles.quickChipText, { color: colors.primary }]}>
+                Available next hour
+              </Text>
+            </Pressable>
+          ) : null}
 
           {showFilters ? (
             <View
@@ -573,4 +615,15 @@ const styles = StyleSheet.create({
     ...Typography.body,
   },
   hint: { ...Typography.caption },
+  quickChip: {
+    flexDirection: "row",
+    alignItems: "center",
+    alignSelf: "flex-start",
+    gap: Spacing.xs,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: 6,
+    borderRadius: Radius.pill,
+    borderWidth: 1,
+  },
+  quickChipText: { ...Typography.caption },
 });

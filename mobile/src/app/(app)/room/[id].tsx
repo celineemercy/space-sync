@@ -236,6 +236,19 @@ export default function RoomDetailScreen() {
       ? Math.round((computedEnd.getTime() - computedStart.getTime()) / 60_000)
       : 0;
   const loadedRoom = roomQuery.data?.room;
+  const [mountedAt] = useState(() => Date.now());
+  const activeCached = client.getQueryData<{
+    reservations?: { status: string; pendingExpiresAt?: string | null; endsAt: string }[];
+  }>(["reservations", user?.id, "active"]);
+  const activePendingCount = (activeCached?.reservations ?? []).filter((item) => {
+    if (item.status !== "PENDING") return false;
+    return (
+      new Date(item.endsAt).getTime() > mountedAt &&
+      (!item.pendingExpiresAt ||
+        new Date(item.pendingExpiresAt).getTime() > mountedAt)
+    );
+  }).length;
+
   const isAutoApprovedSlot =
     loadedRoom?.requiresApproval === false &&
     (loadedRoom.autoApproveMaxMinutes == null ||
@@ -779,6 +792,11 @@ export default function RoomDetailScreen() {
                 ? "Instant confirmation — permit document optional"
                 : t("bookingDocumentStep")}
             </Text>
+            {!isAutoApprovedSlot ? (
+              <Text style={[styles.helperText, { color: colors.textMuted }]}>
+                {activePendingCount} of 3 pending requests currently used
+              </Text>
+            ) : null}
             <AppButton
               label={document ? t("changeDocument") : t("attachDocument")}
               variant="secondary"
