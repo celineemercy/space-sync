@@ -25,13 +25,26 @@ export type InboxPage = {
   nextCursor: string | null;
 };
 
+export function useInboxUnreadCount() {
+  const { user, accessToken } = useAuth();
+  return useQuery({
+    queryKey: ["inbox-unread", user?.id],
+    queryFn: () =>
+      apiRequest<{ unread: number }>("/inbox/unread-count", {}, accessToken),
+    enabled: Boolean(user),
+    refetchInterval: 60_000,
+    refetchIntervalInBackground: false,
+  });
+}
+
 export function useInbox() {
   const { user, accessToken } = useAuth();
   return useQuery({
     queryKey: ["inbox", user?.id],
     queryFn: () => apiRequest<InboxPage>("/inbox", {}, accessToken),
     enabled: Boolean(user),
-    refetchInterval: 30_000,
+    refetchInterval: 120_000,
+    refetchIntervalInBackground: false,
   });
 }
 
@@ -48,6 +61,10 @@ export function useWaitlist() {
       }[];
     }>("/waitlist", {}, accessToken),
     enabled: user?.role === "STUDENT",
-    refetchInterval: 15_000,
+    refetchInterval: (query) =>
+      query.state.data?.items.some((item) => item.state === "OFFERED")
+        ? 30_000
+        : 120_000,
+    refetchIntervalInBackground: false,
   });
 }

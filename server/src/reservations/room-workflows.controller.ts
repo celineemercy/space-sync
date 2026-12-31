@@ -73,6 +73,25 @@ export class RoomWorkflowsController {
     }
   }
 
+  private unreadCacheKey(userId: string) {
+    return `inbox:unread:${userId}`;
+  }
+
+  @Get('inbox/unread-count')
+  async unreadCount(@CurrentUser() user: AuthUser) {
+    const key = this.unreadCacheKey(user.userId);
+    const cached = await this.cache?.getDirect<{ unread: number }>(key);
+    if (cached && typeof cached.unread === 'number') {
+      return cached;
+    }
+    const unread = await this.db.inboxNotification.count({
+      where: { userId: user.userId, readAt: null },
+    });
+    const result = { unread };
+    await this.cache?.setDirect(key, result, 30);
+    return result;
+  }
+
   @Get('inbox')
   async inbox(@CurrentUser() user: AuthUser, @Query('cursor') cursor?: string) {
     const anchor = cursor
@@ -155,6 +174,7 @@ export class RoomWorkflowsController {
     ]);
     const reservationMap = new Map(reservations.map((r) => [r.id, r]));
     const waitlistMap = new Map(waitlistEntries.map((w) => [w.id, w]));
+    await this.cache?.setDirect(this.unreadCacheKey(user.userId), { unread }, 30);
     return {
       items: items.map((item) => {
         if (item.kind === 'WAITLIST_OFFER') {
@@ -200,6 +220,11 @@ export class RoomWorkflowsController {
       where: { userId: user.userId, readAt: null },
       data: { readAt: new Date() },
     });
+    await this.cache?.setDirect(
+      this.unreadCacheKey(user.userId),
+      { unread: 0 },
+      30,
+    );
     return { ok: true };
   }
 
@@ -209,6 +234,7 @@ export class RoomWorkflowsController {
       where: { userId: user.userId, id, readAt: null },
       data: { readAt: new Date() },
     });
+    await this.cache?.deleteDirect(this.unreadCacheKey(user.userId));
     return { ok: true };
   }
 

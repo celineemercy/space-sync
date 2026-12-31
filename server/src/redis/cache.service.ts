@@ -65,4 +65,45 @@ export class CacheService {
       /* Entries will still expire via short TTL. */
     }
   }
+
+  async getDirect<T>(key: string): Promise<T | null> {
+    const client = this.redis?.client;
+    if (!client) return null;
+    try {
+      const raw = await client.get(key);
+      if (raw === null) return null;
+      return JSON.parse(raw) as T;
+    } catch {
+      return null;
+    }
+  }
+
+  async setDirect(
+    key: string,
+    value: unknown,
+    ttlSeconds: number,
+  ): Promise<void> {
+    const client = this.redis?.client;
+    if (!client) return;
+    try {
+      await client.set(
+        key,
+        JSON.stringify(value),
+        'EX',
+        Math.max(1, Math.floor(ttlSeconds)),
+      );
+    } catch {
+      /* Graceful no-op when cache is unavailable. */
+    }
+  }
+
+  async deleteDirect(key: string): Promise<void> {
+    const client = this.redis?.client;
+    if (!client) return;
+    try {
+      await client.del(key);
+    } catch {
+      /* Graceful no-op when cache is unavailable. */
+    }
+  }
 }

@@ -48,6 +48,24 @@ export function DecisionNotificationNavigation() {
   }, [studentId, isRestoring, isAuthenticated, accessToken, refreshReminders]);
 
   useEffect(() => {
+    if (
+      !user ||
+      isRestoring ||
+      !(isAuthenticated ?? Boolean(accessToken)) ||
+      typeof Notifications.addNotificationReceivedListener !== "function"
+    ) {
+      return;
+    }
+    const sub = Notifications.addNotificationReceivedListener(() => {
+      void queryClient.invalidateQueries({ queryKey: ["inbox", user.id] });
+      void queryClient.invalidateQueries({ queryKey: ["inbox-unread", user.id] });
+      void queryClient.invalidateQueries({ queryKey: ["waitlist", user.id] });
+      void queryClient.invalidateQueries({ queryKey: ["reservations", user.id] });
+    });
+    return () => sub.remove();
+  }, [user, isRestoring, isAuthenticated, accessToken, queryClient]);
+
+  useEffect(() => {
     if (!response || isRestoring || !(isAuthenticated ?? Boolean(accessToken)) || !user) return;
     const notification = response.notification;
     const id = notification.request.content.data?.reservationId;
@@ -56,6 +74,17 @@ export function DecisionNotificationNavigation() {
     if (handled.current === notification.request.identifier) return;
     handled.current = notification.request.identifier;
     void Notifications.clearLastNotificationResponseAsync();
+    if (
+      user.role === "STUDENT" &&
+      response.actionIdentifier === Notifications.DEFAULT_ACTION_IDENTIFIER &&
+      kind === "waitlist_offer"
+    ) {
+      void queryClient.invalidateQueries({ queryKey: ["waitlist", user.id] });
+      void queryClient.invalidateQueries({ queryKey: ["inbox", user.id] });
+      void queryClient.invalidateQueries({ queryKey: ["inbox-unread", user.id] });
+      router.push("/(app)/waitlist");
+      return;
+    }
     const isAllowedNotification =
       ["CONFIRMED", "REJECTED"].includes(String(status)) || kind === "reminder";
     if (
@@ -69,6 +98,7 @@ export function DecisionNotificationNavigation() {
     }
     void queryClient.invalidateQueries({ queryKey: ["reservations", user.id] });
     void queryClient.invalidateQueries({ queryKey: ["inbox", user.id] });
+    void queryClient.invalidateQueries({ queryKey: ["inbox-unread", user.id] });
     refreshReminders();
     router.push({ pathname: "/(app)/reservation/[id]", params: { id } });
   }, [response, isRestoring, isAuthenticated, accessToken, user, queryClient, router, refreshReminders]);

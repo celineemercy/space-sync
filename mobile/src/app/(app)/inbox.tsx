@@ -45,6 +45,7 @@ export default function InboxScreen() {
         ...page, items: page.items.map((item) =>
           !id || item.id === id ? { ...item, readAt: item.readAt ?? new Date().toISOString() } : item),
       })));
+      void client.invalidateQueries({ queryKey: ["inbox-unread", user?.id] });
       return client.invalidateQueries({ queryKey: ["inbox", user?.id] });
     },
   });
