@@ -24,6 +24,7 @@ import type { LoginDto } from './dto/login.dto.js';
 import type { RegisterDto } from './dto/register.dto.js';
 import type { SetupAdminDto } from './dto/setup-admin.dto.js';
 import { TokenRevocationService } from './token-revocation.service.js';
+import { authUserCacheKey } from './jwt.strategy.js';
 import { StudentRegistrationService } from './student-registration.service.js';
 import {
   lockSessionAccount,
@@ -458,6 +459,7 @@ export class AuthService {
     if (user.authType !== 'web' && user.jti) {
       await this.revocation?.revoke(user.jti, user.expiresAt);
     }
+    await this.cache?.deleteDirect(authUserCacheKey(user.userId));
 
     const rotatedSession =
       user.authType !== 'web' && typeof this.jwt?.signAsync === 'function'
@@ -648,6 +650,7 @@ export class AuthService {
     if (user.authType !== 'web' && user.jti) {
       await this.revocation?.revoke(user.jti, user.expiresAt);
     }
+    await this.cache?.deleteDirect(authUserCacheKey(user.userId));
     if (outcome.cancelledCount > 0) {
       await this.cache?.bumpVersion('availability');
     }

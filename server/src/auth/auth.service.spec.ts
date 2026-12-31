@@ -524,4 +524,53 @@ describe('role-checked login and first-time admin setup', () => {
     ).rejects.toMatchObject({ status: 401, response: { code: 'INVALID_CREDENTIALS' } });
   });
 
+  it('caches authenticated user lookups in Redis and skips Prisma on cache hit', async () => {
+    const config = {
+      getOrThrow: () => '12345678901234567890123456789012',
+    } as unknown as ConfigService;
+    const findUnique = vi.fn().mockResolvedValue({
+      id: 'user-cached',
+      email: 'cached@campus.edu',
+      role: 'STUDENT',
+      passwordChangedAt: null,
+      sessionVersion: 2,
+      deletedAt: null,
+    });
+    const store = new Map<string, unknown>();
+    const cache = {
+      getDirect: vi.fn(async (key: string) => store.get(key) ?? null),
+      setDirect: vi.fn(async (key: string, value: unknown) => {
+        store.set(key, value);
+      }),
+    };
+    const strategy = new JwtStrategy(
+      config,
+      { user: { findUnique } } as unknown as PrismaService,
+      undefined,
+      cache as never,
+    );
+
+    const first = await strategy.validate({
+      sub: 'user-cached',
+      email: 'cached@campus.edu',
+      exp: 9999999999,
+      sessionVersion: 2,
+    });
+    const second = await strategy.validate({
+      sub: 'user-cached',
+      email: 'cached@campus.edu',
+      exp: 9999999999,
+      sessionVersion: 2,
+    });
+
+    expect(first).toMatchObject({ userId: 'user-cached', role: 'STUDENT' });
+    expect(second).toMatchObject({ userId: 'user-cached', role: 'STUDENT' });
+    expect(findUnique).toHaveBeenCalledTimes(1);
+    expect(cache.setDirect).toHaveBeenCalledWith(
+      'auth:user:user-cached',
+      expect.objectContaining({ id: 'user-cached', sessionVersion: 2 }),
+      60,
+    );
+  });
+
 });

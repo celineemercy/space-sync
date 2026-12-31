@@ -1,10 +1,12 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { hash } from '@node-rs/argon2';
 import type { AuthUser } from '../auth/auth-user.js';
+import { authUserCacheKey } from '../auth/jwt.strategy.js';
 import { ADMIN_USER_LOCK_KEY } from '../common/admin-lock.js';
 import { ApiException } from '../common/api-exception.js';
 import { UserRole } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { CacheService } from '../redis/cache.service.js';
 import type {
   CreateAdminUserDto,
   ListAdminUsersDto,
@@ -37,7 +39,10 @@ function toAdminUserDto(user: {
 export class AdminUsersService {
   private readonly logger = new Logger(AdminUsersService.name);
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() private readonly cache?: CacheService,
+  ) {}
 
   private assertAdmin(actor: AuthUser) {
     if (actor.role !== 'ADMIN') {
@@ -170,6 +175,8 @@ export class AdminUsersService {
       return next;
     });
 
+    await this.cache?.deleteDirect(authUserCacheKey(targetUserId));
+
     this.logger.log(
       JSON.stringify({
         event: 'admin_role_changed',
@@ -217,6 +224,8 @@ export class AdminUsersService {
         });
       }
     });
+
+    await this.cache?.deleteDirect(authUserCacheKey(targetUserId));
 
     this.logger.log(
       JSON.stringify({
