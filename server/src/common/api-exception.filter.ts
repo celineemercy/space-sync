@@ -39,14 +39,22 @@ export class ApiExceptionFilter implements ExceptionFilter {
       'type' in exception &&
       (exception as { type?: unknown }).type === 'entity.too.large';
 
+    const isExclusionConflict = this.isReservationExclusionConflict(exception);
+
     const status =
       exception instanceof HttpException
         ? exception.getStatus()
         : isBodyTooLarge
           ? HttpStatus.PAYLOAD_TOO_LARGE
-          : HttpStatus.INTERNAL_SERVER_ERROR;
+          : isExclusionConflict
+            ? HttpStatus.CONFLICT
+            : HttpStatus.INTERNAL_SERVER_ERROR;
 
-    if (!(exception instanceof HttpException) && !isBodyTooLarge) {
+    if (
+      !(exception instanceof HttpException) &&
+      !isBodyTooLarge &&
+      !isExclusionConflict
+    ) {
       this.logger.error(
         `Unhandled error on ${request.method} ${request.route?.path ?? 'unmatched'}`,
         exception,
@@ -100,8 +108,14 @@ export class ApiExceptionFilter implements ExceptionFilter {
     const isReservationUpload =
       request.path.endsWith('/reservations') && request.method === 'POST';
 
-    const body = structured ?? {
-      statusCode: status,
+    const body = structured ?? (isExclusionConflict
+      ? {
+          statusCode: HttpStatus.CONFLICT,
+          code: 'TIME_SLOT_CONFLICT',
+          message: 'This room is already booked for the selected time slot.',
+        }
+      : {
+          statusCode: status,
       code:
         status === HttpStatus.INTERNAL_SERVER_ERROR
           ? 'INTERNAL_SERVER_ERROR'
@@ -138,8 +152,27 @@ export class ApiExceptionFilter implements ExceptionFilter {
                   : status === HttpStatus.FORBIDDEN
                     ? 'You do not have permission to perform this action.'
                     : 'The request could not be completed.',
-    };
+        });
     response.locals.apiErrorCode = body.code;
     response.status(status).json(body);
+  }
+
+  private isReservationExclusionConflict(exception: unknown): boolean {
+    if (!exception || typeof exception !== 'object') return false;
+    const record = exception as {
+      code?: unknown;
+      message?: unknown;
+      meta?: { driverAdapterError?: { cause?: { originalCode?: unknown } } };
+      cause?: { code?: unknown };
+    };
+    const pgCode =
+      record.cause?.code ??
+      record.meta?.driverAdapterError?.cause?.originalCode ??
+      record.code;
+    if (pgCode === '23P01') return true;
+    return (
+      typeof record.message === 'string' &&
+      record.message.includes('reservation_no_confirmed_overlap')
+    );
   }
 }
