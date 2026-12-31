@@ -1,6 +1,7 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
-import { createReadStream, type ReadStream } from 'node:fs';
+import { createReadStream } from 'node:fs';
+import type { Readable } from 'node:stream';
 import {
   mkdir,
   open,
@@ -16,6 +17,7 @@ import sharp from 'sharp';
 import { ApiException } from '../common/api-exception.js';
 import { imageProcessingGate } from '../common/concurrency-gate.js';
 import { documentDirectory } from '../reservations/documents.service.js';
+import { StorageService } from '../storage/storage-adapter.js';
 
 export const MAX_ROOM_IMAGE_SIZE = 5 * 1024 * 1024;
 const MAX_ROOM_IMAGE_DIMENSION = 1600;
@@ -49,6 +51,8 @@ function normalizeImageMime(mime?: string): string | null {
 
 @Injectable()
 export class RoomImagesService {
+  constructor(@Optional() private readonly storage?: StorageService) {}
+
   private get directory() {
     return roomImagesDirectory();
   }
@@ -223,15 +227,27 @@ export class RoomImagesService {
     }
 
     const key = randomUUID();
-    const destination = join(this.directory, key);
-    const tempDestination = `${destination}.tmp-${randomUUID()}`;
-    await mkdir(this.directory, { recursive: true, mode: 0o700 });
-    try {
-      await writeFile(tempDestination, sanitized, { flag: 'wx', mode: 0o600 });
-      await rename(tempDestination, destination);
-    } catch (error) {
-      await unlink(tempDestination).catch(() => undefined);
-      throw error;
+    if (this.storage?.adapter) {
+      await this.storage.adapter.put(
+        'room-previews',
+        key,
+        sanitized,
+        'image/webp',
+      );
+    } else {
+      const destination = join(this.directory, key);
+      const tempDestination = `${destination}.tmp-${randomUUID()}`;
+      await mkdir(this.directory, { recursive: true, mode: 0o700 });
+      try {
+        await writeFile(tempDestination, sanitized, {
+          flag: 'wx',
+          mode: 0o600,
+        });
+        await rename(tempDestination, destination);
+      } catch (error) {
+        await unlink(tempDestination).catch(() => undefined);
+        throw error;
+      }
     }
     if (file.path) {
       await unlink(file.path).catch(() => undefined);
@@ -255,17 +271,31 @@ export class RoomImagesService {
     return full;
   }
 
+  getPublicUrl(key: string): string | null {
+    return this.storage?.adapter?.publicUrl('room-previews', key) ?? null;
+  }
+
   read(key: string) {
+    if (this.storage?.adapter) {
+      return this.storage.adapter.getBuffer('room-previews', key);
+    }
     return readFile(this.resolveKeyPath(key));
   }
 
-  async openStream(key: string): Promise<{ stream: ReadStream; size: number }> {
+  async openStream(key: string): Promise<{ stream: Readable; size: number }> {
+    if (this.storage?.adapter) {
+      return this.storage.adapter.openStream('room-previews', key);
+    }
     const fullPath = this.resolveKeyPath(key);
     const info = await stat(fullPath);
     return { stream: createReadStream(fullPath), size: info.size };
   }
 
   async remove(key: string) {
+    if (this.storage?.adapter) {
+      await this.storage.adapter.delete('room-previews', key);
+      return;
+    }
     let fullPath: string;
     try {
       fullPath = this.resolveKeyPath(key);

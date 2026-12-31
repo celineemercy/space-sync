@@ -115,6 +115,19 @@ const environmentSchema = z.object({
     z.url({ protocol: /^https?$/ }).optional(),
   ),
   PLAY_INTEGRITY_VERIFY_TOKEN: optionalString,
+  S3_BUCKET: optionalString,
+  S3_ENDPOINT: z.preprocess(
+    emptyToUndefined,
+    z.url({ protocol: /^https?$/ }).optional(),
+  ),
+  S3_REGION: optionalString,
+  S3_ACCESS_KEY_ID: optionalString,
+  S3_SECRET_ACCESS_KEY: optionalString,
+  S3_FORCE_PATH_STYLE: optionalBooleanString,
+  PUBLIC_CDN_URL: z.preprocess(
+    emptyToUndefined,
+    z.url({ protocol: /^https?$/ }).optional(),
+  ),
 });
 
 export function parseAllowedEmailDomains(raw?: string): string[] {

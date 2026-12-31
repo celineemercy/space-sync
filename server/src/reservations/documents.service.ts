@@ -1,6 +1,7 @@
-import { Injectable, type OnModuleInit } from '@nestjs/common';
+import { Injectable, Optional, type OnModuleInit } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
-import { constants as fsConstants, createReadStream, type ReadStream } from 'node:fs';
+import { constants as fsConstants, createReadStream } from 'node:fs';
+import type { Readable } from 'node:stream';
 import {
   access,
   chmod,
@@ -17,6 +18,7 @@ import { extname, join, resolve, sep } from 'node:path';
 import sharp from 'sharp';
 import { ApiException } from '../common/api-exception.js';
 import { imageProcessingGate } from '../common/concurrency-gate.js';
+import { StorageService } from '../storage/storage-adapter.js';
 
 export const MAX_DOCUMENT_SIZE = 10 * 1024 * 1024;
 export const MAX_STAGED_FILES = 50;
@@ -80,8 +82,10 @@ export function sanitizeDocumentName(
 
 @Injectable()
 export class DocumentsService implements OnModuleInit {
+  constructor(@Optional() private readonly storage?: StorageService) {}
+
   async onModuleInit() {
-    if (process.env.NODE_ENV !== 'production') return;
+    if (process.env.NODE_ENV !== 'production' || this.storage?.isRemote) return;
     const dir = this.directory;
     try {
       await mkdir(this.staging, { recursive: true, mode: 0o700 });
@@ -261,13 +265,20 @@ export class DocumentsService implements OnModuleInit {
           'Attach one file up to 10 MB.',
         );
       }
-      const tempDestination = `${destination}.tmp-${randomUUID()}`;
-      try {
-        await writeFile(tempDestination, sanitized, { flag: 'wx', mode: 0o600 });
-        await rename(tempDestination, destination);
-      } catch (error) {
-        await unlink(tempDestination).catch(() => undefined);
-        throw error;
+      if (this.storage?.adapter) {
+        await this.storage.adapter.put('documents', key, sanitized, mime);
+      } else {
+        const tempDestination = `${destination}.tmp-${randomUUID()}`;
+        try {
+          await writeFile(tempDestination, sanitized, {
+            flag: 'wx',
+            mode: 0o600,
+          });
+          await rename(tempDestination, destination);
+        } catch (error) {
+          await unlink(tempDestination).catch(() => undefined);
+          throw error;
+        }
       }
       if (file.path) {
         await unlink(file.path).catch(() => undefined);
@@ -283,7 +294,13 @@ export class DocumentsService implements OnModuleInit {
     const verifiedSize = file.buffer
       ? file.buffer.length
       : (await stat(file.path)).size;
-    if (file.path) {
+    if (this.storage?.adapter) {
+      const bytes = file.buffer ?? (await readFile(file.path));
+      await this.storage.adapter.put('documents', key, bytes, mime);
+      if (file.path) {
+        await unlink(file.path).catch(() => undefined);
+      }
+    } else if (file.path) {
       try {
         await rename(file.path, destination);
       } catch (error) {
@@ -331,16 +348,26 @@ export class DocumentsService implements OnModuleInit {
   }
 
   read(key: string) {
+    if (this.storage?.adapter) {
+      return this.storage.adapter.getBuffer('documents', key);
+    }
     return readFile(this.resolveKeyPath(key));
   }
 
-  async openStream(key: string): Promise<{ stream: ReadStream; size: number }> {
+  async openStream(key: string): Promise<{ stream: Readable; size: number }> {
+    if (this.storage?.adapter) {
+      return this.storage.adapter.openStream('documents', key);
+    }
     const fullPath = this.resolveKeyPath(key);
     const info = await stat(fullPath);
     return { stream: createReadStream(fullPath), size: info.size };
   }
 
   async remove(key: string) {
+    if (this.storage?.adapter) {
+      await this.storage.adapter.delete('documents', key);
+      return;
+    }
     let fullPath: string;
     try {
       fullPath = this.resolveKeyPath(key);

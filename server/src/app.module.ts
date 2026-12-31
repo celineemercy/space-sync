@@ -5,6 +5,7 @@ import { ThrottlerModule } from '@nestjs/throttler';
 import { validateEnvironment } from './config/environment.js';
 import { PrismaModule } from './prisma/prisma.module.js';
 import { RedisModule } from './redis/redis.module.js';
+import { StorageModule } from './storage/storage-adapter.js';
 import { RedisService } from './redis/redis.service.js';
 import { HealthModule } from './health/health.module.js';
 import { AuthModule } from './auth/auth.module.js';
@@ -40,6 +41,7 @@ import { RedisThrottlerStorage } from './common/redis-throttler.storage.js';
       }),
     }),
     PrismaModule,
+    StorageModule,
     HealthModule,
     AuthModule,
     AdminUsersModule,
