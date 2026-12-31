@@ -1,9 +1,16 @@
-import { Injectable, Logger, OnModuleDestroy, Optional } from '@nestjs/common';
+import {
+  Injectable,
+  Logger,
+  OnModuleDestroy,
+  OnModuleInit,
+  Optional,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { ApiException } from '../common/api-exception.js';
 import { campusTimeZone } from '../common/campus-date.js';
 import type { AuthUser } from '../auth/auth-user.js';
+import { PushQueueService, type PushJobData } from '../jobs/jobs.module.js';
 
 type Receipt = { status?: string; id?: string; details?: { error?: string } };
 type Registration = { userId: string; token: string; expiresAt: Date };
@@ -25,7 +32,7 @@ function getDateFormatter(timeZone: string): Intl.DateTimeFormat {
 }
 
 @Injectable()
-export class NotificationsService implements OnModuleDestroy {
+export class NotificationsService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(NotificationsService.name);
   private readonly timers = new Set<ReturnType<typeof setTimeout>>();
   private readonly sleepResolvers = new Set<() => void>();
@@ -33,7 +40,63 @@ export class NotificationsService implements OnModuleDestroy {
   constructor(
     private readonly prisma: PrismaService,
     @Optional() private readonly config?: ConfigService,
+    @Optional() private readonly pushQueue?: PushQueueService,
   ) {}
+
+  onModuleInit() {
+    this.pushQueue?.registerHandler((job) => this.handleQueuedJob(job));
+  }
+
+  private async handleQueuedJob(job: PushJobData) {
+    if (job.type === 'decision') {
+      await this.deliverDecision(job.reservationId, job.changeTitle);
+    } else if (job.type === 'waitlist_offer') {
+      await this.deliverWaitlistOffer(job.waitlistEntryId);
+    } else if (job.type === 'check_receipt') {
+      await this.checkReceipt(
+        job.ticketId,
+        {
+          userId: job.userId,
+          token: job.token,
+          expiresAt: new Date(job.expiresAtIso),
+        },
+        job.attempt,
+      );
+    }
+  }
+
+  private scheduleReceiptCheck(
+    ticketId: string,
+    registration: Registration,
+    delayMs: number,
+    attempt = 0,
+  ) {
+    if (this.pushQueue?.enabled) {
+      void this.pushQueue
+        .enqueue(
+          {
+            type: 'check_receipt',
+            ticketId,
+            userId: registration.userId,
+            token: registration.token,
+            expiresAtIso: registration.expiresAt.toISOString(),
+            attempt,
+          },
+          { delayMs },
+        )
+        .then((queued) => {
+          if (!queued) {
+            this.later(() => {
+              void this.checkReceipt(ticketId, registration, attempt);
+            }, delayMs);
+          }
+        });
+      return;
+    }
+    this.later(() => {
+      void this.checkReceipt(ticketId, registration, attempt);
+    }, delayMs);
+  }
 
   private expiration(user: AuthUser) {
     if (!user.expiresAt || user.expiresAt * 1000 <= Date.now()) throw new ApiException(401, 'UNAUTHORIZED', 'Sign in again to register notifications.');
@@ -107,15 +170,27 @@ export class NotificationsService implements OnModuleDestroy {
       if (receipt?.details?.error === 'DeviceNotRegistered') await this.clear(registration);
       else if (receipt?.status !== 'ok') {
         this.logger.warn('Decision push receipt unavailable or rejected.');
-        if (!receipt && attempt === 0) this.later(() => { void this.checkReceipt(id, registration, 1); }, 5 * 60_000);
+        if (!receipt && attempt === 0) this.scheduleReceiptCheck(id, registration, 5 * 60_000, 1);
       }
     } catch {
       this.logger.warn('Decision push receipt request failed.');
-      if (attempt === 0) this.later(() => { void this.checkReceipt(id, registration, 1); }, 5 * 60_000);
+      if (attempt === 0) this.scheduleReceiptCheck(id, registration, 5 * 60_000, 1);
     }
   }
 
   async decision(reservationId: string, changeTitle?: string) {
+    if (this.pushQueue?.enabled) {
+      const queued = await this.pushQueue.enqueue({
+        type: 'decision',
+        reservationId,
+        ...(changeTitle ? { changeTitle } : {}),
+      });
+      if (queued) return;
+    }
+    return this.deliverDecision(reservationId, changeTitle);
+  }
+
+  private async deliverDecision(reservationId: string, changeTitle?: string) {
     const reservation = await this.prisma.reservation.findUnique({ where: { id: reservationId }, select: {
       userId: true, startsAt: true, endsAt: true, status: true,
       room: { select: { code: true, name: true } }, user: { select: { pushToken: true, pushTokenExpiresAt: true } },
@@ -138,7 +213,7 @@ export class NotificationsService implements OnModuleDestroy {
         const ticket = (Array.isArray(response.data) ? response.data[0] : response.data) as Receipt | undefined;
         if (ticket?.details?.error === 'DeviceNotRegistered') { await this.clear(registration); return; }
         if (ticket?.status === 'ok' && ticket.id) {
-          this.later(() => { void this.checkReceipt(ticket.id!, registration); }, 15 * 60_000);
+          this.scheduleReceiptCheck(ticket.id, registration, 15 * 60_000, 0);
           return;
         }
         if (ticket?.details?.error !== 'MessageRateExceeded') { this.logger.warn('Decision push ticket rejected.'); return; }
@@ -151,6 +226,17 @@ export class NotificationsService implements OnModuleDestroy {
   }
 
   async waitlistOffer(waitlistEntryId: string) {
+    if (this.pushQueue?.enabled) {
+      const queued = await this.pushQueue.enqueue({
+        type: 'waitlist_offer',
+        waitlistEntryId,
+      });
+      if (queued) return;
+    }
+    return this.deliverWaitlistOffer(waitlistEntryId);
+  }
+
+  private async deliverWaitlistOffer(waitlistEntryId: string) {
     if (!this.prisma.waitlistEntry?.findUnique) return;
     const entry = await this.prisma.waitlistEntry.findUnique({
       where: { id: waitlistEntryId },
@@ -204,9 +290,7 @@ export class NotificationsService implements OnModuleDestroy {
           return;
         }
         if (ticket?.status === 'ok' && ticket.id) {
-          this.later(() => {
-            void this.checkReceipt(ticket.id!, registration);
-          }, 15 * 60_000);
+          this.scheduleReceiptCheck(ticket.id, registration, 15 * 60_000, 0);
           return;
         }
         if (ticket?.details?.error !== 'MessageRateExceeded') {
