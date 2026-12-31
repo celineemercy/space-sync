@@ -9,6 +9,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { AdminGuard } from '../auth/admin.guard.js';
+import { AuthModule } from '../auth/auth.module.js';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard.js';
 import { ApiException } from '../common/api-exception.js';
 import type { Prisma } from '../generated/prisma/client.js';
@@ -108,6 +109,7 @@ export class AuditLogController {
 
 @Global()
 @Module({
+  imports: [AuthModule],
   controllers: [AuditLogController],
   providers: [AuditLogService],
   exports: [AuditLogService],
