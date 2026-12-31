@@ -12,6 +12,7 @@ import * as SplashScreen from "expo-splash-screen";
 import { useEffect } from "react";
 import { StatusBar } from "expo-status-bar";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
+import { AppUpdateGate } from "@/components/app-update-gate";
 import { BrandSplash } from "@/components/brand-splash";
 import { ErrorBoundary } from "@/components/error-boundary";
 import { Fonts } from "@/constants/theme";
@@ -51,7 +52,10 @@ function RootStack() {
           name="delete-account"
           options={{ title: "Delete account" }}
         />
+        <Stack.Screen name="privacy" options={{ title: "Privacy Policy" }} />
+        <Stack.Screen name="terms" options={{ title: "Terms of Service" }} />
       </Stack>
+      <AppUpdateGate />
       <BrandSplash visible={isRestoring} />
     </>
   );

@@ -1,4 +1,5 @@
 import { zodResolver } from "@hookform/resolvers/zod";
+import { Link } from "expo-router";
 import { useEffect, useRef, useState, type ComponentRef } from "react";
 import { Controller, useForm } from "react-hook-form";
 import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
@@ -231,6 +232,17 @@ export function RegisterForm({
           </Text>
         </Text>
       </Pressable>
+      <Text style={[styles.legalNotice, { color: colors.textMuted }]}>
+        By creating an account you agree to our{" "}
+        <Link href="/terms" style={{ color: colors.primary }}>
+          Terms of Service
+        </Link>{" "}
+        and{" "}
+        <Link href="/privacy" style={{ color: colors.primary }}>
+          Privacy Policy
+        </Link>
+        .
+      </Text>
     </View>
   );
 }
@@ -271,4 +283,5 @@ const styles = StyleSheet.create({
   signInLink: { alignItems: "center", padding: Spacing.sm },
   signInText: { ...Typography.body },
   signInAction: { ...Typography.bodyStrong },
+  legalNotice: { ...Typography.caption, textAlign: "center" },
 });

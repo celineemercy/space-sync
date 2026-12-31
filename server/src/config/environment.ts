@@ -78,6 +78,31 @@ const environmentSchema = z.object({
   ),
   REFRESH_TOKEN_TTL_DAYS: z.coerce.number().int().min(1).max(90).default(14),
   THROTTLER_FAIL_OPEN_READS: optionalBooleanString,
+  MIN_ANDROID_VERSION_CODE: z.preprocess(
+    emptyToUndefined,
+    z.coerce.number().int().min(1).default(1),
+  ),
+  LATEST_ANDROID_VERSION_CODE: z.preprocess(
+    emptyToUndefined,
+    z.coerce.number().int().min(1).optional(),
+  ),
+  PLAY_STORE_URL: z.preprocess(
+    emptyToUndefined,
+    z.url({ protocol: /^https?$/ }).optional(),
+  ),
+  PRIVACY_POLICY_URL: z.preprocess(
+    emptyToUndefined,
+    z.url({ protocol: /^https?$/ }).optional(),
+  ),
+  TERMS_URL: z.preprocess(
+    emptyToUndefined,
+    z.url({ protocol: /^https?$/ }).optional(),
+  ),
+  ACCOUNT_DELETION_URL: z.preprocess(
+    emptyToUndefined,
+    z.url({ protocol: /^https?$/ }).optional(),
+  ),
+  SUPPORT_EMAIL: z.preprocess(emptyToUndefined, z.email().optional()),
 });
 
 export function parseAllowedEmailDomains(raw?: string): string[] {

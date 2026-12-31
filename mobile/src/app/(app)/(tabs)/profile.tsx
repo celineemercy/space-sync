@@ -143,6 +143,28 @@ export default function ProfileScreen() {
 
         <ChangePasswordCard />
 
+        <View
+          style={[
+            styles.card,
+            Shadows.card,
+            { backgroundColor: colors.surface, borderColor: colors.border },
+          ]}
+        >
+          <Text style={[styles.name, { color: colors.text }]}>
+            Legal & privacy
+          </Text>
+          <AppButton
+            label="Privacy Policy"
+            variant="secondary"
+            onPress={() => router.push("/privacy")}
+          />
+          <AppButton
+            label="Terms of Service"
+            variant="secondary"
+            onPress={() => router.push("/terms")}
+          />
+        </View>
+
         {error ? <StatusMessage error={error} /> : null}
         <AppButton
           label={t("signOut")}
