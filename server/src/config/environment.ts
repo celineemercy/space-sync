@@ -19,6 +19,10 @@ const environmentSchema = z.object({
     .default('development'),
   PORT: z.coerce.number().int().min(1).max(65_535).default(3000),
   DATABASE_URL: z.string().min(1),
+  DATABASE_POOL_MAX: z.preprocess(
+    emptyToUndefined,
+    z.coerce.number().int().min(5).max(100).default(20),
+  ),
   REDIS_URL: z.preprocess(emptyToUndefined, z.string().url().optional()),
   REDIS_HOST: optionalString,
   REDIS_PORT: z.preprocess(

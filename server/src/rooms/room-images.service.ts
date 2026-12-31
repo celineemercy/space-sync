@@ -14,6 +14,7 @@ import {
 import { extname, join, resolve, sep } from 'node:path';
 import sharp from 'sharp';
 import { ApiException } from '../common/api-exception.js';
+import { imageProcessingGate } from '../common/concurrency-gate.js';
 import { documentDirectory } from '../reservations/documents.service.js';
 
 export const MAX_ROOM_IMAGE_SIZE = 5 * 1024 * 1024;
@@ -196,21 +197,24 @@ export class RoomImagesService {
     await this.validate(file);
     let sanitized: Buffer;
     try {
-      const source = file.path ?? file.buffer;
-      sanitized = await sharp(source, {
-        failOn: 'error',
-        limitInputPixels: MAX_INPUT_PIXELS,
-      })
-        .rotate()
-        .resize({
-          width: MAX_ROOM_IMAGE_DIMENSION,
-          height: MAX_ROOM_IMAGE_DIMENSION,
-          fit: 'inside',
-          withoutEnlargement: true,
+      sanitized = await imageProcessingGate.run(async () => {
+        const source = file.path ?? file.buffer;
+        return sharp(source, {
+          failOn: 'error',
+          limitInputPixels: MAX_INPUT_PIXELS,
         })
-        .webp({ quality: 82 })
-        .toBuffer();
-    } catch {
+          .rotate()
+          .resize({
+            width: MAX_ROOM_IMAGE_DIMENSION,
+            height: MAX_ROOM_IMAGE_DIMENSION,
+            fit: 'inside',
+            withoutEnlargement: true,
+          })
+          .webp({ quality: 82 })
+          .toBuffer();
+      });
+    } catch (error) {
+      if (error instanceof ApiException) throw error;
       throw new ApiException(
         400,
         'INVALID_ROOM_IMAGE',

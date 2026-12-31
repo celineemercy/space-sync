@@ -12,6 +12,7 @@ import { unlink } from 'node:fs/promises';
 import { resolve, sep } from 'node:path';
 import { ADMIN_USER_LOCK_KEY } from '../common/admin-lock.js';
 import { ApiException } from '../common/api-exception.js';
+import { passwordHashingGate } from '../common/concurrency-gate.js';
 import { issueWaitlistOffers } from '../common/room-workflows.js';
 import { parseAllowedEmailDomains } from '../config/environment.js';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -88,7 +89,12 @@ export class AuthService {
 
     const user = await this.prisma.user.findUnique({ where: { email } });
     const targetHash = user?.passwordHash ?? (await getDummyPasswordHash());
-    const valid = await verify(targetHash, input.password).catch(() => false);
+    const valid = await passwordHashingGate
+      .run(() => verify(targetHash, input.password))
+      .catch((error) => {
+        if (error instanceof ApiException) throw error;
+        return false;
+      });
 
     if (!user || user.deletedAt || !valid) {
       await this.revocation?.recordLoginFailure(email, clientIp);

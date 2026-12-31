@@ -19,7 +19,7 @@ services:
       - postgres_data:/var/lib/postgresql/data
     networks:
       - backend
-    mem_limit: 512m
+    mem_limit: ${DB_MEM_LIMIT:-1g}
     pids_limit: 128
     security_opt:
       - no-new-privileges:true
@@ -46,6 +46,7 @@ services:
       NODE_ENV: production
       PORT: 3000
       DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL in deploy/.env.vps}
+      DATABASE_POOL_MAX: ${DATABASE_POOL_MAX:-25}
       REDIS_HOST: redis
       REDIS_PORT: "6379"
       REDIS_PASSWORD: ${REDIS_PASSWORD:?Set REDIS_PASSWORD in deploy/.env.vps}
@@ -94,8 +95,8 @@ services:
       retries: 10
       start_period: 30s
     read_only: true
-    mem_limit: 512m
-    pids_limit: 200
+    mem_limit: ${SERVER_MEM_LIMIT:-1g}
+    pids_limit: 256
     security_opt:
       - no-new-privileges:true
     cap_drop:
@@ -118,7 +119,7 @@ services:
         "--dir",
         "/data",
         "--maxmemory",
-        "128mb",
+        "${REDIS_MAXMEMORY:-256mb}",
         "--maxmemory-policy",
         "noeviction",
         "--requirepass",
@@ -127,7 +128,7 @@ services:
     volumes:
       - redis_data:/data
     read_only: true
-    mem_limit: 128m
+    mem_limit: ${REDIS_MEM_LIMIT:-256m}
     pids_limit: 64
     cap_drop:
       - ALL

@@ -16,6 +16,7 @@ import {
 import { extname, join, resolve, sep } from 'node:path';
 import sharp from 'sharp';
 import { ApiException } from '../common/api-exception.js';
+import { imageProcessingGate } from '../common/concurrency-gate.js';
 
 export const MAX_DOCUMENT_SIZE = 10 * 1024 * 1024;
 export const MAX_STAGED_FILES = 50;
@@ -235,16 +236,18 @@ export class DocumentsService implements OnModuleInit {
     if (mime === 'image/jpeg' || mime === 'image/png') {
       let sanitized: Buffer;
       try {
-        const source = file.path ?? file.buffer;
-        const pipeline = sharp(source, {
-          failOn: 'error',
-          limitInputPixels: MAX_DOCUMENT_IMAGE_PIXELS,
-        }).rotate();
-        sanitized =
-          mime === 'image/jpeg'
-            ? await pipeline.jpeg({ quality: 88 }).toBuffer()
-            : await pipeline.png().toBuffer();
-      } catch {
+        sanitized = await imageProcessingGate.run(async () => {
+          const source = file.path ?? file.buffer;
+          const pipeline = sharp(source, {
+            failOn: 'error',
+            limitInputPixels: MAX_DOCUMENT_IMAGE_PIXELS,
+          }).rotate();
+          return mime === 'image/jpeg'
+            ? pipeline.jpeg({ quality: 88 }).toBuffer()
+            : pipeline.png().toBuffer();
+        });
+      } catch (error) {
+        if (error instanceof ApiException) throw error;
         throw new ApiException(
           400,
           'INVALID_DOCUMENT',
