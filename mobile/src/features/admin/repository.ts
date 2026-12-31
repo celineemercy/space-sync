@@ -76,6 +76,8 @@ export type AdminRoomInput = {
   description?: string | null;
   status?: RoomStatus;
   statusNote?: string | null;
+  requiresApproval?: boolean;
+  autoApproveMaxMinutes?: number | null;
   facilityNames?: string[];
 };
 

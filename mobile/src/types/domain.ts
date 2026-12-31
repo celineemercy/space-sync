@@ -30,6 +30,8 @@ export type Room = {
   description: string | null;
   status?: RoomStatus;
   statusNote?: string | null;
+  requiresApproval?: boolean;
+  autoApproveMaxMinutes?: number | null;
   previewImageUrl?: string | null;
   imageCount?: number;
   images?: RoomImage[];

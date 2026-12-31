@@ -75,6 +75,44 @@ describe('approval access and decisions', () => {
     expect(create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ documentKey: 'document-key', status: 'PENDING' }) }));
   });
 
+  it('auto-confirms bookings immediately without a document when room does not require approval', async () => {
+    const save = vi.fn();
+    const validate = vi.fn();
+    const create = vi.fn().mockImplementation(({ data }) => ({
+      id: 'instant-1',
+      startsAt: data.startsAt,
+      endsAt: data.endsAt,
+      status: data.status,
+      cancelledAt: null,
+      createdAt: new Date(),
+      decidedAt: data.decidedAt ?? null,
+      rejectionReason: null,
+      documentKey: null,
+      documentName: null,
+      documentMime: null,
+      documentSize: null,
+      room: { id: 'room-1', code: 'POD1', name: 'Study Pod 1', location: 'Lib', capacity: 4 },
+    }));
+    const transaction = {
+      $queryRaw: vi.fn().mockResolvedValue([
+        { id: 'room-1', status: 'ACTIVE', requiresApproval: false, autoApproveMaxMinutes: 120 },
+      ]),
+      classSchedule: { count: vi.fn().mockResolvedValue(0) },
+      reservation: { count: vi.fn().mockResolvedValue(0), create },
+    };
+    const prisma = { $transaction: (callback: (tx: typeof transaction) => Promise<unknown>) => callback(transaction) };
+    const service = new ReservationsService(prisma as unknown as PrismaService, { save, validate } as unknown as DocumentsService);
+    const startsAt = new Date(Date.now() + 2 * 86_400_000);
+    const result = await service.create(student, {
+      roomId: 'room-1',
+      startsAt: startsAt.toISOString(),
+      endsAt: new Date(startsAt.getTime() + 60 * 60_000).toISOString(),
+    });
+    expect(result.status).toBe('CONFIRMED');
+    expect(save).not.toHaveBeenCalled();
+    expect(validate).not.toHaveBeenCalled();
+  });
+
   it('releases a saved file after a conflicting request', async () => {
     const remove = vi.fn().mockResolvedValue(undefined);
     const transaction = { $queryRaw: vi.fn().mockResolvedValue([{ id: 'room-1' }]), classSchedule: { count: vi.fn().mockResolvedValue(0) }, reservation: { count: vi.fn().mockResolvedValue(1) } };

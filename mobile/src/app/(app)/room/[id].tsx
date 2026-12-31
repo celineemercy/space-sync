@@ -225,18 +225,32 @@ export default function RoomDetailScreen() {
     }
   };
 
+  const durationMinutes =
+    Number.isFinite(computedStart.getTime()) &&
+    Number.isFinite(computedEnd.getTime())
+      ? Math.round((computedEnd.getTime() - computedStart.getTime()) / 60_000)
+      : 0;
+  const loadedRoom = roomQuery.data?.room;
+  const isAutoApprovedSlot =
+    loadedRoom?.requiresApproval === false &&
+    (loadedRoom.autoApproveMaxMinutes == null ||
+      (durationMinutes > 0 &&
+        durationMinutes <= loadedRoom.autoApproveMaxMinutes));
+
   const reserve = async () => {
-    if (!startsAtIso || !endsAtIso || !document) return;
+    if (!startsAtIso || !endsAtIso || (!isAutoApprovedSlot && !document)) return;
     if (!validateSelectedTime()) {
       setDialog(null);
       return;
     }
-    try {
-      reservationDocumentMime(document);
-    } catch {
-      setDocumentError(t("invalidBookingDocument"));
-      setDialog(null);
-      return;
+    if (document) {
+      try {
+        reservationDocumentMime(document);
+      } catch {
+        setDocumentError(t("invalidBookingDocument"));
+        setDialog(null);
+        return;
+      }
     }
     const trimmedPurpose = purpose.trim();
     const parsedAttendees = Number(expectedAttendees);
@@ -266,13 +280,17 @@ export default function RoomDetailScreen() {
         purpose: trimmedPurpose,
         organization: organization.trim() || undefined,
         expectedAttendees: parsedAttendees,
-        document: {
-          uri: document.uri,
-          name: document.name,
-          mimeType: document.mimeType ?? "application/octet-stream",
-          size: document.size,
-          file: document.file,
-        },
+        ...(document
+          ? {
+              document: {
+                uri: document.uri,
+                name: document.name,
+                mimeType: document.mimeType ?? "application/octet-stream",
+                size: document.size,
+                file: document.file,
+              },
+            }
+          : {}),
       });
       setDocument(null);
       setPurpose("");
@@ -752,7 +770,9 @@ export default function RoomDetailScreen() {
             ) : null}
 
             <Text style={[styles.stepLabel, { color: colors.primary }]}>
-              {t("bookingDocumentStep")}
+              {isAutoApprovedSlot
+                ? "Instant confirmation — permit document optional"
+                : t("bookingDocumentStep")}
             </Text>
             <AppButton
               label={document ? t("changeDocument") : t("attachDocument")}
@@ -798,7 +818,9 @@ export default function RoomDetailScreen() {
             <AppButton
               label={t("reviewRequest")}
               disabled={
-                !document || purpose.trim().length < 3 || !expectedAttendees
+                (!isAutoApprovedSlot && !document) ||
+                purpose.trim().length < 3 ||
+                !expectedAttendees
               }
               loading={reservation.isPending}
               onPress={() => {
@@ -819,13 +841,17 @@ export default function RoomDetailScreen() {
                 setDialog("confirm");
               }}
             />
-            {(!document || purpose.trim().length < 3 || !expectedAttendees) ? (
+            {((!isAutoApprovedSlot && !document) ||
+              purpose.trim().length < 3 ||
+              !expectedAttendees) ? (
               <Text style={[styles.helperText, { color: colors.textMuted }]}>
                 {t("completeBeforeSubmit", {
                   missing: [
                     purpose.trim().length < 3 ? t("missingPurpose") : null,
                     !expectedAttendees ? t("missingAttendees") : null,
-                    !document ? t("missingDocument") : null,
+                    !isAutoApprovedSlot && !document
+                      ? t("missingDocument")
+                      : null,
                   ]
                     .filter(Boolean)
                     .join(", "),

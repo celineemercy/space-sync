@@ -165,6 +165,14 @@ function AdminRoomForm({
     loadedRoom?.status ?? "ACTIVE",
   );
   const [statusNote, setStatusNote] = useState(loadedRoom?.statusNote ?? "");
+  const [requiresApproval, setRequiresApproval] = useState(
+    loadedRoom?.requiresApproval ?? true,
+  );
+  const [autoApproveMaxMinutes, setAutoApproveMaxMinutes] = useState(
+    loadedRoom?.autoApproveMaxMinutes != null
+      ? String(loadedRoom.autoApproveMaxMinutes)
+      : "",
+  );
   const [selectedFacilities, setSelectedFacilities] = useState<string[]>(
     loadedRoom?.facilities.map((item) => item.name) ?? [],
   );
@@ -493,6 +501,10 @@ function AdminRoomForm({
   const saveMutation = useMutation({
     mutationFn: async () => {
       const parsedCapacity = Number(capacity);
+      const parsedAutoMax =
+        !requiresApproval && autoApproveMaxMinutes.trim()
+          ? Number(autoApproveMaxMinutes.trim())
+          : null;
       const payload = {
         code: code.trim().toUpperCase(),
         name: name.trim(),
@@ -501,6 +513,8 @@ function AdminRoomForm({
         description: description.trim() || null,
         status,
         statusNote: status === "ACTIVE" ? null : statusNote.trim() || null,
+        requiresApproval,
+        autoApproveMaxMinutes: parsedAutoMax,
         facilityNames: selectedFacilities,
       };
 
@@ -602,6 +616,13 @@ function AdminRoomForm({
     ) {
       setFormError("Enter a valid seat capacity (1 to 10,000).");
       return;
+    }
+    if (!requiresApproval && autoApproveMaxMinutes.trim()) {
+      const parsedMax = Number(autoApproveMaxMinutes.trim());
+      if (!Number.isInteger(parsedMax) || parsedMax < 15 || parsedMax > 480) {
+        setFormError("Auto-approval max duration must be between 15 and 480 minutes.");
+        return;
+      }
     }
     saveMutation.mutate();
   };
@@ -1214,6 +1235,78 @@ function AdminRoomForm({
               onChangeText={setStatusNote}
               maxLength={300}
               placeholder="e.g. Under AC renovation until Dec 20"
+            />
+          ) : null}
+        </View>
+
+        <View
+          style={[
+            styles.card,
+            Shadows.card,
+            { backgroundColor: colors.surface, borderColor: colors.border },
+          ]}
+        >
+          <Text style={[styles.sectionTitle, { color: colors.text }]}>
+            Booking approval policy
+          </Text>
+          <View style={styles.statusList}>
+            {[
+              {
+                value: true,
+                label: "Require admin approval",
+                description:
+                  "Students attach a permit document and wait for admin review",
+              },
+              {
+                value: false,
+                label: "Instant auto-approval",
+                description:
+                  "Confirm conflict-free student bookings immediately without a permit",
+              },
+            ].map((option) => {
+              const active = requiresApproval === option.value;
+              return (
+                <Pressable
+                  key={String(option.value)}
+                  accessibilityRole="radio"
+                  accessibilityState={{ selected: active }}
+                  onPress={() => setRequiresApproval(option.value)}
+                  style={[
+                    styles.statusOption,
+                    {
+                      backgroundColor: active
+                        ? colors.primarySurface
+                        : colors.surfaceMuted,
+                      borderColor: active ? colors.primary : colors.border,
+                    },
+                  ]}
+                >
+                  <View style={styles.flex}>
+                    <Text style={[styles.statusLabel, { color: colors.text }]}>
+                      {option.label}
+                    </Text>
+                    <Text
+                      style={[styles.statusDesc, { color: colors.textMuted }]}
+                    >
+                      {option.description}
+                    </Text>
+                  </View>
+                  <Ionicons
+                    name={active ? "radio-button-on" : "radio-button-off"}
+                    size={20}
+                    color={active ? colors.primary : colors.borderStrong}
+                  />
+                </Pressable>
+              );
+            })}
+          </View>
+          {!requiresApproval ? (
+            <FormField
+              label="Max auto-approval duration in minutes (optional)"
+              value={autoApproveMaxMinutes}
+              onChangeText={setAutoApproveMaxMinutes}
+              keyboardType="number-pad"
+              placeholder="e.g. 120 (blank = any duration)"
             />
           ) : null}
         </View>

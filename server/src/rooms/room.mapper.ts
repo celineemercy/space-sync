@@ -44,6 +44,8 @@ type RoomRecord = {
   description: string | null;
   status?: RoomStatus;
   statusNote?: string | null;
+  requiresApproval?: boolean;
+  autoApproveMaxMinutes?: number | null;
   imageKey?: string | null;
   imageUpdatedAt?: Date | null;
   images?: RoomImageRecord[];
@@ -81,6 +83,8 @@ export function toRoomDto(room: RoomRecord) {
     description: room.description,
     status: room.status ?? 'ACTIVE',
     statusNote: room.statusNote ?? null,
+    requiresApproval: room.requiresApproval ?? true,
+    autoApproveMaxMinutes: room.autoApproveMaxMinutes ?? null,
     previewImageUrl,
     imageCount,
     ...(images !== undefined ? { images } : {}),

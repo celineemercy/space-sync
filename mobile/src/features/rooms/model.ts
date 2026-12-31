@@ -21,6 +21,8 @@ export const roomSchema = z.object({
   description: z.string().nullable(),
   status: roomStatusSchema.optional(),
   statusNote: z.string().nullable().optional(),
+  requiresApproval: z.boolean().optional(),
+  autoApproveMaxMinutes: z.number().int().positive().nullable().optional(),
   previewImageUrl: z.string().nullable().optional(),
   imageCount: z.number().int().min(0).optional(),
   images: z.array(roomImageSchema).optional(),

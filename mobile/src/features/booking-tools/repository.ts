@@ -2,7 +2,7 @@ import { apiRequest } from "@/lib/api";
 import type { AvailabilityInput, Reservation, Room } from "@/types/domain";
 import { reservationDocumentMime } from "@/features/reservations/document";
 import type { CreateReservationInput } from "@/features/reservations/repository";
-export type Upload = CreateReservationInput["document"];
+export type Upload = NonNullable<CreateReservationInput["document"]>;
 export type Suggestion = {
   kind: "ROOM" | "TIME";
   room: Room;

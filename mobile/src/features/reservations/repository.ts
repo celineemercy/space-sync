@@ -16,7 +16,7 @@ export type CreateReservationInput = {
   purpose?: string;
   organization?: string;
   expectedAttendees?: number;
-  document: { uri: string; name: string; mimeType: string; size?: number; file?: File };
+  document?: { uri: string; name: string; mimeType: string; size?: number; file?: File };
 };
 
 export type ReservationPage = {
@@ -84,7 +84,6 @@ export const reservationsRepository: ReservationsRepository = {
   reconcileActiveCache: (userId, reservations) =>
     reconcileActiveReservations(userId, reservations),
   create: (input, accessToken) => {
-    const mimeType = reservationDocumentMime(input.document);
     const body = new FormData();
     body.append("roomId", input.roomId);
     if (input.offerId) body.append("offerId", input.offerId);
@@ -95,18 +94,21 @@ export const reservationsRepository: ReservationsRepository = {
     if (input.expectedAttendees !== undefined) {
       body.append("expectedAttendees", String(input.expectedAttendees));
     }
-    const nativeUri = input.document.uri.startsWith("/")
-      ? `file://${input.document.uri}`
-      : input.document.uri;
-    const uploadPart =
-      Platform.OS === "web" && input.document.file
-        ? input.document.file
-        : ({
-            uri: nativeUri,
-            name: input.document.name || "document",
-            type: mimeType,
-          } as unknown as Blob);
-    body.append("document", uploadPart);
+    if (input.document) {
+      const mimeType = reservationDocumentMime(input.document);
+      const nativeUri = input.document.uri.startsWith("/")
+        ? `file://${input.document.uri}`
+        : input.document.uri;
+      const uploadPart =
+        Platform.OS === "web" && input.document.file
+          ? input.document.file
+          : ({
+              uri: nativeUri,
+              name: input.document.name || "document",
+              type: mimeType,
+            } as unknown as Blob);
+      body.append("document", uploadPart);
+    }
     return apiRequest<Reservation>("/reservations", { method: "POST", body }, accessToken);
   },
   cancel: (reservationId, accessToken) =>

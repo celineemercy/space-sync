@@ -2,6 +2,7 @@ import { Transform } from 'class-transformer';
 import {
   ArrayMaxSize,
   IsArray,
+  IsBoolean,
   IsIn,
   IsInt,
   IsOptional,
@@ -10,6 +11,7 @@ import {
   MaxLength,
   Min,
   MinLength,
+  ValidateIf,
 } from 'class-validator';
 
 export const ROOM_STATUSES = ['ACTIVE', 'MAINTENANCE', 'DISABLED'] as const;
@@ -55,6 +57,22 @@ export class CreateRoomDto {
   @IsString()
   @MaxLength(300)
   statusNote?: string | null;
+
+  @IsOptional()
+  @IsBoolean()
+  requiresApproval?: boolean;
+
+  @IsOptional()
+  @ValidateIf((_, value) => value !== null && value !== undefined)
+  @Transform(({ value }) =>
+    value === null || value === undefined || value === ''
+      ? null
+      : Number(value),
+  )
+  @IsInt()
+  @Min(15)
+  @Max(480)
+  autoApproveMaxMinutes?: number | null;
 
   @IsOptional()
   @IsArray()

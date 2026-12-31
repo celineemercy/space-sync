@@ -116,6 +116,8 @@ model Room {
   description    String?
   status         RoomStatus      @default(ACTIVE)
   statusNote     String?
+  requiresApproval      Boolean  @default(true)
+  autoApproveMaxMinutes Int?
   imageKey       String?
   imageMime      String?
   imageUpdatedAt DateTime?

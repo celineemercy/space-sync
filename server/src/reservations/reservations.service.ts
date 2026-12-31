@@ -352,7 +352,8 @@ export class ReservationsService implements OnModuleInit, OnModuleDestroy {
       this.student(user);
       const { startsAt, endsAt } = parseTimeRange(input.startsAt, input.endsAt);
       if (!input.offerId) validateBookingWindow(startsAt, endsAt);
-      const validatedMime = input.offerId ? undefined : await this.documents.validate(file);
+      const validatedMime =
+        !input.offerId && file ? await this.documents.validate(file) : undefined;
       const reservation = await this.prisma.$transaction(async (transaction) => {
         await transaction.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${user.userId} FOR UPDATE`;
         const lockedRooms = await transaction.$queryRaw<
@@ -361,9 +362,11 @@ export class ReservationsService implements OnModuleInit, OnModuleDestroy {
             status?: string;
             statusNote?: string | null;
             capacity?: number;
+            requiresApproval?: boolean;
+            autoApproveMaxMinutes?: number | null;
           }>
         >`
-          SELECT "id", "status", "statusNote", "capacity" FROM "Room" WHERE "id" = ${input.roomId} FOR UPDATE
+          SELECT "id", "status", "statusNote", "capacity", "requiresApproval", "autoApproveMaxMinutes" FROM "Room" WHERE "id" = ${input.roomId} FOR UPDATE
         `;
         if (!lockedRooms.length) {
           throw new ApiException(
@@ -407,20 +410,29 @@ export class ReservationsService implements OnModuleInit, OnModuleDestroy {
         if (!offer) await issueWaitlistOffers(transaction, input.roomId);
         const now = new Date();
         validateBookingWindow(startsAt, endsAt, +now);
-        const pendingCount = await transaction.reservation.count({
-          where: {
-            userId: user.userId,
-            status: ReservationStatus.PENDING,
-            pendingExpiresAt: { gt: now },
-            endsAt: { gt: now },
-          },
-        });
-        if (pendingCount >= MAX_PENDING_PER_STUDENT) {
-          throw new ApiException(
-            429,
-            'PENDING_LIMIT',
-            'You can have at most three requests awaiting approval.',
-          );
+        const durationMinutes = Math.round(
+          (endsAt.getTime() - startsAt.getTime()) / 60_000,
+        );
+        const autoApproved =
+          room.requiresApproval === false &&
+          (room.autoApproveMaxMinutes == null ||
+            durationMinutes <= room.autoApproveMaxMinutes);
+        if (!autoApproved) {
+          const pendingCount = await transaction.reservation.count({
+            where: {
+              userId: user.userId,
+              status: ReservationStatus.PENDING,
+              pendingExpiresAt: { gt: now },
+              endsAt: { gt: now },
+            },
+          });
+          if (pendingCount >= MAX_PENDING_PER_STUDENT) {
+            throw new ApiException(
+              429,
+              'PENDING_LIMIT',
+              'You can have at most three requests awaiting approval.',
+            );
+          }
         }
 
         const [scheduleConflict, reservationConflict] = await Promise.all([
@@ -439,8 +451,10 @@ export class ReservationsService implements OnModuleInit, OnModuleDestroy {
         if (scheduleConflict || reservationConflict ||
             await reservedByWorkflow(transaction, input.roomId, startsAt, endsAt, offer?.id)) return null;
 
-        const mime = validatedMime ?? await this.documents.validate(file);
-        savedDocument.current = await this.documents.save(file!, mime);
+        if (!autoApproved || file) {
+          const mime = validatedMime ?? (await this.documents.validate(file));
+          savedDocument.current = await this.documents.save(file!, mime);
+        }
         if (offer && (offer.offerExpiresAt! <= new Date() || startsAt <= new Date())) {
           throw new ApiException(409, 'WAITLIST_OFFER_UNAVAILABLE', 'This waitlist offer is no longer available.');
         }
@@ -451,8 +465,12 @@ export class ReservationsService implements OnModuleInit, OnModuleDestroy {
             roomId: input.roomId,
             startsAt,
             endsAt,
-            status: ReservationStatus.PENDING,
-            pendingExpiresAt: computePendingExpiresAt(startsAt, now.getTime()),
+            status: autoApproved
+              ? ReservationStatus.CONFIRMED
+              : ReservationStatus.PENDING,
+            ...(autoApproved
+              ? { decidedAt: now, pendingExpiresAt: null }
+              : { pendingExpiresAt: computePendingExpiresAt(startsAt, now.getTime()) }),
             ...(input.purpose !== undefined ? { purpose: input.purpose } : {}),
             ...(input.organization !== undefined
               ? { organization: input.organization }

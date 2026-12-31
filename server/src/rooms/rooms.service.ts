@@ -221,6 +221,12 @@ export class RoomsService {
             description: input.description?.trim() || null,
             status,
             statusNote,
+            ...(input.requiresApproval !== undefined
+              ? { requiresApproval: input.requiresApproval }
+              : {}),
+            ...(input.autoApproveMaxMinutes !== undefined
+              ? { autoApproveMaxMinutes: input.autoApproveMaxMinutes }
+              : {}),
             ...(facilityRecords.length
               ? {
                   roomFacilities: {
@@ -321,6 +327,12 @@ export class RoomsService {
               : {}),
             ...(input.status !== undefined ? { status: nextStatus } : {}),
             ...(nextStatusNote !== undefined ? { statusNote: nextStatusNote } : {}),
+            ...(input.requiresApproval !== undefined
+              ? { requiresApproval: input.requiresApproval }
+              : {}),
+            ...(input.autoApproveMaxMinutes !== undefined
+              ? { autoApproveMaxMinutes: input.autoApproveMaxMinutes }
+              : {}),
             ...(facilityIds?.length
               ? {
                   roomFacilities: {
