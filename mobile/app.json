@@ -12,6 +12,7 @@
     },
     "android": {
       "package": "com.celineemercy.spacesync",
+      "versionCode": 1,
       "allowBackup": false,
       "softwareKeyboardLayoutMode": "resize",
       "adaptiveIcon": {
@@ -57,6 +58,12 @@
       "@react-native-community/datetimepicker",
       "./plugins/with-no-cleartext"
     ],
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/a097d55a-63f0-46ad-9620-37d5be6dc660"
+    },
     "experiments": {
       "reactCompiler": true
     },

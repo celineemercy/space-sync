@@ -1,0 +1,73 @@
+name: Release Android AAB (Play Store)
+
+on:
+  workflow_dispatch:
+    inputs:
+      track:
+        description: "Google Play track (when auto-submit is enabled)"
+        type: choice
+        default: internal
+        options:
+          - internal
+          - alpha
+          - beta
+          - production
+      submit:
+        description: "Submit built AAB to Google Play via EAS Submit"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm test
+      - run: npm run push:check
+
+  build-and-submit:
+    needs: verify
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - uses: expo/expo-github-action@v8
+        with:
+          eas-version: latest
+          token: ${{ secrets.EXPO_TOKEN }}
+      - run: npm ci
+      - name: Build signed production AAB
+        run: eas build --platform android --profile production --non-interactive --wait
+      - name: Submit latest production AAB to Google Play
+        if: ${{ inputs.submit == true }}
+        env:
+          GOOGLE_SERVICE_ACCOUNT_KEY: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
+        run: |
+          if [ -z "$GOOGLE_SERVICE_ACCOUNT_KEY" ]; then
+            echo "Missing GOOGLE_PLAY_SERVICE_ACCOUNT_JSON repository secret." >&2
+            exit 1
+          fi
+          printf '%s' "$GOOGLE_SERVICE_ACCOUNT_KEY" > /tmp/play-service-account.json
+          trap 'rm -f /tmp/play-service-account.json' EXIT
+          eas submit --platform android --profile production --latest --track "${{ inputs.track }}" --non-interactive --key /tmp/play-service-account.json
