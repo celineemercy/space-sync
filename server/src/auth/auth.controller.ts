@@ -14,6 +14,7 @@ import { Throttle } from '@nestjs/throttler';
 import type { Request, Response } from 'express';
 import { ApiException } from '../common/api-exception.js';
 import { IpThrottleOnly } from '../common/app-throttler.guard.js';
+import { AppAttestationGuard } from './app-attestation.guard.js';
 import { AuthService } from './auth.service.js';
 import { ChangePasswordDto } from './dto/change-password.dto.js';
 import { DeleteAccountDto } from './dto/delete-account.dto.js';
@@ -45,6 +46,7 @@ export class AuthController {
   ) {}
 
   @Post('login')
+  @UseGuards(AppAttestationGuard)
   @IpThrottleOnly()
   @Throttle({
     default: { limit: 5, ttl: 60_000 },
@@ -61,6 +63,7 @@ export class AuthController {
 
   @Post('register/request-code')
   @HttpCode(202)
+  @UseGuards(AppAttestationGuard)
   @IpThrottleOnly()
   @Throttle({
     default: { limit: 5, ttl: 60_000 },
@@ -78,6 +81,7 @@ export class AuthController {
   }
 
   @Post('register')
+  @UseGuards(AppAttestationGuard)
   @IpThrottleOnly()
   @Throttle({
     default: { limit: 5, ttl: 60_000 },
@@ -172,6 +176,7 @@ export class AuthController {
 
   @Post('web/login')
   @HttpCode(200)
+  @UseGuards(AppAttestationGuard)
   @IpThrottleOnly()
   @Throttle({
     default: { limit: 5, ttl: 60_000 },
@@ -218,6 +223,7 @@ export class AuthController {
   }
 
   @Post('web/register')
+  @UseGuards(AppAttestationGuard)
   @IpThrottleOnly()
   @Throttle({
     default: { limit: 5, ttl: 60_000 },

@@ -4,6 +4,7 @@ import { JwtModule } from '@nestjs/jwt';
 import { PassportModule } from '@nestjs/passport';
 import { jwtExpirationSeconds } from '../config/environment.js';
 import { AdminGuard } from './admin.guard.js';
+import { AppAttestationGuard } from './app-attestation.guard.js';
 import { AuthController } from './auth.controller.js';
 import { AuthService } from './auth.service.js';
 import { JwtAuthGuard } from './jwt-auth.guard.js';
@@ -37,12 +38,14 @@ import { StudentRegistrationService } from './student-registration.service.js';
     JwtStrategy,
     JwtAuthGuard,
     AdminGuard,
+    AppAttestationGuard,
     WebSessionService,
     TokenRevocationService,
   ],
   exports: [
     JwtAuthGuard,
     AdminGuard,
+    AppAttestationGuard,
     WebSessionService,
     TokenRevocationService,
     PassportModule,

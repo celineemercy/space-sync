@@ -103,6 +103,14 @@ const environmentSchema = z.object({
     z.url({ protocol: /^https?$/ }).optional(),
   ),
   SUPPORT_EMAIL: z.preprocess(emptyToUndefined, z.email().optional()),
+  APP_ATTESTATION_REQUIRED: optionalBooleanString,
+  TURNSTILE_SECRET_KEY: optionalString,
+  PLAY_INTEGRITY_EXPECTED_PACKAGE: optionalString,
+  PLAY_INTEGRITY_VERIFY_URL: z.preprocess(
+    emptyToUndefined,
+    z.url({ protocol: /^https?$/ }).optional(),
+  ),
+  PLAY_INTEGRITY_VERIFY_TOKEN: optionalString,
 });
 
 export function parseAllowedEmailDomains(raw?: string): string[] {
