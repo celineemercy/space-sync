@@ -242,16 +242,20 @@ describe('Authentication concurrency and registration with PostgreSQL', () => {
       auth.register({ email, password, code }),
     ).rejects.toMatchObject({ status: 400 });
     const { user } = await existingStudent();
+    const sendsBeforeExisting = sendMail.mock.calls.length;
     await expect(auth.requestStudentCode(user.email)).resolves.toMatchObject({
       accepted: true,
     });
+    expect(sendMail).toHaveBeenCalledTimes(sendsBeforeExisting);
     await expect(
       auth.register({
         email: user.email,
         password: newPassword,
         code: deliveredCode(),
       }),
-    ).rejects.toMatchObject({ response: { code: 'EMAIL_IN_USE' } });
+    ).rejects.toMatchObject({
+      response: { code: 'INVALID_REGISTRATION_CODE' },
+    });
     await expect(
       auth.login({ email: user.email, password }),
     ).resolves.toMatchObject({ user: { id: user.id } });
