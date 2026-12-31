@@ -220,6 +220,56 @@ export class ReservationsService implements OnModuleInit, OnModuleDestroy {
         removedRoomImageOrphans =
           await this.roomImages.cleanupOrphanedFiles(imageKeys);
       }
+      const nowMs = Date.now();
+      let prunedRefreshTokens = 0;
+      if (
+        typeof this.prisma.refreshToken?.findMany === 'function' &&
+        typeof this.prisma.refreshToken?.deleteMany === 'function'
+      ) {
+        const refreshCutoff = new Date(nowMs - 7 * 24 * 60 * 60 * 1000);
+        const staleTokens = await this.prisma.refreshToken.findMany({
+          where: {
+            OR: [
+              { expiresAt: { lt: refreshCutoff } },
+              { revokedAt: { lt: refreshCutoff } },
+            ],
+          },
+          select: { id: true },
+          take: 500,
+        });
+        if (staleTokens.length) {
+          prunedRefreshTokens = (
+            await this.prisma.refreshToken.deleteMany({
+              where: { id: { in: staleTokens.map((row) => row.id) } },
+            })
+          ).count;
+        }
+      }
+      let prunedInboxNotifications = 0;
+      if (
+        typeof this.prisma.inboxNotification?.findMany === 'function' &&
+        typeof this.prisma.inboxNotification?.deleteMany === 'function'
+      ) {
+        const readCutoff = new Date(nowMs - 30 * 24 * 60 * 60 * 1000);
+        const unreadCutoff = new Date(nowMs - 90 * 24 * 60 * 60 * 1000);
+        const staleInbox = await this.prisma.inboxNotification.findMany({
+          where: {
+            OR: [
+              { readAt: { lt: readCutoff } },
+              { createdAt: { lt: unreadCutoff } },
+            ],
+          },
+          select: { id: true },
+          take: 500,
+        });
+        if (staleInbox.length) {
+          prunedInboxNotifications = (
+            await this.prisma.inboxNotification.deleteMany({
+              where: { id: { in: staleInbox.map((row) => row.id) } },
+            })
+          ).count;
+        }
+      }
       if (
         expiredPending > 0 ||
         releasedNoShows > 0 ||
@@ -227,7 +277,9 @@ export class ReservationsService implements OnModuleInit, OnModuleDestroy {
         detachedIssuePhotos > 0 ||
         removedStaging > 0 ||
         removedOrphans > 0 ||
-        removedRoomImageOrphans > 0
+        removedRoomImageOrphans > 0 ||
+        prunedRefreshTokens > 0 ||
+        prunedInboxNotifications > 0
       ) {
         this.logger.log(
           JSON.stringify({
@@ -239,6 +291,8 @@ export class ReservationsService implements OnModuleInit, OnModuleDestroy {
             removedStaging,
             removedOrphans,
             removedRoomImageOrphans,
+            prunedRefreshTokens,
+            prunedInboxNotifications,
             rssMb: Math.round(process.memoryUsage().rss / (1024 * 1024)),
           }),
         );

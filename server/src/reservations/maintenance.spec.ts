@@ -122,3 +122,43 @@ it('uses a Redis TTL lock and detaches expired resolved/rejected facility issue 
     vi.useRealTimers();
   }
 });
+
+it('prunes expired refresh tokens and stale inbox notifications in bounded 500-row batches', async () => {
+  vi.useFakeTimers();
+  const refreshFindMany = vi.fn().mockResolvedValue([{ id: 'rt-1' }, { id: 'rt-2' }]);
+  const refreshDeleteMany = vi.fn().mockResolvedValue({ count: 2 });
+  const inboxFindMany = vi.fn().mockResolvedValue([{ id: 'inb-1' }]);
+  const inboxDeleteMany = vi.fn().mockResolvedValue({ count: 1 });
+  const service = new ReservationsService(
+    {
+      reservation: {
+        updateMany: vi.fn().mockResolvedValue({ count: 0 }),
+        findMany: vi.fn().mockResolvedValue([]),
+      },
+      refreshToken: {
+        findMany: refreshFindMany,
+        deleteMany: refreshDeleteMany,
+      },
+      inboxNotification: {
+        findMany: inboxFindMany,
+        deleteMany: inboxDeleteMany,
+      },
+    } as never,
+    {} as never,
+  );
+  try {
+    service.onModuleInit();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(refreshFindMany).toHaveBeenCalledWith(expect.objectContaining({ take: 500 }));
+    expect(refreshDeleteMany).toHaveBeenCalledWith({
+      where: { id: { in: ['rt-1', 'rt-2'] } },
+    });
+    expect(inboxFindMany).toHaveBeenCalledWith(expect.objectContaining({ take: 500 }));
+    expect(inboxDeleteMany).toHaveBeenCalledWith({
+      where: { id: { in: ['inb-1'] } },
+    });
+  } finally {
+    service.onModuleDestroy();
+    vi.useRealTimers();
+  }
+});
