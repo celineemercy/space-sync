@@ -2,7 +2,7 @@ import Ionicons from "@expo/vector-icons/Ionicons";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import { AppButton } from "@/components/ui/app-button";
 import { ErrorState, LoadingState } from "@/components/ui/async-state";
 import { ConfirmationDialog } from "@/components/ui/confirmation-dialog";
@@ -17,6 +17,13 @@ import { toCampusLabel } from "@/lib/date-time";
 import { logRuntime } from "@/lib/runtime-log";
 import { useAuth } from "@/providers/auth-provider";
 import { useTheme } from "@/providers/theme-provider";
+
+const REJECTION_PRESETS = [
+  "Missing required permit signature",
+  "Overlaps scheduled campus event",
+  "Incomplete booking details",
+  "Room unavailable for maintenance",
+] as const;
 
 export default function AdminRequestScreen() {
   const { colors } = useTheme();
@@ -185,6 +192,41 @@ export default function AdminRequestScreen() {
 
       {item.status === "PENDING" ? (
         <View style={[styles.card, Shadows.card]}>
+          <Text style={styles.label}>Quick rejection reasons</Text>
+          <View style={styles.presetRow}>
+            {REJECTION_PRESETS.map((preset) => (
+              <Pressable
+                key={preset}
+                accessibilityRole="button"
+                onPress={() => setReason(preset)}
+                style={[
+                  styles.presetChip,
+                  {
+                    backgroundColor:
+                      reason === preset
+                        ? colors.dangerSurface
+                        : colors.surfaceMuted,
+                    borderColor:
+                      reason === preset ? colors.danger : colors.border,
+                  },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.presetText,
+                    {
+                      color:
+                        reason === preset
+                          ? colors.danger
+                          : colors.textSecondary,
+                    },
+                  ]}
+                >
+                  {preset}
+                </Text>
+              </Pressable>
+            ))}
+          </View>
           <FormField
             label="Rejection reason"
             value={reason}
@@ -258,5 +300,13 @@ function makeStyles(colors: ThemeColors) {
       padding: Spacing.md,
     },
     review: { flex: 1, ...Typography.body, color: colors.warning },
+    presetRow: { flexDirection: "row", flexWrap: "wrap", gap: Spacing.xs },
+    presetChip: {
+      paddingHorizontal: Spacing.sm,
+      paddingVertical: 6,
+      borderRadius: Radius.pill,
+      borderWidth: 1,
+    },
+    presetText: { ...Typography.caption },
   });
 }

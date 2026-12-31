@@ -903,22 +903,13 @@ export class ReservationsService implements OnModuleInit, OnModuleDestroy {
     );
   }
 
-  async adminList(
-    user: AuthUser,
+  private buildAdminWhere(
+    now: Date,
     status?: string,
-    page?: string,
     date?: string,
-    limit?: string,
+    search?: string,
+    roomId?: string,
   ) {
-    this.admin(user);
-    const parsedPage = Number(page ?? 1);
-    if (!Number.isInteger(parsedPage) || parsedPage < 1 || parsedPage > 100) {
-      throw new ApiException(400, 'INVALID_PAGE', 'Invalid page.');
-    }
-    const parsedLimit = Number(limit ?? 20);
-    if (!Number.isInteger(parsedLimit) || parsedLimit < 1 || parsedLimit > 50) {
-      throw new ApiException(400, 'INVALID_LIMIT', 'Invalid page size.');
-    }
     if (
       status &&
       status !== 'HISTORY' &&
@@ -926,13 +917,13 @@ export class ReservationsService implements OnModuleInit, OnModuleDestroy {
     ) {
       throw new ApiException(400, 'INVALID_STATUS', 'Invalid status.');
     }
-    const now = new Date();
     const expiredPendingWhere = {
       status: ReservationStatus.PENDING,
       OR: [{ endsAt: { lte: now } }, { pendingExpiresAt: { lte: now } }],
     };
     const day = date === undefined ? undefined : campusDay(date);
-    const where = {
+    const trimmedSearch = search?.trim().slice(0, 100);
+    return {
       ...(status === 'HISTORY'
         ? {
             OR: [
@@ -957,7 +948,92 @@ export class ReservationsService implements OnModuleInit, OnModuleDestroy {
               ? { status: status as ReservationStatus }
               : {}),
       ...(day ? { startsAt: { gte: day.startsAt, lt: day.endsAt } } : {}),
+      ...(roomId ? { roomId } : {}),
+      ...(trimmedSearch
+        ? {
+            AND: [
+              {
+                OR: [
+                  {
+                    user: {
+                      email: {
+                        contains: trimmedSearch,
+                        mode: 'insensitive' as const,
+                      },
+                    },
+                  },
+                  {
+                    user: {
+                      fullName: {
+                        contains: trimmedSearch,
+                        mode: 'insensitive' as const,
+                      },
+                    },
+                  },
+                  {
+                    user: {
+                      studentId: {
+                        contains: trimmedSearch,
+                        mode: 'insensitive' as const,
+                      },
+                    },
+                  },
+                  {
+                    room: {
+                      code: {
+                        contains: trimmedSearch,
+                        mode: 'insensitive' as const,
+                      },
+                    },
+                  },
+                  {
+                    room: {
+                      name: {
+                        contains: trimmedSearch,
+                        mode: 'insensitive' as const,
+                      },
+                    },
+                  },
+                  {
+                    purpose: {
+                      contains: trimmedSearch,
+                      mode: 'insensitive' as const,
+                    },
+                  },
+                  {
+                    organization: {
+                      contains: trimmedSearch,
+                      mode: 'insensitive' as const,
+                    },
+                  },
+                ],
+              },
+            ],
+          }
+        : {}),
     };
+  }
+
+  async adminList(
+    user: AuthUser,
+    status?: string,
+    page?: string,
+    date?: string,
+    limit?: string,
+    search?: string,
+    roomId?: string,
+  ) {
+    this.admin(user);
+    const parsedPage = Number(page ?? 1);
+    if (!Number.isInteger(parsedPage) || parsedPage < 1 || parsedPage > 100) {
+      throw new ApiException(400, 'INVALID_PAGE', 'Invalid page.');
+    }
+    const parsedLimit = Number(limit ?? 20);
+    if (!Number.isInteger(parsedLimit) || parsedLimit < 1 || parsedLimit > 50) {
+      throw new ApiException(400, 'INVALID_LIMIT', 'Invalid page size.');
+    }
+    const now = new Date();
+    const where = this.buildAdminWhere(now, status, date, search, roomId);
     const [items, total] = await Promise.all([
       this.prisma.reservation.findMany({
         where,
@@ -983,6 +1059,149 @@ export class ReservationsService implements OnModuleInit, OnModuleDestroy {
       total,
       page: parsedPage,
     };
+  }
+
+  private escapeCsvCell(value: string | number | null | undefined): string {
+    const raw = value == null ? '' : String(value);
+    const neutralized = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
+    return `"${neutralized.replaceAll('"', '""')}"`;
+  }
+
+  async adminExportCsv(
+    user: AuthUser,
+    status?: string,
+    date?: string,
+    search?: string,
+    roomId?: string,
+  ): Promise<string> {
+    this.admin(user);
+    const now = new Date();
+    const where = this.buildAdminWhere(now, status, date, search, roomId);
+    const items = await this.prisma.reservation.findMany({
+      where,
+      include: {
+        ...reservationWithRoom,
+        user: {
+          select: { id: true, email: true, fullName: true, studentId: true },
+        },
+      },
+      orderBy: { createdAt: 'desc' },
+      take: 2_000,
+    });
+    const headers = [
+      'id',
+      'status',
+      'roomCode',
+      'roomName',
+      'startsAt',
+      'endsAt',
+      'studentEmail',
+      'studentName',
+      'studentId',
+      'organization',
+      'purpose',
+      'expectedAttendees',
+      'checkedInAt',
+      'checkedOutAt',
+      'rejectionReason',
+      'createdAt',
+    ];
+    const lines = [headers.join(',')];
+    for (const item of items) {
+      const effectiveStatus = this.isExpiredPending(item, now)
+        ? ReservationStatus.EXPIRED
+        : item.status;
+      lines.push(
+        [
+          item.id,
+          effectiveStatus,
+          item.room.code,
+          item.room.name,
+          item.startsAt.toISOString(),
+          item.endsAt.toISOString(),
+          item.user.email,
+          item.user.fullName ?? '',
+          item.user.studentId ?? '',
+          item.organization ?? '',
+          item.purpose ?? '',
+          item.expectedAttendees ?? '',
+          item.checkedInAt?.toISOString() ?? '',
+          item.checkedOutAt?.toISOString() ?? '',
+          item.rejectionReason ?? '',
+          item.createdAt.toISOString(),
+        ]
+          .map((cell) => this.escapeCsvCell(cell))
+          .join(','),
+      );
+    }
+    return lines.join('\r\n');
+  }
+
+  async cancelAffectedForRoom(
+    user: AuthUser,
+    roomId: string,
+    reason?: string,
+  ) {
+    this.admin(user);
+    const trimmedReason =
+      reason?.trim().slice(0, 500) ||
+      'Cancelled by administrator due to room unavailability.';
+    const now = new Date();
+    const cancelledCount = await this.prisma.$transaction(async (tx) => {
+      const locked = await tx.$queryRaw<
+        Array<{ id: string }>
+      >`SELECT "id" FROM "Room" WHERE "id" = ${roomId} FOR UPDATE`;
+      if (!locked.length) {
+        throw new ApiException(404, 'ROOM_NOT_FOUND', 'Room not found.');
+      }
+      const affected = await tx.reservation.findMany({
+        where: {
+          roomId,
+          endsAt: { gt: now },
+          checkedOutAt: null,
+          OR: [
+            { status: ReservationStatus.CONFIRMED },
+            {
+              status: ReservationStatus.PENDING,
+              pendingExpiresAt: { gt: now },
+            },
+          ],
+        },
+        select: { id: true, userId: true },
+      });
+      if (!affected.length) return 0;
+      const ids = affected.map((row) => row.id);
+      await tx.reservation.updateMany({
+        where: { id: { in: ids } },
+        data: {
+          status: ReservationStatus.CANCELLED,
+          cancelledAt: now,
+          decidedAt: now,
+          decidedById: user.userId,
+          rejectionReason: trimmedReason,
+        },
+      });
+      if (tx.reservationChangeRequest?.updateMany) {
+        await tx.reservationChangeRequest.updateMany({
+          where: { reservationId: { in: ids }, status: 'PENDING' },
+          data: { status: 'EXPIRED', decidedAt: now },
+        });
+      }
+      for (const row of affected) {
+        await notify(
+          tx,
+          row.userId,
+          'REJECTED',
+          row.id,
+          `bulk-cancel:${row.id}`,
+        );
+      }
+      return affected.length;
+    });
+    if (cancelledCount > 0) {
+      await this.cache?.bumpVersion('availability');
+    }
+    return { roomId, cancelledCount };
   }
 
   async adminDetail(user: AuthUser, id: string) {

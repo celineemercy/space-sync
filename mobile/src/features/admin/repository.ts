@@ -15,17 +15,36 @@ export function listAdminRequests(
   status?: string,
   page = 1,
   date?: string,
+  search?: string,
+  roomId?: string,
 ) {
   const query = new URLSearchParams({
     page: String(page),
     ...(status ? { status } : {}),
     ...(date ? { date } : {}),
+    ...(search?.trim() ? { search: search.trim() } : {}),
+    ...(roomId ? { roomId } : {}),
   });
   return apiRequest<{
     items: AdminReservation[];
     total: number;
     page: number;
   }>(`/reservations/admin?${query}`, {}, token);
+}
+
+export function cancelAffectedReservations(
+  token: string | null | undefined,
+  roomId: string,
+  reason?: string,
+) {
+  return apiRequest<{ roomId: string; cancelledCount: number }>(
+    `/reservations/admin/rooms/${encodeURIComponent(roomId)}/cancel-affected`,
+    {
+      method: "POST",
+      body: JSON.stringify(reason ? { reason } : {}),
+    },
+    token,
+  );
 }
 
 export type AdminStats = {

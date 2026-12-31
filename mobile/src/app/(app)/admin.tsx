@@ -29,6 +29,7 @@ import {
   type ThemeColors,
 } from "@/constants/theme";
 import {
+  cancelAffectedReservations,
   decideRequest,
   deleteClassSchedule,
   getAdminStats,
@@ -141,6 +142,8 @@ export default function AdminScreen() {
   const [page, setPage] = useState(1);
   const [date, setDate] = useState("");
   const [draftDate, setDraftDate] = useState("");
+  const [requestSearch, setRequestSearch] = useState("");
+  const [appliedRequestSearch, setAppliedRequestSearch] = useState("");
   const [dateError, setDateError] = useState("");
   const [rejectingId, setRejectingId] = useState<string | null>(null);
   const [reason, setReason] = useState("");
@@ -156,6 +159,7 @@ export default function AdminScreen() {
   const [roomAffectedNotice, setRoomAffectedNotice] = useState<string | null>(
     null,
   );
+  const [affectedRoomId, setAffectedRoomId] = useState<string | null>(null);
   const [confirmSignOut, setConfirmSignOut] = useState(false);
 
   const isAdmin = user?.role === "ADMIN" && authed;
@@ -164,15 +168,30 @@ export default function AdminScreen() {
   const schedulesEnabled = isAdmin && activeTab === "schedules";
 
   const query = useQuery({
-    queryKey: ["admin-requests", user?.id, status, date, page],
+    queryKey: [
+      "admin-requests",
+      user?.id,
+      status,
+      date,
+      appliedRequestSearch,
+      page,
+    ],
     enabled: requestsEnabled,
     queryFn: () =>
-      listAdminRequests(
-        accessToken,
-        status === "ALL" ? undefined : status,
-        page,
-        date || undefined,
-      ),
+      appliedRequestSearch
+        ? listAdminRequests(
+            accessToken,
+            status === "ALL" ? undefined : status,
+            page,
+            date || undefined,
+            appliedRequestSearch,
+          )
+        : listAdminRequests(
+            accessToken,
+            status === "ALL" ? undefined : status,
+            page,
+            date || undefined,
+          ),
   });
 
   const stats = useQuery({
@@ -257,10 +276,12 @@ export default function AdminScreen() {
         updated.affectedUpcomingReservations &&
         updated.affectedUpcomingReservations > 0
       ) {
+        setAffectedRoomId(updated.id);
         setRoomAffectedNotice(
           `${updated.code} updated. ${updated.affectedUpcomingReservations} upcoming student booking(s) still exist — review them in Requests.`,
         );
       } else {
+        setAffectedRoomId(null);
         setRoomAffectedNotice(null);
       }
       showToast(
@@ -272,6 +293,27 @@ export default function AdminScreen() {
         client.invalidateQueries({ queryKey: ["admin-rooms"] }),
         client.invalidateQueries({ queryKey: ["rooms"] }),
         client.invalidateQueries({ queryKey: ["room"] }),
+      ]);
+    },
+  });
+
+  const cancelAffectedMutation = useMutation({
+    mutationFn: (roomId: string) =>
+      cancelAffectedReservations(
+        accessToken,
+        roomId,
+        "Cancelled by administrator due to room unavailability.",
+      ),
+    onSuccess: async (result) => {
+      setAffectedRoomId(null);
+      setRoomAffectedNotice(null);
+      showToast(
+        `Cancelled ${result.cancelledCount} affected upcoming ${result.cancelledCount === 1 ? "booking" : "bookings"}.`,
+      );
+      await Promise.all([
+        client.invalidateQueries({ queryKey: ["admin-requests"] }),
+        client.invalidateQueries({ queryKey: ["admin-stats"] }),
+        client.invalidateQueries({ queryKey: ["room-schedule"] }),
       ]);
     },
   });
@@ -766,6 +808,15 @@ export default function AdminScreen() {
                 <Text style={[styles.review, { color: colors.warning }]}>
                   {roomAffectedNotice}
                 </Text>
+                {affectedRoomId ? (
+                  <AppButton
+                    label="Cancel affected bookings"
+                    variant="danger"
+                    size="sm"
+                    loading={cancelAffectedMutation.isPending}
+                    onPress={() => cancelAffectedMutation.mutate(affectedRoomId)}
+                  />
+                ) : null}
               </View>
             ) : null}
             {quickStatusMutation.error ? (
@@ -951,6 +1002,47 @@ export default function AdminScreen() {
                 </View>
               </View>
             ) : null}
+
+            <View style={styles.searchBarRow}>
+              <View
+                style={[
+                  styles.searchBar,
+                  styles.flex,
+                  {
+                    backgroundColor: colors.surface,
+                    borderColor: colors.borderStrong,
+                  },
+                ]}
+              >
+                <Ionicons
+                  name="search-outline"
+                  size={18}
+                  color={colors.textMuted}
+                />
+                <TextInput
+                  value={requestSearch}
+                  onChangeText={setRequestSearch}
+                  placeholder="Search email, name, NIM, or room"
+                  placeholderTextColor={colors.textMuted}
+                  accessibilityLabel="Search requests"
+                  returnKeyType="search"
+                  onSubmitEditing={() => {
+                    setAppliedRequestSearch(requestSearch.trim());
+                    setPage(1);
+                  }}
+                  style={[styles.searchInput, { color: colors.text }]}
+                />
+              </View>
+              <AppButton
+                label="Search"
+                size="sm"
+                variant="secondary"
+                onPress={() => {
+                  setAppliedRequestSearch(requestSearch.trim());
+                  setPage(1);
+                }}
+              />
+            </View>
 
             <ScrollView
               horizontal
@@ -1523,4 +1615,9 @@ const styles = StyleSheet.create({
   successText: { flex: 1, ...Typography.caption },
   emptyTitle: { ...Typography.title },
   requestTitle: { ...Typography.title },
+  searchBarRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: Spacing.sm,
+  },
 });

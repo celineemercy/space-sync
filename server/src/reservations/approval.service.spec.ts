@@ -113,6 +113,69 @@ describe('approval access and decisions', () => {
     expect(validate).not.toHaveBeenCalled();
   });
 
+  it('neutralizes CSV formula payloads in adminExportCsv and bulk-cancels affected room bookings', async () => {
+    const findMany = vi.fn().mockResolvedValue([
+      {
+        id: 'res-csv-1',
+        status: 'CONFIRMED',
+        startsAt: new Date('2030-01-01T09:00:00.000Z'),
+        endsAt: new Date('2030-01-01T10:00:00.000Z'),
+        createdAt: new Date('2030-01-01T08:00:00.000Z'),
+        checkedInAt: null,
+        checkedOutAt: null,
+        pendingExpiresAt: null,
+        organization: '=HYPERLINK("http://evil.test")',
+        purpose: '+cmd|\' /C calc\'!A0',
+        expectedAttendees: 10,
+        rejectionReason: null,
+        room: { id: 'room-1', code: 'A1', name: 'Room A1', location: 'A', capacity: 20 },
+        user: { id: 'u1', email: 's@campus.edu', fullName: '@attacker', studentId: '12345' },
+      },
+    ]);
+    const updateMany = vi.fn().mockResolvedValue({ count: 2 });
+    const inboxUpsert = vi.fn().mockResolvedValue({});
+    const tx = {
+      $queryRaw: vi.fn().mockResolvedValue([{ id: 'room-1' }]),
+      reservation: {
+        findMany: vi.fn().mockResolvedValue([
+          { id: 'r1', userId: 'u1' },
+          { id: 'r2', userId: 'u2' },
+        ]),
+        updateMany,
+      },
+      inboxNotification: { upsert: inboxUpsert },
+    };
+    const prisma = {
+      reservation: { findMany },
+      $transaction: (cb: (t: typeof tx) => Promise<unknown>) => cb(tx),
+    };
+    const service = new ReservationsService(
+      prisma as unknown as PrismaService,
+      {} as DocumentsService,
+    );
+
+    const csv = await service.adminExportCsv(admin);
+    expect(csv).toContain(`"'=HYPERLINK(""http://evil.test"")"`);
+    expect(csv).toContain(`"'+cmd|' /C calc'!A0"`);
+    expect(csv).toContain(`"'@attacker"`);
+
+    const cancelled = await service.cancelAffectedForRoom(
+      admin,
+      'room-1',
+      'AC maintenance',
+    );
+    expect(cancelled).toEqual({ roomId: 'room-1', cancelledCount: 2 });
+    expect(updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          status: 'CANCELLED',
+          rejectionReason: 'AC maintenance',
+        }),
+      }),
+    );
+    expect(inboxUpsert).toHaveBeenCalledTimes(2);
+  });
+
   it('releases a saved file after a conflicting request', async () => {
     const remove = vi.fn().mockResolvedValue(undefined);
     const transaction = { $queryRaw: vi.fn().mockResolvedValue([{ id: 'room-1' }]), classSchedule: { count: vi.fn().mockResolvedValue(0) }, reservation: { count: vi.fn().mockResolvedValue(1) } };

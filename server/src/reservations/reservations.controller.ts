@@ -143,8 +143,54 @@ export class ReservationsController {
     @Query('page') page?: string,
     @Query('date') date?: string,
     @Query('limit') limit?: string,
+    @Query('search') search?: string,
+    @Query('roomId') roomId?: string,
   ) {
-    return this.reservations.adminList(user, status, page, date, limit);
+    return this.reservations.adminList(
+      user,
+      status,
+      page,
+      date,
+      limit,
+      search,
+      roomId,
+    );
+  }
+
+  @Get('admin/export')
+  @UseGuards(AdminGuard)
+  async adminExport(
+    @CurrentUser() user: AuthUser,
+    @Res() response: Response,
+    @Query('status') status?: string,
+    @Query('date') date?: string,
+    @Query('search') search?: string,
+    @Query('roomId') roomId?: string,
+  ) {
+    const csv = await this.reservations.adminExportCsv(
+      user,
+      status,
+      date,
+      search,
+      roomId,
+    );
+    response.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    response.setHeader(
+      'Content-Disposition',
+      'attachment; filename="reservations-export.csv"',
+    );
+    response.setHeader('Cache-Control', 'private, no-store');
+    response.send(csv);
+  }
+
+  @Post('admin/rooms/:roomId/cancel-affected')
+  @UseGuards(AdminGuard)
+  cancelAffected(
+    @CurrentUser() user: AuthUser,
+    @Param('roomId') roomId: string,
+    @Body() body?: { reason?: string },
+  ) {
+    return this.reservations.cancelAffectedForRoom(user, roomId, body?.reason);
   }
 
   @Get('admin/:reservationId')
