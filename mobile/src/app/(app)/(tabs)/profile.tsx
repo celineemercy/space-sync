@@ -7,11 +7,13 @@ import { AppHeader } from "@/components/ui/app-header";
 import { AppVersionFooter } from "@/components/ui/app-version-footer";
 import { ChangePasswordCard } from "@/components/ui/change-password-card";
 import { ConfirmationDialog } from "@/components/ui/confirmation-dialog";
+import { FormField } from "@/components/ui/form-field";
 import { Screen } from "@/components/ui/screen";
 import { StatusMessage } from "@/components/ui/status-message";
 import { LanguageSelector } from "@/components/ui/language-selector";
 import { ThemeSelector } from "@/components/ui/theme-selector";
 import { Radius, Shadows, Spacing, Typography } from "@/constants/theme";
+import { authRepository } from "@/features/auth/repository";
 import { DecisionPushControl } from "@/features/notifications/decision-push-control";
 import { useAuth } from "@/providers/auth-provider";
 import { useI18n } from "@/providers/language-provider";
@@ -19,13 +21,40 @@ import { useTheme } from "@/providers/theme-provider";
 
 export default function ProfileScreen() {
   const router = useRouter();
-  const { user, signOut, isSigningOut } = useAuth();
+  const { user, accessToken, signOut, isSigningOut } = useAuth();
   const { colors } = useTheme();
   const { t } = useI18n();
   const [confirmSignOut, setConfirmSignOut] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deletePassword, setDeletePassword] = useState("");
+  const [deleteError, setDeleteError] = useState<Error | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
   const [error, setError] = useState<Error | null>(null);
 
   const isAdmin = user?.role === "ADMIN";
+
+  const handleDeleteAccount = async () => {
+    if (!deletePassword) {
+      setDeleteError(new Error(t("enterCurrentPassword")));
+      return;
+    }
+    setDeleteError(null);
+    setIsDeleting(true);
+    try {
+      await authRepository.deleteAccount(deletePassword, accessToken);
+      setConfirmDelete(false);
+      setDeletePassword("");
+      await signOut();
+    } catch (reason) {
+      setDeleteError(
+        reason instanceof Error
+          ? reason
+          : new Error("Could not delete account. Try again."),
+      );
+    } finally {
+      setIsDeleting(false);
+    }
+  };
 
   const handleSignOut = async () => {
     setError(null);
@@ -120,6 +149,45 @@ export default function ProfileScreen() {
           variant="danger"
           onPress={() => setConfirmSignOut(true)}
         />
+        {!isAdmin ? (
+          <View
+            style={[
+              styles.card,
+              Shadows.card,
+              {
+                backgroundColor: colors.surface,
+                borderColor: colors.dangerBorder,
+              },
+            ]}
+          >
+            <Text style={[styles.name, { color: colors.danger }]}>
+              Delete account
+            </Text>
+            <Text style={[styles.hint, { color: colors.textMuted }]}>
+              Permanently remove your student account, active bookings, sessions,
+              and uploaded documents.
+            </Text>
+            <FormField
+              label="Password to confirm deletion"
+              value={deletePassword}
+              onChangeText={(value) => {
+                setDeleteError(null);
+                setDeletePassword(value);
+              }}
+              secureTextEntry
+              autoCapitalize="none"
+              autoCorrect={false}
+            />
+            {deleteError ? <StatusMessage error={deleteError} /> : null}
+            <AppButton
+              label="Delete account permanently"
+              variant="danger"
+              disabled={!deletePassword || isDeleting}
+              loading={isDeleting}
+              onPress={() => setConfirmDelete(true)}
+            />
+          </View>
+        ) : null}
         <AppVersionFooter />
       </Screen>
       <ConfirmationDialog
@@ -133,6 +201,18 @@ export default function ProfileScreen() {
         error={error}
         onClose={() => setConfirmSignOut(false)}
         onConfirm={() => void handleSignOut()}
+      />
+      <ConfirmationDialog
+        visible={confirmDelete}
+        title="Delete your account permanently?"
+        description="This cancels upcoming bookings, deletes your uploaded documents, and permanently removes your personal account. This cannot be undone."
+        confirmLabel="Delete account"
+        cancelLabel={t("staySignedIn")}
+        tone="danger"
+        loading={isDeleting}
+        error={deleteError}
+        onClose={() => setConfirmDelete(false)}
+        onConfirm={() => void handleDeleteAccount()}
       />
     </View>
   );

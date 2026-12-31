@@ -8,10 +8,16 @@ import {
   randomUUID,
   timingSafeEqual,
 } from 'node:crypto';
+import { unlink } from 'node:fs/promises';
+import { resolve, sep } from 'node:path';
 import { ADMIN_USER_LOCK_KEY } from '../common/admin-lock.js';
 import { ApiException } from '../common/api-exception.js';
+import { issueWaitlistOffers } from '../common/room-workflows.js';
 import { parseAllowedEmailDomains } from '../config/environment.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { CacheService } from '../redis/cache.service.js';
+import { documentDirectory } from '../reservations/documents.service.js';
+import { NotificationsService } from '../notifications/notifications.service.js';
 import type { AuthUser } from './auth-user.js';
 import type { ChangePasswordDto } from './dto/change-password.dto.js';
 import type { LoginDto } from './dto/login.dto.js';
@@ -62,6 +68,8 @@ export class AuthService {
     @Optional() private readonly config?: ConfigService,
     @Optional()
     private readonly studentRegistration?: StudentRegistrationService,
+    @Optional() private readonly cache?: CacheService,
+    @Optional() private readonly notifications?: NotificationsService,
   ) {}
 
   async verifyCredentials(input: LoginDto, clientIp?: string) {
@@ -81,7 +89,7 @@ export class AuthService {
     const targetHash = user?.passwordHash ?? (await getDummyPasswordHash());
     const valid = await verify(targetHash, input.password).catch(() => false);
 
-    if (!user || !valid) {
+    if (!user || user.deletedAt || !valid) {
       await this.revocation?.recordLoginFailure(email, clientIp);
       throw new ApiException(
         401,
@@ -479,6 +487,192 @@ export class AuthService {
           }
         : {}),
     };
+  }
+
+  async deleteAccount(user: AuthUser, password: string) {
+    if (user.role !== 'STUDENT') {
+      throw new ApiException(
+        403,
+        'ADMIN_CANNOT_SELF_DELETE',
+        'Administrator accounts cannot self-delete. Ask another administrator to demote this account first.',
+      );
+    }
+    if (
+      this.revocation &&
+      (await this.revocation.isActionLocked('account-delete', user.userId, 5))
+    ) {
+      throw new ApiException(
+        429,
+        'TOO_MANY_ATTEMPTS',
+        'Too many failed attempts. Please try again later.',
+      );
+    }
+    const existing = await this.prisma.user.findUnique({
+      where: { id: user.userId },
+      select: { id: true, passwordHash: true, deletedAt: true },
+    });
+    if (!existing || existing.deletedAt) {
+      throw new ApiException(404, 'USER_NOT_FOUND', 'Account not found.');
+    }
+    const valid = await verify(existing.passwordHash, password).catch(
+      () => false,
+    );
+    if (!valid) {
+      await this.revocation?.recordActionFailure('account-delete', user.userId);
+      throw new ApiException(
+        401,
+        'INVALID_CREDENTIALS',
+        'Current password is incorrect.',
+      );
+    }
+    await this.revocation?.clearActionFailures('account-delete', user.userId);
+    const unusableHash = await hash(randomBytes(32).toString('hex'), ARGON2_OPTIONS);
+    const now = new Date();
+
+    const outcome = await this.prisma.$transaction(async (tx) => {
+      await lockSessionAccount(tx, user.userId);
+
+      const upcoming = tx.reservation?.findMany
+        ? await tx.reservation.findMany({
+            where: {
+              userId: user.userId,
+              status: { in: ['PENDING', 'CONFIRMED'] },
+              endsAt: { gt: now },
+              checkedOutAt: null,
+            },
+            select: { id: true, roomId: true },
+          })
+        : [];
+
+      const roomIds = [...new Set(upcoming.map((row) => row.roomId))].sort();
+      for (const roomId of roomIds) {
+        await tx.$queryRaw`SELECT "id" FROM "Room" WHERE "id" = ${roomId} FOR UPDATE`;
+      }
+
+      const offeredIds: string[] = [];
+      if (upcoming.length) {
+        await tx.reservation.updateMany({
+          where: { id: { in: upcoming.map((row) => row.id) } },
+          data: { status: 'CANCELLED', cancelledAt: now },
+        });
+        if (tx.reservationChangeRequest?.updateMany) {
+          await tx.reservationChangeRequest.updateMany({
+            where: {
+              reservationId: { in: upcoming.map((row) => row.id) },
+              status: 'PENDING',
+            },
+            data: { status: 'EXPIRED', decidedAt: now },
+          });
+        }
+        for (const roomId of roomIds) {
+          offeredIds.push(...(await issueWaitlistOffers(tx, roomId)));
+        }
+      }
+
+      const keysToDelete: string[] = [];
+      if (tx.reservation?.findMany) {
+        const docRows = await tx.reservation.findMany({
+          where: { userId: user.userId, documentKey: { not: null } },
+          select: { documentKey: true },
+        });
+        for (const row of docRows) {
+          if (row.documentKey) keysToDelete.push(row.documentKey);
+        }
+        await tx.reservation.updateMany({
+          where: { userId: user.userId },
+          data: {
+            documentKey: null,
+            documentName: null,
+            documentMime: null,
+            documentSize: null,
+          },
+        });
+      }
+      if (tx.facilityIssue?.findMany) {
+        const photoRows = await tx.facilityIssue.findMany({
+          where: { reporterId: user.userId, photoKey: { not: null } },
+          select: { photoKey: true },
+        });
+        for (const row of photoRows) {
+          if (row.photoKey) keysToDelete.push(row.photoKey);
+        }
+        await tx.facilityIssue.updateMany({
+          where: { reporterId: user.userId },
+          data: {
+            photoKey: null,
+            photoName: null,
+            photoMime: null,
+            photoSize: null,
+          },
+        });
+      }
+
+      await tx.webSession?.deleteMany({ where: { userId: user.userId } });
+      await tx.refreshToken?.deleteMany({ where: { userId: user.userId } });
+      await tx.waitlistEntry?.deleteMany({ where: { userId: user.userId } });
+      await tx.inboxNotification?.deleteMany({ where: { userId: user.userId } });
+
+      const [resCount, issueCount, updateCount, blockCount] = await Promise.all([
+        tx.reservation?.count ? tx.reservation.count({ where: { userId: user.userId } }) : 0,
+        tx.facilityIssue?.count ? tx.facilityIssue.count({ where: { reporterId: user.userId } }) : 0,
+        tx.facilityIssueUpdate?.count ? tx.facilityIssueUpdate.count({ where: { actorId: user.userId } }) : 0,
+        tx.roomBlock?.count ? tx.roomBlock.count({ where: { creatorId: user.userId } }) : 0,
+      ]);
+
+      const hasHistory = resCount + issueCount + updateCount + blockCount > 0;
+      if (hasHistory) {
+        await tx.user.update({
+          where: { id: user.userId },
+          data: {
+            email: `deleted-${user.userId}@deleted.invalid`,
+            passwordHash: unusableHash,
+            passwordChangedAt: now,
+            deletedAt: now,
+            pushToken: null,
+            pushTokenExpiresAt: null,
+            sessionVersion: { increment: 1 },
+          },
+        });
+      } else {
+        await tx.user.delete({ where: { id: user.userId } });
+      }
+
+      return {
+        anonymized: hasHistory,
+        cancelledCount: upcoming.length,
+        offeredIds,
+        keysToDelete,
+      };
+    });
+
+    if (user.authType !== 'web' && user.jti) {
+      await this.revocation?.revoke(user.jti, user.expiresAt);
+    }
+    if (outcome.cancelledCount > 0) {
+      await this.cache?.bumpVersion('availability');
+    }
+    for (const entryId of outcome.offeredIds) {
+      void this.notifications?.waitlistOffer?.(entryId).catch(() => undefined);
+    }
+    const baseDir = resolve(documentDirectory());
+    const uuidRe =
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    for (const key of outcome.keysToDelete) {
+      if (!uuidRe.test(key)) continue;
+      const fullPath = resolve(baseDir, key);
+      if (fullPath.startsWith(`${baseDir}${sep}`)) {
+        await unlink(fullPath).catch(() => undefined);
+      }
+    }
+
+    this.logger.log(
+      JSON.stringify({
+        event: 'account_deleted',
+        userId: user.userId,
+        anonymized: outcome.anonymized,
+      }),
+    );
+    return { deleted: true, anonymized: outcome.anonymized };
   }
 
   private async sessionFor(user: SessionAccount) {

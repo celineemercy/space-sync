@@ -16,6 +16,7 @@ import { ApiException } from '../common/api-exception.js';
 import { IpThrottleOnly } from '../common/app-throttler.guard.js';
 import { AuthService } from './auth.service.js';
 import { ChangePasswordDto } from './dto/change-password.dto.js';
+import { DeleteAccountDto } from './dto/delete-account.dto.js';
 import { LoginDto } from './dto/login.dto.js';
 import { RefreshTokenDto } from './dto/refresh-token.dto.js';
 import { RegisterDto, RequestRegistrationCodeDto } from './dto/register.dto.js';
@@ -147,6 +148,26 @@ export class AuthController {
   ) {
     this.setNoStore(response);
     return this.auth.changePassword(user, input);
+  }
+
+  @Delete('account')
+  @HttpCode(200)
+  @UseGuards(JwtAuthGuard)
+  @Throttle({ default: { limit: 3, ttl: 60_000 } })
+  async deleteAccount(
+    @CurrentUser() user: AuthUser,
+    @Body() input: DeleteAccountDto,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    this.setNoStore(response);
+    const result = await this.auth.deleteAccount(user, input.password);
+    if (user.authType === 'web') {
+      response.setHeader(
+        'Set-Cookie',
+        formatClearSessionCookie(this.webSessions.cookieSecure),
+      );
+    }
+    return result;
   }
 
   @Post('web/login')

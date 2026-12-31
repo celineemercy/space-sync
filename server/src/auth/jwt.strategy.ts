@@ -42,9 +42,10 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
         role: true,
         passwordChangedAt: true,
         sessionVersion: true,
+        deletedAt: true,
       },
     });
-    if (!user) return null;
+    if (!user || user.deletedAt) return null;
     if (payload.sessionVersion !== undefined) {
       if (payload.sessionVersion !== user.sessionVersion) return null;
     } else if (user.sessionVersion !== 0) {

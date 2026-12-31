@@ -47,6 +47,10 @@ function RootStack() {
         <Stack.Screen name="index" options={{ headerShown: false }} />
         <Stack.Screen name="(auth)" options={{ headerShown: false }} />
         <Stack.Screen name="(app)" options={{ headerShown: false }} />
+        <Stack.Screen
+          name="delete-account"
+          options={{ title: "Delete account" }}
+        />
       </Stack>
       <BrandSplash visible={isRestoring} />
     </>

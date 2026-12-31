@@ -423,4 +423,105 @@ describe('role-checked login and first-time admin setup', () => {
     ).rejects.toMatchObject({ status: 429, response: { code: 'TOO_MANY_LOGIN_ATTEMPTS' } });
   });
 
+  it('supports student self-deletion (hard-delete without history, anonymize with history) and blocks admin self-delete', async () => {
+    const passwordHash = await hash('student-pass-1234', { algorithm: 2 });
+    const userDelete = vi.fn().mockResolvedValue({});
+    const userUpdate = vi.fn().mockResolvedValue({});
+    const reservationCount = vi.fn().mockResolvedValueOnce(0).mockResolvedValueOnce(2);
+    const tx = {
+      $queryRaw: vi.fn().mockResolvedValue([{ id: 'stu-1', email: 's@campus.edu', role: 'STUDENT', sessionVersion: 0 }]),
+      reservation: {
+        findMany: vi.fn().mockResolvedValue([]),
+        updateMany: vi.fn().mockResolvedValue({ count: 0 }),
+        count: reservationCount,
+      },
+      facilityIssue: {
+        findMany: vi.fn().mockResolvedValue([]),
+        updateMany: vi.fn().mockResolvedValue({ count: 0 }),
+        count: vi.fn().mockResolvedValue(0),
+      },
+      facilityIssueUpdate: { count: vi.fn().mockResolvedValue(0) },
+      roomBlock: { count: vi.fn().mockResolvedValue(0) },
+      webSession: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
+      refreshToken: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
+      waitlistEntry: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
+      inboxNotification: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
+      user: { delete: userDelete, update: userUpdate },
+    };
+    const prisma = {
+      user: {
+        findUnique: vi.fn().mockResolvedValue({
+          id: 'stu-1',
+          passwordHash,
+          deletedAt: null,
+        }),
+      },
+      $transaction: vi.fn((cb: (client: typeof tx) => Promise<unknown>) => cb(tx)),
+    };
+    const revocation = new TokenRevocationService();
+    const service = new AuthService(
+      prisma as unknown as PrismaService,
+      {} as JwtService,
+      revocation,
+    );
+
+    await expect(
+      service.deleteAccount(
+        { userId: 'adm-1', email: 'a@campus.edu', role: 'ADMIN' },
+        'student-pass-1234',
+      ),
+    ).rejects.toMatchObject({ status: 403, response: { code: 'ADMIN_CANNOT_SELF_DELETE' } });
+
+    await expect(
+      service.deleteAccount(
+        { userId: 'stu-1', email: 's@campus.edu', role: 'STUDENT' },
+        'wrong-password',
+      ),
+    ).rejects.toMatchObject({ status: 401, response: { code: 'INVALID_CREDENTIALS' } });
+
+    // No history -> hard delete
+    await expect(
+      service.deleteAccount(
+        { userId: 'stu-1', email: 's@campus.edu', role: 'STUDENT', jti: 'jti-1' },
+        'student-pass-1234',
+      ),
+    ).resolves.toEqual({ deleted: true, anonymized: false });
+    expect(userDelete).toHaveBeenCalledWith({ where: { id: 'stu-1' } });
+    expect(await revocation.isRevoked('jti-1')).toBe(true);
+
+    // With history -> irreversible anonymization
+    await expect(
+      service.deleteAccount(
+        { userId: 'stu-1', email: 's@campus.edu', role: 'STUDENT' },
+        'student-pass-1234',
+      ),
+    ).resolves.toEqual({ deleted: true, anonymized: true });
+    expect(userUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: 'stu-1' },
+        data: expect.objectContaining({
+          email: 'deleted-stu-1@deleted.invalid',
+          pushToken: null,
+          sessionVersion: { increment: 1 },
+        }),
+      }),
+    );
+
+    // Deleted account cannot sign in
+    prisma.user.findUnique.mockResolvedValueOnce({
+      id: 'stu-1',
+      email: 'deleted-stu-1@deleted.invalid',
+      passwordHash,
+      role: 'STUDENT',
+      sessionVersion: 1,
+      deletedAt: new Date(),
+    });
+    await expect(
+      service.verifyCredentials({
+        email: 'deleted-stu-1@deleted.invalid',
+        password: 'student-pass-1234',
+      }),
+    ).rejects.toMatchObject({ status: 401, response: { code: 'INVALID_CREDENTIALS' } });
+  });
+
 });

@@ -146,4 +146,18 @@ export const authRepository = {
       token,
     );
   },
+  deleteAccount(
+    password: string,
+    token?: string | null,
+  ): Promise<{ deleted: boolean; anonymized: boolean }> {
+    return apiRequest<{ deleted: boolean; anonymized: boolean }>(
+      "/auth/account",
+      {
+        method: "DELETE",
+        body: JSON.stringify({ password }),
+        skipUnauthorizedHandler: true,
+      },
+      token,
+    );
+  },
 };

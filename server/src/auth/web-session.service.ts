@@ -199,12 +199,13 @@ export class WebSessionService implements OnModuleInit, OnModuleDestroy {
             id: true,
             email: true,
             role: true,
+            deletedAt: true,
           },
         },
       },
     });
 
-    if (!session || !session.user) {
+    if (!session || !session.user || session.user.deletedAt) {
       this.throttleSessionCache.delete(tokenHash);
       return null;
     }
