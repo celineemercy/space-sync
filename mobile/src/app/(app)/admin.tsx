@@ -1541,15 +1541,6 @@ const styles = StyleSheet.create({
   roomManageWrap: { gap: Spacing.sm },
   roomActions: { flexDirection: "row", gap: Spacing.sm },
   list: { gap: Spacing.md },
-  successBanner: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: Spacing.sm,
-    borderWidth: 1,
-    borderRadius: Radius.sm,
-    padding: Spacing.sm,
-  },
-  successText: { flex: 1, ...Typography.caption },
   emptyTitle: { ...Typography.title },
   requestTitle: { ...Typography.title },
   searchBarRow: {

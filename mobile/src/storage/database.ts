@@ -161,29 +161,6 @@ export async function getCachedRoomWeek(roomId: string): Promise<CachedRoomSched
   }
 }
 
-export async function cacheRoomSchedules(
-  roomId: string,
-  schedules: RoomSchedule[],
-  updatedAt = new Date().toISOString(),
-) {
-  const database = await getDatabase();
-  const today = campusToday();
-  await runSerializedTransaction(database, async (tx) => {
-    await tx.runAsync(
-      "DELETE FROM cache_metadata WHERE key LIKE 'room-schedule:%' AND substr(key, -10) < ?",
-      today,
-    );
-    for (const schedule of schedules) {
-      if (schedule.date < today) continue;
-      await tx.runAsync(
-        "INSERT OR REPLACE INTO cache_metadata (key, value) VALUES (?, ?)",
-        `room-schedule:${roomId}:${schedule.date}`,
-        JSON.stringify({ schedule, updatedAt }),
-      );
-    }
-  });
-}
-
 export async function getCachedRoomSchedule(
   roomId: string,
   date: string,

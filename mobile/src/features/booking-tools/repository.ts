@@ -105,12 +105,6 @@ export const bookingTools = {
       token,
     );
   },
-  changes: (id?: string, token?: string | null) =>
-    apiRequest<ChangeRequest[]>(
-      `/reservation-changes${id ? `?reservationId=${encodeURIComponent(id)}` : ""}`,
-      {},
-      token,
-    ),
   decide: (
     id: string,
     action: "approve" | "reject" | "withdraw",

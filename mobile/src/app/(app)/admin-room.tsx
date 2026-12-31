@@ -204,11 +204,6 @@ function AdminRoomForm({
   const [formError, setFormError] = useState<string | null>(null);
   const [affectedWarning, setAffectedWarning] = useState<number>(0);
 
-  const legacyPreviewUri =
-    galleryImages.length === 0
-      ? resolvePreviewImageUrl(loadedRoom?.previewImageUrl)
-      : null;
-
   const knownFacilityNames = Array.from(
     new Set([
       ...(facilitiesQuery.data?.map((item) => item.name) ?? []),
@@ -705,29 +700,7 @@ function AdminRoomForm({
             MB each). Cover appears on room cards.
           </Text>
 
-          {legacyPreviewUri ? (
-            <View style={styles.legacyBox}>
-              <Image
-                source={{ uri: legacyPreviewUri }}
-                style={[
-                  styles.galleryThumb,
-                  { backgroundColor: colors.surfaceMuted },
-                ]}
-                contentFit="cover"
-                transition={200}
-              />
-              <Text
-                style={[styles.sectionSubtitle, { color: colors.textMuted }]}
-              >
-                Legacy cover photo — add photos below to manage captions and
-                order.
-              </Text>
-            </View>
-          ) : null}
-
-          {galleryImages.length === 0 &&
-          queuedPhotos.length === 0 &&
-          !legacyPreviewUri ? (
+          {galleryImages.length === 0 && queuedPhotos.length === 0 ? (
             <View
               style={[
                 styles.previewPlaceholder,
@@ -1530,7 +1503,6 @@ const styles = StyleSheet.create({
   countPillText: { ...Typography.caption },
   sectionTitle: { ...Typography.title },
   sectionSubtitle: { ...Typography.caption },
-  legacyBox: { gap: Spacing.xs },
   previewPlaceholder: {
     height: 112,
     borderRadius: Radius.md,

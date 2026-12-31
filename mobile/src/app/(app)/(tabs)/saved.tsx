@@ -337,7 +337,7 @@ export default function SavedRoomsScreen() {
             <Text style={[styles.emptyTitle, { color: colors.text }]}>
               {savedRooms.data?.length
                 ? "No matching saved rooms"
-                : "No saved rooms yet"}
+                : t("savedEmptyTitle")}
             </Text>
             <Text style={[styles.emptyText, { color: colors.textMuted }]}>
               {t("savedEmptyHint")}

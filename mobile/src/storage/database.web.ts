@@ -177,24 +177,6 @@ export async function getCachedRoomWeek(roomId: string): Promise<CachedRoomSched
   }
 }
 
-export async function cacheRoomSchedules(
-  roomId: string,
-  schedules: RoomSchedule[],
-  updatedAt = new Date().toISOString(),
-) {
-  const store = localStore();
-  pruneExpiredRoomSchedules(store);
-  const today = campusToday();
-  for (const schedule of schedules) {
-    if (schedule.date < today) continue;
-    safeSetItem(
-      store,
-      `space-sync.room-schedule:${roomId}:${schedule.date}`,
-      JSON.stringify({ schedule, updatedAt }),
-    );
-  }
-}
-
 export async function getCachedRoomSchedule(
   roomId: string,
   date: string,

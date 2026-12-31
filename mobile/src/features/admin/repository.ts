@@ -143,43 +143,6 @@ export async function updateAdminRoom(
   };
 }
 
-export async function uploadAdminRoomPreview(
-  token: string | null | undefined,
-  roomId: string,
-  image: { uri: string; name: string; mimeType: string; file?: File },
-): Promise<Room> {
-  const body = new FormData();
-  body.append(
-    "image",
-    image.file ??
-      ({
-        uri: image.uri,
-        name: image.name,
-        type: image.mimeType,
-      } as unknown as Blob),
-  );
-  return parseRoom(
-    await apiRequest<unknown>(
-      `/rooms/${encodeURIComponent(roomId)}/preview`,
-      { method: "POST", body },
-      token,
-    ),
-  );
-}
-
-export async function deleteAdminRoomPreview(
-  token: string | null | undefined,
-  roomId: string,
-): Promise<Room> {
-  return parseRoom(
-    await apiRequest<unknown>(
-      `/rooms/${encodeURIComponent(roomId)}/preview`,
-      { method: "DELETE" },
-      token,
-    ),
-  );
-}
-
 export async function uploadAdminRoomImage(
   token: string | null | undefined,
   roomId: string,

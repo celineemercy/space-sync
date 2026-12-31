@@ -60,8 +60,6 @@ export type ThemeColors = {
 
 export type ThemeMode = "system" | "light" | "dark";
 
-export const Colors = LightColors;
-
 export const Shadows = {
   card: {
     shadowColor: "#0F172A",

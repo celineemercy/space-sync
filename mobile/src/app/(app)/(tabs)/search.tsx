@@ -564,7 +564,6 @@ export default function SearchScreen() {
 const styles = StyleSheet.create({
   offlineNotice: { ...Typography.caption },
   page: { flex: 1 },
-  content: { paddingTop: Spacing.md },
   headerContent: { gap: Spacing.md, marginBottom: Spacing.md },
   listContent: {
     width: "100%",
