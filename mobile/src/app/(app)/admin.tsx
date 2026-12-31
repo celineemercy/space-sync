@@ -26,8 +26,15 @@ import {
   Shadows,
   Spacing,
   Typography,
-  type ThemeColors,
 } from "@/constants/theme";
+import {
+  ADMIN_RESERVATION_STATUSES as statuses,
+  ADMIN_ROOM_STATUS_FILTERS as roomStatusFilters,
+  campusDateOffset,
+  formatReservationStatus,
+  statusBadgeStyle,
+  type RoomStatusFilter,
+} from "@/features/admin/admin-helpers";
 import {
   cancelAffectedReservations,
   decideRequest,
@@ -45,78 +52,8 @@ import { useTheme } from "@/providers/theme-provider";
 import { useToast } from "@/providers/toast-provider";
 import type { AdminClassSchedule, Room, RoomStatus } from "@/types/domain";
 
-function formatReservationStatus(value: string) {
-  if (value === "ALL") return "All statuses";
-  if (value === "HISTORY") return "History";
-  if (value === "NO_SHOW") return "No-show";
-  return value.charAt(0) + value.slice(1).toLowerCase();
-}
-
-function campusDateOffset(daysOffset: number, timeZone = "Asia/Jakarta"): string {
-  const target = new Date(Date.now() + daysOffset * 86_400_000);
-  try {
-    return new Intl.DateTimeFormat("en-CA", {
-      timeZone,
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-    }).format(target);
-  } catch {
-    const campusMs = target.getTime() + 7 * 3_600_000;
-    return new Date(campusMs).toISOString().slice(0, 10);
-  }
-}
-
-const statuses = [
-  "PENDING",
-  "CONFIRMED",
-  "REJECTED",
-  "EXPIRED",
-  "CANCELLED",
-  "NO_SHOW",
-  "HISTORY",
-  "ALL",
-] as const;
-
-const roomStatusFilters = [
-  { id: "ALL", label: "All" },
-  { id: "ACTIVE", label: "Active" },
-  { id: "MAINTENANCE", label: "Renovation" },
-  { id: "DISABLED", label: "Disabled" },
-] as const;
-
 type AdminTab = "requests" | "rooms" | "schedules" | "account";
-type RoomStatusFilter = (typeof roomStatusFilters)[number]["id"];
 type Decision = { id: string; decision: "approve" | "reject"; reason?: string };
-
-function statusBadgeStyle(status: string, colors: ThemeColors) {
-  if (status === "CONFIRMED") {
-    return {
-      bg: colors.successSurface,
-      border: colors.successBorder,
-      text: colors.success,
-    };
-  }
-  if (status === "PENDING") {
-    return {
-      bg: colors.warningSurface,
-      border: colors.warningBorder,
-      text: colors.warning,
-    };
-  }
-  if (status === "REJECTED") {
-    return {
-      bg: colors.dangerSurface,
-      border: colors.dangerBorder,
-      text: colors.danger,
-    };
-  }
-  return {
-    bg: colors.neutralSurface,
-    border: colors.border,
-    text: colors.neutral,
-  };
-}
 
 export default function AdminScreen() {
   const {

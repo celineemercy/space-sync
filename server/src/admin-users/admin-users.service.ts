@@ -4,6 +4,7 @@ import type { AuthUser } from '../auth/auth-user.js';
 import { authUserCacheKey } from '../auth/jwt.strategy.js';
 import { ADMIN_USER_LOCK_KEY } from '../common/admin-lock.js';
 import { ApiException } from '../common/api-exception.js';
+import { ARGON2_OPTIONS } from '../common/password-hash.js';
 import { UserRole } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { CacheService } from '../redis/cache.service.js';
@@ -14,13 +15,6 @@ import type {
   ResetUserPasswordDto,
   UpdateUserRoleDto,
 } from './dto/admin-user.dto.js';
-
-const ARGON2_OPTIONS = {
-  algorithm: 2, // Argon2id
-  memoryCost: 19_456,
-  timeCost: 2,
-  parallelism: 1,
-} as const;
 
 function toAdminUserDto(user: {
   id: string;

@@ -1,14 +1,13 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { useRouter } from "expo-router";
 import { useMemo, useState } from "react";
-import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { FlatList, Pressable, RefreshControl, StyleSheet, Text, TextInput, View } from "react-native";
 import { DateTimeControls } from "@/components/date-time-controls";
 import { RoomCard } from "@/components/room-card";
 import { AppButton } from "@/components/ui/app-button";
 import { AppHeader } from "@/components/ui/app-header";
 import { ErrorState, LoadingState } from "@/components/ui/async-state";
 import { FormField } from "@/components/ui/form-field";
-import { Screen } from "@/components/ui/screen";
 import { RoomCardSkeletonList } from "@/components/ui/skeleton";
 import { OfflineBanner, StatusMessage } from "@/components/ui/status-message";
 import { Radius, Shadows, Spacing, Typography } from "@/constants/theme";
@@ -179,24 +178,21 @@ export default function SearchScreen() {
     : baseRooms;
   const filterCount = Number(Boolean(capacity)) + selectedFacilities.length;
 
-  return (
-    <View style={[styles.page, { backgroundColor: colors.background }]}>
-      <AppHeader
-        title={t("searchTitle")}
-        description={t("searchDescription")}
-        actionLabel={t("scanQr")}
-        actionIcon="qr-code-outline"
-        onAction={() => router.push("/(app)/scan")}
-      />
-      <Screen
-        bottomInset={false}
-        contentContainerStyle={styles.content}
-        refreshing={
-          (roomsQuery.isFetching && !roomsQuery.isLoading) ||
-          availability.isPending
-        }
-        onRefresh={handleRefresh}
-      >
+  const isRefreshing =
+    (roomsQuery.isFetching && !roomsQuery.isLoading) ||
+    availability.isPending;
+  const showRoomList =
+    !(!searchedInput && roomsQuery.isLoading) &&
+    !(!searchedInput && roomsQuery.error && !roomsQuery.data) &&
+    !(searchedInput && availability.isPending) &&
+    !(searchedInput && availability.error);
+  const slotInterval =
+    searchedInput && searchResult
+      ? `${String(startsAt.getHours()).padStart(2, "0")}:${String(startsAt.getMinutes()).padStart(2, "0")}–${String(endsAt.getHours()).padStart(2, "0")}:${String(endsAt.getMinutes()).padStart(2, "0")}`
+      : undefined;
+
+  const listHeader = (
+    <View style={styles.headerContent}>
         {roomsQuery.data?.stale ? (
           <OfflineBanner updatedAt={roomsQuery.data.updatedAt} />
         ) : null}
@@ -471,71 +467,96 @@ export default function SearchScreen() {
             </Text>
           </View>
         </View>
+    </View>
+  );
 
-        {!searchedInput && roomsQuery.isLoading ? (
-          <RoomCardSkeletonList label={t("roomSearchLoading")} />
-        ) : !searchedInput && roomsQuery.error && !roomsQuery.data ? (
-          <ErrorState
-            error={bookingError(roomsQuery.error, t)}
-            retrying={roomsQuery.isFetching}
-            onRetry={() => void roomsQuery.refetch()}
+  const listEmpty = !searchedInput && roomsQuery.isLoading ? (
+    <RoomCardSkeletonList label={t("roomSearchLoading")} />
+  ) : !searchedInput && roomsQuery.error && !roomsQuery.data ? (
+    <ErrorState
+      error={bookingError(roomsQuery.error, t)}
+      retrying={roomsQuery.isFetching}
+      onRetry={() => void roomsQuery.refetch()}
+    />
+  ) : searchedInput && availability.isPending ? (
+    <RoomCardSkeletonList label={t("availabilitySearchLoading")} />
+  ) : searchedInput && availability.error ? (
+    <ErrorState
+      error={bookingError(availability.error, t)}
+      retrying={availability.isPending}
+      onRetry={() => availability.mutate(searchedInput)}
+    />
+  ) : (
+    <View
+      style={[
+        styles.empty,
+        Shadows.subtle,
+        { backgroundColor: colors.surface, borderColor: colors.border },
+      ]}
+    >
+      <Text style={[styles.emptyTitle, { color: colors.text }]}>
+        {t("noRoomsFound")}
+      </Text>
+      <Text style={[styles.emptyText, { color: colors.textMuted }]}>
+        {t("noRoomsHint")}
+      </Text>
+      {searchedInput ? (
+        <View style={{ marginTop: Spacing.sm, width: "100%" }}>
+          <Alternatives
+            timeZone={timeZone}
+            input={searchedInput}
+            onSelect={(suggestion) =>
+              router.push({
+                pathname: "/(app)/room/[id]",
+                params: {
+                  id: suggestion.room.id,
+                  startsAt: suggestion.startsAt,
+                  endsAt: suggestion.endsAt,
+                },
+              })
+            }
           />
-        ) : searchedInput && availability.isPending ? (
-          <RoomCardSkeletonList label={t("availabilitySearchLoading")} />
-        ) : searchedInput && availability.error ? (
-          <ErrorState
-            error={bookingError(availability.error, t)}
-            retrying={availability.isPending}
-            onRetry={() => availability.mutate(searchedInput)}
+        </View>
+      ) : null}
+    </View>
+  );
+
+  return (
+    <View style={[styles.page, { backgroundColor: colors.background }]}>
+      <AppHeader
+        title={t("searchTitle")}
+        description={t("searchDescription")}
+        actionLabel={t("scanQr")}
+        actionIcon="qr-code-outline"
+        onAction={() => router.push("/(app)/scan")}
+      />
+      <FlatList
+        data={showRoomList ? visibleRooms : []}
+        keyExtractor={(room) => room.id}
+        renderItem={({ item: room }) => (
+          <RoomCard
+            room={room}
+            interval={slotInterval}
+            onPress={() => openRoom(room)}
           />
-        ) : visibleRooms.length === 0 ? (
-          <View
-            style={[
-              styles.empty,
-              Shadows.subtle,
-              { backgroundColor: colors.surface, borderColor: colors.border },
-            ]}
-          >
-            <Text style={[styles.emptyTitle, { color: colors.text }]}>
-              {t("noRoomsFound")}
-            </Text>
-            <Text style={[styles.emptyText, { color: colors.textMuted }]}>
-              {t("noRoomsHint")}
-            </Text>
-            {searchedInput ? (
-              <View style={{ marginTop: Spacing.sm, width: "100%" }}>
-                <Alternatives
-                  timeZone={timeZone}
-                  input={searchedInput}
-                  onSelect={(suggestion) =>
-                    router.push({
-                      pathname: "/(app)/room/[id]",
-                      params: {
-                        id: suggestion.room.id,
-                        startsAt: suggestion.startsAt,
-                        endsAt: suggestion.endsAt,
-                      },
-                    })
-                  }
-                />
-              </View>
-            ) : null}
-          </View>
-        ) : (
-          visibleRooms.map((room) => (
-            <RoomCard
-              key={room.id}
-              room={room}
-              interval={
-                searchedInput && searchResult
-                  ? `${String(startsAt.getHours()).padStart(2, "0")}:${String(startsAt.getMinutes()).padStart(2, "0")}–${String(endsAt.getHours()).padStart(2, "0")}:${String(endsAt.getMinutes()).padStart(2, "0")}`
-                  : undefined
-              }
-              onPress={() => openRoom(room)}
-            />
-          ))
         )}
-      </Screen>
+        ListHeaderComponent={listHeader}
+        ListEmptyComponent={listEmpty}
+        contentContainerStyle={styles.listContent}
+        ItemSeparatorComponent={() => <View style={styles.separator} />}
+        keyboardShouldPersistTaps="handled"
+        initialNumToRender={10}
+        maxToRenderPerBatch={10}
+        windowSize={5}
+        refreshControl={
+          <RefreshControl
+            refreshing={isRefreshing}
+            onRefresh={handleRefresh}
+            tintColor={colors.primary}
+            colors={[colors.primary]}
+          />
+        }
+      />
     </View>
   );
 }
@@ -544,6 +565,16 @@ const styles = StyleSheet.create({
   offlineNotice: { ...Typography.caption },
   page: { flex: 1 },
   content: { paddingTop: Spacing.md },
+  headerContent: { gap: Spacing.md, marginBottom: Spacing.md },
+  listContent: {
+    width: "100%",
+    maxWidth: 720,
+    alignSelf: "center",
+    paddingHorizontal: Spacing.lg,
+    paddingTop: Spacing.md,
+    paddingBottom: Spacing.xxl,
+  },
+  separator: { height: Spacing.md },
   searchBar: {
     flexDirection: "row",
     alignItems: "center",

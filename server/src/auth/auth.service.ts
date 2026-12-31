@@ -13,6 +13,7 @@ import { resolve, sep } from 'node:path';
 import { ADMIN_USER_LOCK_KEY } from '../common/admin-lock.js';
 import { ApiException } from '../common/api-exception.js';
 import { passwordHashingGate } from '../common/concurrency-gate.js';
+import { ARGON2_OPTIONS } from '../common/password-hash.js';
 import { issueWaitlistOffers } from '../common/room-workflows.js';
 import { parseAllowedEmailDomains } from '../config/environment.js';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -33,13 +34,6 @@ import {
   sessionInvalid,
   type SessionAccount,
 } from './session-account.js';
-
-const ARGON2_OPTIONS = {
-  algorithm: 2, // Algorithm.Argon2id (numeric literal for isolatedModules compatibility)
-  memoryCost: 19_456,
-  timeCost: 2,
-  parallelism: 1,
-} as const;
 
 let dummyHashPromise: Promise<string> | null = null;
 function getDummyPasswordHash(): Promise<string> {

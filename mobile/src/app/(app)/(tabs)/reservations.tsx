@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useInbox, useWaitlist } from "@/features/room-workflows/queries";
+import { useInboxUnreadCount, useWaitlist } from "@/features/room-workflows/queries";
 import { useRouter } from "expo-router";
 import { Alert, Platform, StyleSheet, Text, View } from "react-native";
 import { AppButton } from "@/components/ui/app-button";
@@ -88,7 +88,7 @@ export default function ReservationsScreen() {
     void reservationsQuery.refetch();
     void bookingContext.refetch();
   };
-  const inbox = useInbox();
+  const inbox = useInboxUnreadCount();
   const waitlist = useWaitlist();
   const cancellation = useCancelReservation();
   const [reservationToCancel, setReservationToCancel] =

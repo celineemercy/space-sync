@@ -22,6 +22,21 @@
       "predictiveBackGestureEnabled": true,
       "permissions": [
         "android.permission.CAMERA"
+      ],
+      "intentFilters": [
+        {
+          "action": "VIEW",
+          "autoVerify": true,
+          "data": [
+            { "scheme": "https", "pathPrefix": "/room/" },
+            { "scheme": "https", "pathPrefix": "/reservation/" },
+            { "scheme": "https", "pathPrefix": "/scan" },
+            { "scheme": "https", "pathPrefix": "/delete-account" },
+            { "scheme": "https", "pathPrefix": "/privacy" },
+            { "scheme": "https", "pathPrefix": "/terms" }
+          ],
+          "category": ["BROWSABLE", "DEFAULT"]
+        }
       ]
     },
     "androidStatusBar": {

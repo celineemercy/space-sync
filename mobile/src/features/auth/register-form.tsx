@@ -1,5 +1,5 @@
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Link } from "expo-router";
+import { useRouter } from "expo-router";
 import { useEffect, useRef, useState, type ComponentRef } from "react";
 import { Controller, useForm } from "react-hook-form";
 import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
@@ -21,6 +21,7 @@ export function RegisterForm({
   onSignIn: () => void;
 }) {
   const { signUp } = useAuth();
+  const router = useRouter();
   const { colors } = useTheme();
   const { t, language } = useI18n();
   const codeText = registrationCodeText[language === "id" ? "id" : "en"];
@@ -234,13 +235,21 @@ export function RegisterForm({
       </Pressable>
       <Text style={[styles.legalNotice, { color: colors.textMuted }]}>
         By creating an account you agree to our{" "}
-        <Link href="/terms" style={{ color: colors.primary }}>
+        <Text
+          accessibilityRole="link"
+          onPress={() => router.push("/terms")}
+          style={{ color: colors.primary }}
+        >
           Terms of Service
-        </Link>{" "}
+        </Text>{" "}
         and{" "}
-        <Link href="/privacy" style={{ color: colors.primary }}>
+        <Text
+          accessibilityRole="link"
+          onPress={() => router.push("/privacy")}
+          style={{ color: colors.primary }}
+        >
           Privacy Policy
-        </Link>
+        </Text>
         .
       </Text>
     </View>

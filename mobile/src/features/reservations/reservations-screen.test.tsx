@@ -213,6 +213,7 @@ describe("ReservationsScreen primary states", () => {
 
 jest.mock("@/features/room-workflows/queries", () => ({
   useInbox: () => ({ data: { unread: 2 } }),
+  useInboxUnreadCount: () => ({ data: { unread: 2 } }),
   useWaitlist: () => ({ data: { enabled: true, items: [] } }),
 }));
 
